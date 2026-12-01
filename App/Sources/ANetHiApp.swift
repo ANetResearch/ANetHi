@@ -35,7 +35,8 @@ struct ANetHiApp: App {
         } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
                   i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "note-gallery" {
             NoteGalleryView()
-        } else { HiView() }
+        } else if let v = OnboardingDebug.route() { v }   // WP5 预览宿主（onboarding-gallery / index）
+        else { HiView() }
         #else
         HiView()
         #endif
