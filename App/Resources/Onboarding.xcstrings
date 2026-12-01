@@ -19,6 +19,23 @@
         }
       }
     },
+    "%lld memories": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld memories"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld 条记忆"
+          }
+        }
+      }
+    },
     "%lld times, redacted": {
       "extractionState": "manual",
       "localizations": {
@@ -134,6 +151,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "/设置 模型"
+          }
+        }
+      }
+    },
+    "1 memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 memory"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "1 条记忆"
           }
         }
       }
@@ -287,6 +321,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "Agent"
+          }
+        }
+      }
+    },
+    "Answers from": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Answers from"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "回答来自"
           }
         }
       }

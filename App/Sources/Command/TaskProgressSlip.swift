@@ -95,7 +95,7 @@ struct TaskProgressSlipView: View {
                 stepRow(current, emphasized: true)
             }
             if doneCount > 0 || collapsedDone || all.count > 1 {
-                Button { withAnimation(Motion.smooth) { expanded.toggle() } } label: {
+                Button { Motion.animate(Motion.smooth) { expanded.toggle() } } label: {
                     HStack(spacing: 4) {
                         if !expanded { Icon(.check, size: 11) }
                         Text(expanded ? cL("Hide steps") : (doneCount == 1 ? cL("1 step") : cL("\(doneCount) steps"))).hi(.margin)

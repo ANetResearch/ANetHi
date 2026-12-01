@@ -138,22 +138,26 @@ struct IndexView: View {
 
     private var thisPhone: some View {
         IndexSection(id: .thisPhone, icon: .smartphone, title: L("THIS PHONE"), hint: L("Everything stays on this phone.")) {
-            IndexRow(label: L("Memories"), value: LF("%@ · %@", stats.memories.formatted(), ByteCountFormatter.string(fromByteCount: stats.bytes, countStyle: .file)))
+            IndexRow(label: L("Memories"), value: LF("%@ · %@", stats.memories == 1 ? L("1 memory") : LF("%lld memories", stats.memories), ByteCountFormatter.string(fromByteCount: stats.bytes, countStyle: .file)))
             IndexRow(label: L("Backup"), value: L("TBD"), last: true)
         }
     }
 
     private var cloud: some View {
         IndexSection(id: .cloud, icon: .network, title: L("CLOUD ANSWERS"), hint: L("Redacted on this phone before anything is sent.")) {
-            ForEach(SettingKey.cloudAsk.values, id: \.self) { v in
-                let selected = SettingsLedger.shared.current(.cloudAsk) == v
-                IndexRow(label: cloudName(v), sub: selected ? SettingKey.cloudAsk.afterLine(v) : nil, trailing: {
-                    if selected { Icon(.check, size: 14).foregroundStyle(Color.sh.foreground) }
+            // 三选一收成一行菜单，首屏能看到更多区段。
+            Menu {
+                Picker(L("Answers from"), selection: Binding(get: { SettingsLedger.shared.current(.cloudAsk) }, set: { change(.cloudAsk, $0) })) {
+                    ForEach(SettingKey.cloudAsk.values, id: \.self) { v in Text(cloudName(v)).tag(v) }
+                }
+            } label: {
+                let cur = SettingsLedger.shared.current(.cloudAsk)
+                IndexRow(label: L("Answers from"), value: cloudName(cur), sub: SettingKey.cloudAsk.afterLine(cur), trailing: {
+                    Icon(.chevronDown, size: 12).foregroundStyle(Color.sh.mutedForeground)
                 })
                 .contentShape(Rectangle())
-                .onTapGesture { change(.cloudAsk, v) }
-                .accessibilityAddTraits(selected ? [.isButton, .isSelected] : .isButton)
             }
+            .buttonStyle(.plain)
             writtenLine(.cloudAsk)
             IndexRow(label: L("Model"), value: modelName)
             Button { withAnimation(reduce ? nil : Motion.smooth) { advancedOpen.toggle() } } label: {

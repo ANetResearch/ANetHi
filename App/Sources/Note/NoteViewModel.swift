@@ -1,3 +1,4 @@
+import AVFoundation
 import HiCore
 import HiDesign
 import HiLLM
@@ -46,7 +47,6 @@ final class NoteViewModel {
     var dismissedChips: Set<String> = []
     var dateChip: String?
     var notice: String?
-    var micDenied = false
 
     // 搜索 / 过滤
     var kinds: Set<StreamFilter.Kind> = []
@@ -69,6 +69,8 @@ final class NoteViewModel {
     var fresh: Set<String> = []
     var farFromBottom = false
     var scrolled = false
+    /// 冷启后的短窗口：内容高度变化时保持贴底。
+    var coldAnchoring = false
     var trayExpanded = false
 
     // 覆盖物 / 面板
@@ -301,8 +303,8 @@ final class NoteViewModel {
         case .tap:
             if model.showTell.isRecording { model.showTell.stop() }
             else if model.voice.isRecording || isRecording { stopVoice() }
-            else { startVoice(locked: true) }
-        case .holdBegan: startVoice(locked: false)
+            else { startVoiceGated(locked: true) }
+        case .holdBegan: startVoiceGated(locked: false)
         case .holdEnded: stopVoice()
         case .slideCancel:
             Task { await startTask?.value; model.voice.cancel(); store.refreshTail() }
@@ -313,6 +315,13 @@ final class NoteViewModel {
         }
     }
 
+    /// 首次用到麦克风：先在页内出 PERMISSION 条（预热），点「继续」才弹系统框；被拒则留「打开设置」一行（spec 5.16）。
+    private func startVoiceGated(locked: Bool) {
+        if AVAudioApplication.shared.recordPermission == .granted { startVoice(locked: locked); return }
+        HiHaptics.impactLight()
+        PermissionCoordinator.shared.gate(.mic) { [weak self] in self?.startVoice(locked: true) }
+    }
+
     private func startVoice(locked: Bool) {
         guard !model.voice.isRecording, !isRecording else { return }
         if locked { HiHaptics.impactMedium() }
@@ -320,16 +329,21 @@ final class NoteViewModel {
         startTask = Task {
             do {
                 try await model.voice.start(entry: .hiInput, vault: store.vault, locked: locked)
-                micDenied = false
                 store.refreshTail()
                 requestScroll("bottom", anchor: .bottom, animated: true)
             } catch {
                 mode = .idle
-                if case VoiceRecorder.RecError.micDenied = error { micDenied = true }
-                else { say("\(error)") }
+                if case VoiceRecorder.RecError.micDenied = error { PermissionCoordinator.shared.gate(.mic) {} }
+                else { say(Self.voiceFailureLine(error)) }
                 HiHaptics.error()
             }
         }
+    }
+
+    /// 录音启动失败 -> 本地化文案（NOT SAVED + 可做的事），不暴露 Swift 错误描述。
+    private static func voiceFailureLine(_ error: Error) -> String {
+        if case VoiceRecorder.RecError.noSpace = error { return nL("Not saved. Free up some space, then try again.") }
+        return nL("Couldn’t start recording. Tap the mic to retry.")
     }
 
     private func stopVoice() {
@@ -366,7 +380,7 @@ final class NoteViewModel {
             collapse()
             model.showTell.start(vault: store.vault)
         case .paste: paste(); collapse()
-        case .camera: collapse(); if UIImagePickerController.isSourceTypeAvailable(.camera) { showCamera = true } else { say(nL("This device can’t take photos")) }
+        case .camera: collapse(); if UIImagePickerController.isSourceTypeAvailable(.camera) { PermissionCoordinator.shared.gate(.camera) { [weak self] in self?.showCamera = true } } else { say(nL("This device can’t take photos")) }
         case .more: text = "/" + text; mode = .typing
         }
     }

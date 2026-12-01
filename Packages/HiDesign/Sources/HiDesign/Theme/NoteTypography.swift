@@ -35,14 +35,17 @@ public enum HiTextRole: Sendable {
         case .stamp, .time: .caption2
         }
     }
-    public var font: Font {
+    public var font: Font { font(plus: false) }
+    /// `plus`：E4「批注字号 +1」——只放大 `.margin`（Hi 的批注），其余不变。
+    func font(plus: Bool) -> Font {
+        let size = self.size + (plus && self == .margin ? 1 : 0)
         switch self {
-        case .note: .custom("Geist-Regular", size: size, relativeTo: style)
-        case .noteStrong: .custom("Geist-SemiBold", size: size, relativeTo: style)
-        case .answer: .custom("Geist-Regular", size: size, relativeTo: style)
-        case .margin: .custom("GeistMono-Regular", size: size, relativeTo: style)
-        case .stamp: .custom("GeistMono-Medium", size: size, relativeTo: style)
-        case .time: .custom("GeistMono-Regular", size: size, relativeTo: style)
+        case .note: return .custom("Geist-Regular", size: size, relativeTo: style)
+        case .noteStrong: return .custom("Geist-SemiBold", size: size, relativeTo: style)
+        case .answer: return .custom("Geist-Regular", size: size, relativeTo: style)
+        case .margin: return .custom("GeistMono-Regular", size: size, relativeTo: style)
+        case .stamp: return .custom("GeistMono-Medium", size: size, relativeTo: style)
+        case .time: return .custom("GeistMono-Regular", size: size, relativeTo: style)
         }
     }
     var maxSize: DynamicTypeSize { (self == .stamp || self == .time) ? .xxxLarge : .accessibility5 }
@@ -59,6 +62,7 @@ public extension Font {
 
 private struct HiTextStyle: ViewModifier {
     let role: HiTextRole
+    @Environment(\.hiMarginPlus) private var plus
     @ScaledMetric private var spacing: CGFloat
     init(role: HiTextRole) {
         self.role = role
@@ -66,7 +70,7 @@ private struct HiTextStyle: ViewModifier {
     }
     func body(content: Content) -> some View {
         content
-            .font(role.font)
+            .font(role.font(plus: plus))
             .lineSpacing(spacing)
             .tracking(role == .stamp ? role.size * 0.06 : 0)
             .dynamicTypeSize(...role.maxSize)
@@ -76,4 +80,22 @@ private struct HiTextStyle: ViewModifier {
 public extension View {
     /// 套用便笺字体角色：字体 + 行高 + 字距 + Dynamic Type 上限。颜色另设。
     func hi(_ role: HiTextRole) -> some View { modifier(HiTextStyle(role: role)) }
+}
+
+// MARK: - 偏好（E4「显示」）
+
+private struct HiMarginPlusKey: EnvironmentKey { static let defaultValue = false }
+private struct HiEnterSavesKey: EnvironmentKey { static let defaultValue = true }
+
+public extension EnvironmentValues {
+    /// 批注字号 +1（E4「显示」）。
+    var hiMarginPlus: Bool {
+        get { self[HiMarginPlusKey.self] }
+        set { self[HiMarginPlusKey.self] = newValue }
+    }
+    /// 回车 = 保存（默认）；false = 换行（用 ↑ 保存）。
+    var hiEnterSaves: Bool {
+        get { self[HiEnterSavesKey.self] }
+        set { self[HiEnterSavesKey.self] = newValue }
+    }
 }

@@ -177,7 +177,7 @@ struct SetupSlipView: View {
                     }
                     HiMarginNote(L("Saved. You can do this from Control Center too."), editable: false)
                 } else {
-                    HiSlip(label: LF("STEP %lld/3", 1), stamp: .custom(L("NOW")), content: {
+                    HiSlip(label: LF("STEP %lld/3", 1), content: {
                         Text(L("Try one. Tap the mic below and talk, or just type.")).hi(.note).foregroundStyle(Color.sh.foreground)
                             .frame(maxWidth: .infinity, alignment: .leading)
                     }, actions: {
@@ -199,7 +199,9 @@ struct SetupSlipView: View {
             if done {
                 HiSlip(label: LF("STEP %lld/3", 2), stamp: .done, collapsed: $collapsed) { body2(readonly: true) }
             } else {
-                HiSlip(label: LF("STEP %lld/3", 2), stamp: .custom(L("NOW")), content: { body2(readonly: false) }, actions: {
+                HiSlip(label: LF("STEP %lld/3", 2), content: { body2(readonly: false) }, actions: {
+                    // 第三种选择（自带 Key）收进动作行的文字入口：条内最多 2 个 chip。
+                    HiChip(L("Own key"), style: .plain) { HiHaptics.selection(); SetupGuide.shared.chooseCloud("own") }
                     HiChip(L("Skip"), style: .plain) { SetupGuide.shared.skip(.step2) }
                     Spacer(minLength: 0)
                 })
@@ -228,7 +230,7 @@ struct SetupSlipView: View {
         }
 
         @ViewBuilder private func chips(_ readonly: Bool) -> some View {
-            ForEach(options, id: \.self) { v in
+            ForEach(readonly || choice == "own" ? options : ["on", "off"], id: \.self) { v in
                 HiChip(title(v), style: choice == v ? .primary : .outline, disabled: readonly && choice != v) {
                     HiHaptics.selection()
                     SetupGuide.shared.chooseCloud(v)
@@ -248,7 +250,7 @@ struct SetupSlipView: View {
                 if done {
                     HiSlip(label: LF("STEP %lld/3", 3), stamp: .done, collapsed: $collapsed) { rows }
                 } else {
-                    HiSlip(label: LF("STEP %lld/3", 3), stamp: .custom(L("NOW")), content: { rows }, actions: {
+                    HiSlip(label: LF("STEP %lld/3", 3), content: { rows }, actions: {
                         HiChip(L("Skip"), style: .plain) { SetupGuide.shared.skip(.step3) }
                         Spacer(minLength: 0)
                     })
@@ -285,7 +287,7 @@ struct SetupSlipView: View {
                 HiChip(L("Add"), style: .outline) {
                     SetupGuide.shared.engagedStep3()
                     if e == .screenshots { FasterEntries.shared.enableScreenshots(model: SetupGuide.shared.model) }
-                    else { withAnimation(Motion.smooth) { showHint = showHint == e ? nil : e } }
+                    else { Motion.animate(Motion.smooth) { showHint = showHint == e ? nil : e } }
                 }
             }
         }

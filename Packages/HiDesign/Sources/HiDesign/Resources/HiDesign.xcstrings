@@ -47,6 +47,23 @@
         }
       }
     },
+    "%lld redacted": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "%lld redacted"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "已脱敏 %lld 处"
+          }
+        }
+      }
+    },
     "10 at a time": {
       "extractionState": "manual",
       "localizations": {
@@ -1101,6 +1118,23 @@
         }
       }
     },
+    "Sent to %@, restored here": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Sent to %@, restored here"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "发送至 %@，本机还原"
+          }
+        }
+      }
+    },
     "Show & Tell": {
       "extractionState": "manual",
       "localizations": {
@@ -1305,6 +1339,23 @@
         }
       }
     },
+    "Used %lld memories": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used %lld memories"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用了 %lld 条记忆"
+          }
+        }
+      }
+    },
     "Used %lld memories · %lld redacted": {
       "extractionState": "manual",
       "localizations": {
@@ -1318,6 +1369,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "用了 %1$lld 条记忆 · 已脱敏 %2$lld 处"
+          }
+        }
+      }
+    },
+    "Used 1 memory": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Used 1 memory"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "用了 1 条记忆"
           }
         }
       }

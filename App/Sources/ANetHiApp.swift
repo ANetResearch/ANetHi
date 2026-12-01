@@ -13,6 +13,8 @@ struct ANetHiApp: App {
                 .tint(Color.sh.primary)
                 .background(Color.sh.background)
                 .environment(model)
+                .environment(\.hiMarginPlus, model.settings.marginPlus)
+                .environment(\.hiEnterSaves, model.settings.enterKeySaves)
                 .onChange(of: phase) { _, p in if p == .active { model.onActive() } }
                 .task { if SelfTest.requested { await SelfTest.run(model: model) } }
                 .onOpenURL { url in

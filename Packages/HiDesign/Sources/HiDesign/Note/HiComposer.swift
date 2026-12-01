@@ -119,6 +119,7 @@ public struct HiComposer: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var dts
+    @Environment(\.hiEnterSaves) private var enterSaves
     @Binding var text: String
     @Binding var mode: Mode
     let level: Float
@@ -206,6 +207,7 @@ public struct HiComposer: View {
             accessory
             HiRuledLine()
             inputRow
+                .background(alignment: .topLeading) { HiMarginRule() }     // 页边线接到最后一行
         }
         .background(Color.sh.background)
         .overlay(alignment: .top) {
@@ -367,8 +369,11 @@ public struct HiComposer: View {
             .tint(Color.sh.foreground)
             .lineLimit(1...6)
             .focused($focused)
-            .submitLabel(mode == .search ? .search : .send)
-            .onSubmit { if mode != .search { send() } }
+            .submitLabel(mode == .search ? .search : (enterSaves ? .send : .return))
+            .onSubmit {
+                if mode == .search { return }
+                if enterSaves { send() } else { text += "\n"; focused = true }   // 回车 = 换行；保存用 ↑
+            }
             .padding(.vertical, 8)
             .overlay(alignment: .leading) {
                 if !focused && text.isEmpty && attachments.isEmpty && !dts.isAccessibilitySize {
@@ -397,7 +402,9 @@ public struct HiComposer: View {
             }
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel(hiL("Recording") + " " + HiTimeFormat.clock(elapsed))
+        .accessibilityLabel(hiL("Recording"))
+        .accessibilityValue(HiTimeFormat.clock(elapsed))
+        .accessibilityAddTraits(.updatesFrequently)
     }
 
     // MARK: 右侧按钮

@@ -122,6 +122,13 @@ final class PermissionCoordinator {
         }
     }
 
+    /// 第一个任务发出之后，预热一次通知授权（approvals / 完成 / 失败）。只自动问一次；之后在 E4 手动开。
+    func askNotificationsAfterFirstTask() {
+        guard !defaults.bool(forKey: "perm.notif.asked") else { return }
+        defaults.set(true, forKey: "perm.notif.asked")
+        gate(.notifications) {}
+    }
+
     /// 条上的「继续」：触发系统弹框。
     func continueTapped(_ p: HiPermission) {
         Task {

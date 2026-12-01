@@ -24,7 +24,7 @@ struct PendingTrayHost: View {
                     }
                     if approvals.count > 1 {
                         HiMoreRow(showAll ? cL("Show less") : cL("\(approvals.count - 1) more waiting for approval")) {
-                            withAnimation(Motion.smooth) { showAll.toggle() }
+                            Motion.animate(Motion.smooth) { showAll.toggle() }
                         }
                     }
                     ForEach(clarify) { item in
@@ -56,44 +56,53 @@ struct PendingTrayHost: View {
     }
 }
 
-/// 待办夹里的一张审批：一句话 + `拒绝` / `允许一次`（高风险：按住 0.6s）。更多选项（本任务都允许等）在流里的审批条上。
+/// 待办夹里的一张审批：**一行**——标题 + `拒绝` / `允许`；点标题跳到流里的完整审批条。
+/// 高风险（risk >= 2）不允许一点就过：标题一行，下面一行按住 0.6s 才允许。更多选项（本任务都允许等）在流里的审批条上。
 private struct TrayApprovalCard: View {
     let item: PendingItem
     let center: any CommandCenter
     let onJump: (String) -> Void
     @State private var busy = false
+    @Environment(\.dynamicTypeSize) private var dts
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
-            Button { onJump(item.id) } label: {
-                VStack(alignment: .leading, spacing: 6) {
-                    HStack(spacing: 8) {
-                        Text(label).hi(.stamp).foregroundStyle(Color.sh.foreground).lineLimit(1)
-                        Spacer(minLength: 4)
-                        HiStamp(.waiting)
-                    }
-                    Text(item.title).hi(.note).foregroundStyle(Color.sh.foreground)
-                        .multilineTextAlignment(.leading).lineLimit(2)
-                    if let exp = item.expiresAt { Text(CKFormat.expiresIn(exp)).ckMargin() }
-                }
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .contentShape(Rectangle())
-            }
-            .buttonStyle(.plain)
-            .accessibilityHint(cL("Jumps to the approval in the note"))
-            HStack(spacing: 8) {
-                HiChip(cL("Deny"), style: .outline, disabled: busy) { act(.deny) }
-                Spacer(minLength: 8)
-                if item.risk >= 2 {
-                    HiHoldToConfirm(cL("Hold to allow")) { act(.allow) }
-                } else {
-                    HiChip(cL("Allow once"), style: .primary, disabled: busy) { act(.allow) }
+        VStack(alignment: .leading, spacing: 6) {
+            if item.risk >= 2 || dts.isAccessibilitySize {
+                titleButton
+                HStack(spacing: 8) { actions }
+            } else {
+                HStack(spacing: 8) {
+                    titleButton
+                    actions
                 }
             }
         }
     }
 
-    private var label: String { item.agent.map { "APPROVE · \($0)" } ?? "APPROVE" }
+    private var titleButton: some View {
+        Button { onJump(item.id) } label: {
+            Text(item.title).hi(.note).foregroundStyle(Color.sh.foreground)
+                .multilineTextAlignment(.leading).lineLimit(1)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(label)
+        .accessibilityValue(item.expiresAt.map { CKFormat.expiresIn($0) } ?? "")
+        .accessibilityHint(cL("Jumps to the approval in the note"))
+    }
+
+    @ViewBuilder private var actions: some View {
+        HiChip(cL("Deny"), style: .outline, disabled: busy) { act(.deny) }
+        if item.risk >= 2 {
+            Spacer(minLength: 8)
+            HiHoldToConfirm(cL("Hold to allow")) { act(.allow) }
+        } else {
+            HiChip(cL("Allow"), style: .primary, disabled: busy) { act(.allow) }
+        }
+    }
+
+    private var label: String { item.agent.map { "\(cL("Approve")) · \($0) · \(item.title)" } ?? "\(cL("Approve")) · \(item.title)" }
 
     private func act(_ d: ApprovalDecision) {
         guard !busy else { return }

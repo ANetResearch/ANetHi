@@ -495,6 +495,23 @@
         }
       }
     },
+    "Couldn’t start recording. Tap the mic to retry.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Couldn’t start recording. Tap the mic to retry."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "无法开始录音。轻点麦克风重试。"
+          }
+        }
+      }
+    },
     "Couldn’t transcribe · Retry": {
       "extractionState": "manual",
       "localizations": {
@@ -1018,6 +1035,23 @@
           "stringUnit": {
             "state": "translated",
             "value": "还没连上 ANet · 先存着,连上就发"
+          }
+        }
+      }
+    },
+    "Not saved. Free up some space, then try again.": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not saved. Free up some space, then try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "未保存。请先腾出一些空间，然后重试。"
           }
         }
       }

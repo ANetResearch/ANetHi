@@ -73,6 +73,7 @@ targets:
         NSSpeechRecognitionUsageDescription: ANet Hi turns your recordings into text on this phone so you can find them later.
         NSPhotoLibraryUsageDescription: ANet Hi reads your new screenshots and saves them as memories. Screenshots stay on this phone.
         NSCameraUsageDescription: ANet Hi uses the camera to capture documents, whiteboards, devices and more, and saves them as memories.
+        NSFaceIDUsageDescription: ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own.
         NSScreenCaptureUsageDescription: "Show & Tell: records the screen you're viewing and what you say, to hand your intent to the Agent."
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
         CFBundleURLTypes:

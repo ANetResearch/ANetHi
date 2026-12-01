@@ -102,6 +102,23 @@
           }
         }
       }
+    },
+    "NSFaceIDUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ANet Hi 使用 Face ID 确认高风险操作，例如允许智能体自动执行。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

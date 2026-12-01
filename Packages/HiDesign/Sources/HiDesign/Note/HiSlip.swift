@@ -67,8 +67,10 @@ struct HiSlipChrome<Content: View, Actions: View>: View {
                 .accessibilityAddTraits(.isButton)
                 .accessibilityValue(isCollapsed == true ? hiL("Collapsed") : hiL("Expanded"))
                 .accessibilityAction { onLabelTap?() }
+                .hiSwipeActions()
         } else {
             bar.accessibilityElement(children: .combine)
+                .hiSwipeActions()
         }
     }
 

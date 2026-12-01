@@ -85,7 +85,7 @@ struct MediaCover: View {
                     .scaleEffect(scale).offset(offset)
                     .gesture(MagnifyGesture().onChanged { scale = max(1, base * $0.magnification) }.onEnded { _ in base = scale; if scale <= 1 { offset = .zero } })
                     .simultaneousGesture(dragGesture)
-                    .onTapGesture(count: 2) { withAnimation(Motion.smooth) { scale = scale > 1 ? 1 : 2.5; base = scale; offset = .zero } }
+                    .onTapGesture(count: 2) { Motion.animate(Motion.smooth) { scale = scale > 1 ? 1 : 2.5; base = scale; offset = .zero } }
             } else {
                 // 素材缺失（例如夹具）：中性占位。
                 ThumbPlaceholder(seed: target.id).frame(width: 240, height: 240).clipShape(RoundedRectangle(cornerRadius: 6))
@@ -107,7 +107,7 @@ struct MediaCover: View {
             }
             .onEnded { v in
                 if scale <= 1, v.translation.height > 120 { dismiss() }
-                withAnimation(Motion.smooth) { drag = 0 }
+                Motion.animate(Motion.smooth) { drag = 0 }
             }
     }
 
@@ -285,7 +285,7 @@ struct CalendarDropdown: View {
     }
 
     private func shift(_ n: Int) {
-        if let d = cal.date(byAdding: .month, value: n, to: month) { withAnimation(Motion.smoothOut(Motion.fast)) { month = d } }
+        if let d = cal.date(byAdding: .month, value: n, to: month) { Motion.animate(Motion.smoothOut(Motion.fast)) { month = d } }
     }
 
     private func pick(_ d: Date) {

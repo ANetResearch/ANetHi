@@ -119,7 +119,7 @@ struct VoiceSlip: View {
                     .frame(maxWidth: .infinity, alignment: .leading).textSelection(.enabled)
                 if body.count > 60 || body.hasSuffix("…") {
                     HiChip(expanded ? nL("Collapse") : nL("Expand"), trailingIcon: expanded ? .chevronUp : .chevronDown, style: .plain) {
-                        withAnimation(Motion.smooth) { if expanded { vm.expandedSlips.remove(slip.id) } else { vm.expandedSlips.insert(slip.id) } }
+                        Motion.animate(Motion.smooth) { if expanded { vm.expandedSlips.remove(slip.id) } else { vm.expandedSlips.insert(slip.id) } }
                     }
                 }
             }
@@ -446,7 +446,7 @@ struct AskSlip: View {
                     .hiLand(active: p.state == .streaming)
                 if answer.count > 150 {
                     HiChip(expanded ? nL("Collapse") : nL("Expand"), trailingIcon: expanded ? .chevronUp : .chevronDown, style: .plain) {
-                        withAnimation(Motion.smooth) { if expanded { vm.expandedSlips.remove(slip.id) } else { vm.expandedSlips.insert(slip.id) } }
+                        Motion.animate(Motion.smooth) { if expanded { vm.expandedSlips.remove(slip.id) } else { vm.expandedSlips.insert(slip.id) } }
                     }
                 }
             } else if p.state == .done && p.citations.isEmpty {

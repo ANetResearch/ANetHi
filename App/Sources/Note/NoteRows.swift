@@ -165,13 +165,15 @@ struct LineRow: View {
                     .contentShape(Rectangle())
                     .onTapGesture { beginEdit() }
                     .modifier(ZoomSource(id: line.id, ns: ns))
+                    .accessibilityAddTraits(.isButton)
+                    .hiSwipeActions()
                 if line.save == .notSaved { HiStamp(.notSaved) }
                 else if fresh { HiStamp(.saved, fadeAfter: 1.2) }
                 if line.pinned { Icon(.pin, size: 12).foregroundStyle(Color.sh.mutedForeground) }
             }
             if long {
                 HiChip(expanded ? nL("Collapse") : nL("Expand"), trailingIcon: expanded ? .chevronUp : .chevronDown, style: .plain) {
-                    withAnimation(Motion.smooth) { expanded.toggle() }
+                    Motion.animate(Motion.smooth) { expanded.toggle() }
                 }
             }
         }
@@ -343,7 +345,7 @@ struct ClusterRow: View {
                     }
                 }
                 .contentShape(Rectangle())
-                .onTapGesture { withAnimation(Motion.smooth) { expanded.wrappedValue.toggle() } }
+                .onTapGesture { Motion.animate(Motion.smooth) { expanded.wrappedValue.toggle() } }
                 .accessibilityAddTraits(.isButton)
                 .accessibilityValue(expanded.wrappedValue ? nL("Expanded") : nL("Collapsed"))
                 if expanded.wrappedValue {

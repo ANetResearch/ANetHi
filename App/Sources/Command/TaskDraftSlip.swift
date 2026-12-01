@@ -66,7 +66,7 @@ struct TaskDraftSlipView: View {
         let selectable = hub.isPaired && !hub.agents.isEmpty
         CKRow(cL("Hand to")) {
             if selectable {
-                Button { withAnimation(Motion.smooth) { agentOpen.toggle() } } label: {
+                Button { Motion.animate(Motion.smooth) { agentOpen.toggle() } } label: {
                     HStack(spacing: 6) {
                         Text(CKFormat.agentTitle(agent)).hi(.note)
                         Icon(.chevronDown, size: 12).rotationEffect(.degrees(agentOpen ? 180 : 0))
@@ -92,7 +92,7 @@ struct TaskDraftSlipView: View {
     private func agentOption(_ title: String, name: String?) -> some View {
         Button {
             agent = name; hub.setAgent(slip.id, name)
-            withAnimation(Motion.smooth) { agentOpen = false }
+            Motion.animate(Motion.smooth) { agentOpen = false }
         } label: {
             HStack {
                 Text(title).hi(.note)
@@ -108,7 +108,7 @@ struct TaskDraftSlipView: View {
 
     @ViewBuilder private var trustRow: some View {
         CKRow(cL("Trust")) {
-            Button { withAnimation(Motion.smooth) { trustOpen.toggle(); trustStep = .list } } label: {
+            Button { Motion.animate(Motion.smooth) { trustOpen.toggle(); trustStep = .list } } label: {
                 HStack(spacing: 6) {
                     HiTrustMeter(level: trust)
                     Icon(.chevronDown, size: 12).foregroundStyle(Color.sh.foreground).rotationEffect(.degrees(trustOpen ? 180 : 0))
@@ -121,7 +121,7 @@ struct TaskDraftSlipView: View {
         }
         if trustOpen {
             TrustPickerView(hub: hub, taskID: slip.id, level: $trust, initialStep: trustStep) {
-                withAnimation(Motion.smooth) { trustOpen = false; trustStep = .list }
+                Motion.animate(Motion.smooth) { trustOpen = false; trustStep = .list }
             }
         }
     }
@@ -152,6 +152,7 @@ struct TaskDraftSlipView: View {
             let st = await hub.submit(draft)
             HiHaptics.impactLight()
             if st == .failed { HiHaptics.error() }
+            else { PermissionCoordinator.shared.askNotificationsAfterFirstTask() }
             busy = false
         }
     }

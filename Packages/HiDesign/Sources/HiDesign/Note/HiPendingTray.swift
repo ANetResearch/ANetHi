@@ -12,14 +12,16 @@ public struct HiPendingTray<Content: View>: View {
     }
 
     public var body: some View {
+        // 「夹在纸上的便签」：内容落在 x=60 的正文线上，页边线从中穿过；不再单独占一行标题——页眉的 `WAITING N` 已说明。
         VStack(alignment: .leading, spacing: 8) {
-            Text(hiL("Waiting \(count)")).hi(.stamp).foregroundStyle(Color.sh.mutedForeground)
-                .accessibilityAddTraits(.isHeader)
             content
         }
-        .padding(.horizontal, HiNote.gutter).padding(.top, 10).padding(.bottom, 10)
+        .padding(.leading, HiNote.contentX).padding(.trailing, HiNote.gutter)
+        .padding(.top, 10).padding(.bottom, 10)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color.sh.background)
+        .background(alignment: .topLeading) {
+            Color.sh.background.overlay(alignment: .topLeading) { HiMarginRule() }
+        }
         .overlay(alignment: .top) { Rectangle().fill(Color.sh.border).frame(height: 1) }
         .overlay(alignment: .top) {
             LinearGradient(colors: [Color.sh.background.opacity(0), Color.sh.background], startPoint: .top, endPoint: .bottom)
@@ -27,6 +29,7 @@ public struct HiPendingTray<Content: View>: View {
         }
         .transition(reduce ? .opacity : .blurFade(blur: 2, dy: 8))
         .accessibilityElement(children: .contain)
+        .accessibilityLabel(hiL("Waiting \(count)"))
         .accessibilitySortPriority(10)
     }
 }

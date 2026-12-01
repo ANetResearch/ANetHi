@@ -101,8 +101,11 @@ public struct HiPrivacyLine: View {
         self.used = used; self.redacted = redacted; self.blocked = blocked; self.model = model; self.onTap = onTap
     }
 
-    private var line1: String { hiL("Used \(used) memories · \(redacted) redacted") }
-    private var line2: String { model.map { hiL("Sent to \($0) · restored on this phone") } ?? hiL("Only on this phone") }
+    // 两行、各自一句：`用了 N 条记忆 · 已脱敏 N 处` / `发送至 X，本机还原`。（英文 1 条用单数。）
+    private var line1: String {
+        (used == 1 ? hiL("Used 1 memory") : hiL("Used \(used) memories")) + " · " + hiL("\(redacted) redacted")
+    }
+    private var line2: String { model.map { hiL("Sent to \($0), restored here") } ?? hiL("Only on this phone") }
 
     public var body: some View {
         Button(action: onTap) {

@@ -83,7 +83,7 @@ struct ApprovalSlipView: View {
 
     private func previewBlock(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 4) {
-            Button { withAnimation(Motion.smooth) { showPreview.toggle() } } label: {
+            Button { Motion.animate(Motion.smooth) { showPreview.toggle() } } label: {
                 HStack(spacing: 4) {
                     Text(cL("See the redacted version")).hi(.margin)
                     Icon(.chevronDown, size: 10).rotationEffect(.degrees(showPreview ? 180 : 0))
@@ -116,15 +116,15 @@ struct ApprovalSlipView: View {
             } else {
                 AllowSplit(disabled: mode == .busy,
                            once: { decide(.allow, .once) },
-                           forTask: { withAnimation(Motion.smooth) { mode = .confirmTask } },
-                           forAWhile: { withAnimation(Motion.smooth) { mode = .pickDuration } })
+                           forTask: { Motion.animate(Motion.smooth) { mode = .confirmTask } },
+                           forAWhile: { Motion.animate(Motion.smooth) { mode = .pickDuration } })
             }
         case .confirmTask:
             VStack(alignment: .leading, spacing: 8) {
                 Text(cL("Hi stops asking for this task, until it ends. Original text, payments and deletes still ask."))
                     .ckMargin(true).fixedSize(horizontal: false, vertical: true)
                 HStack(spacing: 8) {
-                    HiChip(cL("Back"), style: .outline) { withAnimation(Motion.smooth) { mode = .idle } }
+                    HiChip(cL("Back"), style: .outline) { Motion.animate(Motion.smooth) { mode = .idle } }
                     Spacer(minLength: 8)
                     HiChip(cL("Allow for this task"), style: .primary) { decide(.allow, .task) }
                 }
@@ -134,7 +134,7 @@ struct ApprovalSlipView: View {
                 Text(cL("Allow this kind of request for how long? Needs Face ID.")).ckMargin(true).fixedSize(horizontal: false, vertical: true)
                 if authFailed { Text(cL("Not confirmed.")).ckMargin() }
                 HStack(spacing: 8) {
-                    HiChip(cL("Back"), style: .outline) { withAnimation(Motion.smooth) { mode = .idle; authFailed = false } }
+                    HiChip(cL("Back"), style: .outline) { Motion.animate(Motion.smooth) { mode = .idle; authFailed = false } }
                     Spacer(minLength: 8)
                     HiChip(cL("1 h"), style: .primary) { decide(.allow, .timed, 3600) }
                     HiChip(cL("4 h"), style: .primary) { decide(.allow, .timed, 4 * 3600) }
@@ -152,7 +152,7 @@ struct ApprovalSlipView: View {
             let out = await hub.resolve(slip.id, d, scope: scope, channel: .inApp, timedFor: duration)
             switch out {
             case .applied(let s):
-                withAnimation(Motion.smoothOut(Motion.fast)) { decided = s; mode = .idle }
+                Motion.animate(Motion.smoothOut(Motion.fast)) { decided = s; mode = .idle }
                 HiHaptics.impactLight()
             case .refused(let why):
                 switch why {

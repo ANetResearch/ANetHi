@@ -31,7 +31,7 @@ public struct HiNoteHeader: View {
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 8)
                 if pending > 0 {
-                    HiChip(hiL("Waiting \(pending)")) { onPending?() }
+                    HiChip(hiL("Waiting \(pending)"), caps: true) { onPending?() }
                 }
                 iconButton(label: searching ? hiL("Close search") : hiL("Open search"), action: onSearch) {
                     MorphIcon(searching ? .x : .search, size: 20)

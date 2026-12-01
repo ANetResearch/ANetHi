@@ -49,7 +49,7 @@ struct IndexSection<Content: View>: View {
             .padding(.leading, dts.isAccessibilitySize ? HiNote.gutter : 0)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.vertical, 14)
+        .padding(.vertical, 10)
         .id(id)
     }
 }
@@ -74,7 +74,7 @@ struct IndexRow<Trailing: View>: View {
                     right.fixedSize(horizontal: true, vertical: false)
                 }
             } }
-            .padding(.vertical, 10)
+            .padding(.vertical, 8)
             if !last { IndexDash() }
         }
         .opacity(dim ? 0.5 : 1)

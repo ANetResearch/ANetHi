@@ -69,9 +69,9 @@ struct TrustPickerView: View {
             if hub.setTrust(taskID, l) { level = l.rawValue }
             onDone()
         case .confirm:
-            withAnimation(Motion.smoothOut(Motion.fast)) { step = .confirmT2 }
+            Motion.animate(Motion.smoothOut(Motion.fast)) { step = .confirmT2 }
         case .strong:
-            if DeviceAuth.isAvailable { withAnimation(Motion.smoothOut(Motion.fast)) { step = .configT3 } } else { unavailable = true }
+            if DeviceAuth.isAvailable { Motion.animate(Motion.smoothOut(Motion.fast)) { step = .configT3 } } else { unavailable = true }
         }
     }
 
@@ -82,7 +82,7 @@ struct TrustPickerView: View {
         Text(cL("Hi will stop asking for this task only. It ends when the task ends."))
             .ckMargin(true).fixedSize(horizontal: false, vertical: true)
         HStack(spacing: 8) {
-            HiChip(cL("Back"), style: .outline) { withAnimation(Motion.smoothOut(Motion.fast)) { step = .list } }
+            HiChip(cL("Back"), style: .outline) { Motion.animate(Motion.smoothOut(Motion.fast)) { step = .list } }
             Spacer(minLength: 8)
             HiChip(cL("Confirm"), style: .primary) {
                 if hub.setTrust(taskID, .trustedForTask) { level = TrustLevel.trustedForTask.rawValue }
@@ -126,7 +126,7 @@ struct TrustPickerView: View {
             .ckMargin().fixedSize(horizontal: false, vertical: true)
         if failed { Text(cL("Not confirmed.")).ckMargin(true) }
         HStack(spacing: 8) {
-            HiChip(cL("Back"), style: .outline) { withAnimation(Motion.smoothOut(Motion.fast)) { step = .list } }
+            HiChip(cL("Back"), style: .outline) { Motion.animate(Motion.smoothOut(Motion.fast)) { step = .list } }
             Spacer(minLength: 8)
             HiChip(cL("Confirm with Face ID"), style: .primary, disabled: categories.isEmpty || busy) {
                 busy = true; failed = false

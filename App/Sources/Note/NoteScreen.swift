@@ -47,13 +47,23 @@ struct NoteScreen: View {
         .background(Color.sh.background)
         .environment(vm)
         .environment(\.noteNS, ns)
-        .animation(Motion.smoothOut(), value: vm.showCalendar)
-        .animation(Motion.smoothOut(), value: vm.showCustomRange)
+        .motion(Motion.smoothOut(), value: vm.showCalendar)
+        .motion(Motion.smoothOut(), value: vm.showCustomRange)
         .task {
             await vm.start()
-            // 冷启：懒加载估高会让初始贴底差一行；布局稳定后再贴一次。
-            try? await Task.sleep(for: .milliseconds(250))
+            // 冷启：懒加载估高会让初始贴底差一行。不用定时器猜——启动后 1.5 秒内，内容高度每变一次就重新贴底
+            // （见 `.onScrollGeometryChange(contentSize)`）；读者一开始翻动就立即停止。
+            var scripted = false
+            #if DEBUG
+            scripted = debug != nil || NoteDebug.arg("-HiLive") != nil
+            #endif
             vm.requestScroll("bottom", anchor: .bottom, animated: false)
+            if !scripted {
+                vm.coldAnchoring = true
+                Task { try? await Task.sleep(for: .milliseconds(1500)); vm.coldAnchoring = false }
+            }
+            // E4「启动时」= 弹出键盘：仅冷启一次，且不打断调试脚本。
+            if model.settings.launchToKeyboard, !scripted { vm.focusComposer() }
             #if DEBUG
             if let debug { await debug.apply(vm) }
             else if let live = NoteDebug.arg("-HiLive") { await LiveScript.run(live, vm: vm) }
@@ -172,7 +182,7 @@ struct NoteStreamView: View {
                         } header: {
                             if let d = sec.day {
                                 HiDayBreak(date: d.date, count: d.count, folded: d.folded, summary: d.folded ? NoteFormat.daySummary(d.counts) : nil) {
-                                    if d.folded { withAnimation(Motion.smooth) { store.setDay(d.date, expanded: true) } } else { vm.openCalendar() }
+                                    if d.folded { Motion.animate(Motion.smooth) { store.setDay(d.date, expanded: true) } } else { vm.openCalendar() }
                                 }
                             }
                         }
@@ -184,12 +194,17 @@ struct NoteStreamView: View {
                     Color.clear.frame(height: 10).id("bottom")
                 }
                 .padding(.top, 4)
-                .hiMarginRule()
             }
+            // 页边线：一根，画在滚动视图（而非内容）背后——内容再短也贯穿到输入行，不随最后一行提前结束。
+            .hiMarginRule()
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom, for: .initialOffset)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .refreshable { await store.loadEarlier() }
+            .onScrollGeometryChange(for: CGFloat.self) { $0.contentSize.height } action: { _, _ in
+                if vm.coldAnchoring { vm.requestScroll("bottom", anchor: .bottom, animated: false) }
+            }
+            .onScrollPhaseChange { _, new in if new == .interacting { vm.coldAnchoring = false } }
             .onScrollGeometryChange(for: Bool.self) { g in g.contentOffset.y + g.contentInsets.top > 6 } action: { _, v in vm.scrolled = v }
             .onScrollGeometryChange(for: Bool.self) { g in g.contentSize.height - g.contentOffset.y - g.containerSize.height > g.containerSize.height * 2 } action: { _, v in
                 withAnimation(reduce ? nil : Motion.smoothOut()) { vm.farFromBottom = v }
@@ -203,24 +218,9 @@ struct NoteStreamView: View {
                 if r.animated { withAnimation(reduce ? nil : Motion.smoothOut(0.6)) { proxy.scrollTo(r.id, anchor: r.anchor) } }
                 else { proxy.scrollTo(r.id, anchor: r.anchor) }
             }
-            .safeAreaInset(edge: .top, spacing: 0) { top }
+            .safeAreaInset(edge: .top, spacing: 0) { NoteTopBar() }
             .safeAreaInset(edge: .bottom, spacing: 0) { NoteBottom() }
         }
-    }
-
-    private var top: some View {
-        VStack(spacing: 0) {
-            HiNoteHeader(pending: !vm.isFixture && model.commandCenter != nil ? vm.pending.count : max(vm.store.pendingCount, vm.pending.count),
-                         searching: vm.isSearching, scrolled: vm.scrolled,
-                         onLogo: { vm.jumpToLatest() },
-                         onLogoLongPress: { vm.showIndex = true },
-                         onPending: { withAnimation(Motion.smooth) { vm.trayExpanded = true } },
-                         onSearch: { vm.toggleSearch() },
-                         onMore: { vm.showMoreDialog = true })
-            if vm.showFilters || vm.isSearching { FilterChips().transition(.blurFade(blur: 1, dy: -4)) }
-        }
-        .background(vm.scrolled ? Color.clear : Color.sh.background)
-        .animation(reduce ? nil : Motion.smooth, value: vm.showFilters)
     }
 
     @ViewBuilder private func emptyState(_ sections: [DaySection]) -> some View {
@@ -237,6 +237,28 @@ struct NoteStreamView: View {
         } else if vm.store.entries.isEmpty || sections.isEmpty {
             HiEmptyPage(nL("This page is empty. Say something and I’ll keep it.")).padding(.top, 16)
         }
+    }
+}
+
+/// 页眉 + 过滤 chip。单独成 View：`scrolled` / 待办数 的变化只重算它，不重跑整条流的分日分组。
+struct NoteTopBar: View {
+    @Environment(NoteViewModel.self) private var vm
+    @Environment(AppModel.self) private var model
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HiNoteHeader(pending: !vm.isFixture && model.commandCenter != nil ? vm.pending.count : max(vm.store.pendingCount, vm.pending.count),
+                         searching: vm.isSearching, scrolled: vm.scrolled,
+                         onLogo: { vm.jumpToLatest() },
+                         onLogoLongPress: { vm.showIndex = true },
+                         onPending: { Motion.animate(Motion.smooth) { vm.trayExpanded = true } },
+                         onSearch: { vm.toggleSearch() },
+                         onMore: { vm.showMoreDialog = true })
+            if vm.showFilters || vm.isSearching { FilterChips().transition(.blurFade(blur: 1, dy: -4)) }
+        }
+        .background(vm.scrolled ? Color.clear : Color.sh.background)
+        .animation(reduce ? nil : Motion.smooth, value: vm.showFilters)
     }
 }
 
@@ -286,26 +308,14 @@ struct NoteBottom: View {
                     .padding(.leading, HiNote.contentX).padding(.trailing, HiNote.gutter).padding(.bottom, 6)
                     .transition(.blurFade(blur: 1, dy: 4))
             }
-            if vm.micDenied {
-                micDeniedNote
-            }
             if vm.text.hasPrefix("/") { SlashList() }
             composer
         }
-        .animation(Motion.smooth, value: vm.notice)
-        .animation(Motion.smooth, value: vm.micDenied)
+        .motion(Motion.smooth, value: vm.notice)
         // 底部（待办夹/粘贴 chip/提示行）变高变矮时，贴底的读者保持贴底，最后一条不被盖住。
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
             if old > 0, abs(new - old) > 1, !vm.farFromBottom, !vm.isSearching { vm.requestScroll("bottom", anchor: .bottom, animated: false) }
         }
-    }
-
-    private var micDeniedNote: some View {
-        HStack(spacing: 8) {
-            HiMarginNote(nL("Microphone is off"), editable: false)
-            HiChip(nL("Open Settings")) { if let u = URL(string: UIApplication.openSettingsURLString) { UIApplication.shared.open(u) } }
-        }
-        .padding(.leading, HiNote.contentX).padding(.trailing, HiNote.gutter).padding(.bottom, 6)
     }
 
     private var composer: some View {
@@ -391,30 +401,26 @@ struct TrayView: View {
             let approvals = items.filter { $0.kind != .queued }
             let queued = items.filter { $0.kind == .queued }
             HiPendingTray(count: items.count) {
-                VStack(alignment: .leading, spacing: 2) {
-                    if let first = approvals.first ?? queued.first { slip(first) }
-                    let rest = approvals.dropFirst()
-                    if vm.trayExpanded { ForEach(Array(rest)) { slip($0) } }
-                    HStack(spacing: 14) {
-                        if let f = approvals.first ?? queued.first {
-                            HiChip(nL("Show in note"), icon: .arrowUpRight, style: .plain) { vm.jump(to: f.id) }
+                // 预览/截图路径：同样是「一条一行」，点一下跳到流里的完整条。
+                let rest = approvals.dropFirst()
+                VStack(alignment: .leading, spacing: 6) {
+                    ForEach(Array((vm.trayExpanded ? Array(approvals) : Array(approvals.prefix(1))))) { item in
+                        Button { vm.jump(to: item.id) } label: {
+                            HStack(spacing: 8) {
+                                Text(item.title).hi(.note).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                                Icon(.arrowUpRight, size: 12).foregroundStyle(Color.sh.mutedForeground)
+                            }
+                            .frame(minHeight: 28).contentShape(Rectangle())
                         }
-                        if !vm.trayExpanded, !rest.isEmpty {
-                            HiMoreRow(nF("%lld more waiting", rest.count)) { withAnimation(Motion.smooth) { vm.trayExpanded = true } }.fixedSize()
-                        }
-                        Spacer(minLength: 0)
+                        .buttonStyle(.plain)
+                    }
+                    if !queued.isEmpty { HiMoreRow(nF("%lld queued", queued.count)) { if let f = queued.first { vm.jump(to: f.id) } }.fixedSize() }
+                    if !vm.trayExpanded, !rest.isEmpty {
+                        HiMoreRow(nF("%lld more waiting", rest.count)) { Motion.animate(Motion.smooth) { vm.trayExpanded = true } }.fixedSize()
                     }
                 }
             }
-            .frame(maxHeight: vm.trayExpanded ? 340 : nil)
-        }
-    }
-
-    @ViewBuilder private func slip(_ item: PendingItem) -> some View {
-        if case .slip(let s)? = vm.store.entry(item.id) {
-            RegistrySlip(slip: s)
-        } else {
-            Text(item.title).hi(.note).lineLimit(2)
         }
     }
 }

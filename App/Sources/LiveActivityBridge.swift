@@ -35,7 +35,21 @@ final class LiveActivityBridge {
         let st = CaptureActivityAttributes.ContentState(startedAt: start)
         recordingState = st
         lastTranscript = ""
-        recording = try? Activity.request(attributes: .init(mode: .voice), content: .init(state: st, staleDate: nil))
+        recordingStale = start.addingTimeInterval(Self.recordingStaleAfter)
+        recording = try? Activity.request(attributes: .init(mode: .voice), content: .init(state: st, staleDate: recordingStale))
+    }
+
+    /// 兜底：录音被杀 / 崩溃后锁屏上的计时不能一直走。到点系统把它标为过期。
+    private static let recordingStaleAfter: TimeInterval = 2 * 3600
+    private var recordingStale: Date?
+
+    /// 启动时：结束所有没有对应录音器的录音 Live Activity（上次进程被杀 / 崩溃遗留）。
+    func endOrphanedRecordings() {
+        let keep = recording?.id
+        for a in Activity<CaptureActivityAttributes>.activities where a.id != keep {
+            nonisolated(unsafe) let act = a
+            Task { await act.end(nil, dismissalPolicy: .immediate) }
+        }
     }
 
     /// 实时转写最近一行。合并推送：距上次 <2 秒则延后到 2 秒边界。
@@ -58,7 +72,8 @@ final class LiveActivityBridge {
         st.transcript = lastTranscript
         recordingState = st; lastPush = Date()
         nonisolated(unsafe) let act = a
-        Task { await act.update(.init(state: st, staleDate: nil)) }
+        let stale = recordingStale
+        Task { await act.update(.init(state: st, staleDate: stale)) }
     }
 
     func recordingEnded() {
@@ -66,7 +81,7 @@ final class LiveActivityBridge {
         ControlCenter.shared.reloadControls(ofKind: HiShared.recordKind)
         pendingPush?.cancel(); pendingPush = nil
         guard let a = recording else { return }
-        recording = nil; recordingState = nil
+        recording = nil; recordingState = nil; recordingStale = nil
         nonisolated(unsafe) let act = a
         Task { await act.end(nil, dismissalPolicy: .immediate) }
     }
@@ -82,6 +97,7 @@ final class LiveActivityBridge {
 
     func attach(_ hub: CommandHub) {
         self.hub = hub
+        endOrphanedRecordings()
         observe()
         reconcile()
     }

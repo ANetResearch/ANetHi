@@ -38,9 +38,9 @@ public struct HiSwipeRow<Content: View>: View {
         }
         .contentShape(Rectangle())
         .simultaneousGesture(drag)
-        .accessibilityActions {
-            ForEach(leading + trailing) { a in Button(a.title) { a.perform() } }
-        }
+        // 行内容是「容器」元素（含可点的 chip），容器本身不会被 VoiceOver 聚焦。
+        // 动作经环境下发，由行内**可聚焦的主元素**用 `.hiSwipeActions()` 挂上。
+        .environment(\.hiSwipeActions, leading + trailing)
     }
 
     private var side: [HiSwipeAction] { dx > 0 ? leading : trailing }
@@ -89,4 +89,29 @@ public struct HiSwipeRow<Content: View>: View {
                 if let fire { HiHaptics.impactLight(); fire.perform() }
             }
     }
+}
+
+// MARK: - VoiceOver 动作
+
+private struct HiSwipeActionsKey: EnvironmentKey { static var defaultValue: [HiSwipeAction] { [] } }
+
+extension EnvironmentValues {
+    var hiSwipeActions: [HiSwipeAction] {
+        get { self[HiSwipeActionsKey.self] }
+        set { self[HiSwipeActionsKey.self] = newValue }
+    }
+}
+
+private struct HiSwipeActionsModifier: ViewModifier {
+    @Environment(\.hiSwipeActions) private var actions
+    func body(content: Content) -> some View {
+        content.accessibilityActions {
+            ForEach(actions) { a in Button(a.title) { a.perform() } }
+        }
+    }
+}
+
+public extension View {
+    /// 把外层 `HiSwipeRow` 的滑动动作作为 VoiceOver 自定义动作挂在这个**可聚焦元素**上（行的主文本 / 条的标签栏）。
+    func hiSwipeActions() -> some View { modifier(HiSwipeActionsModifier()) }
 }
