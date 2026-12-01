@@ -1,0 +1,2 @@
+// 公共构建设置。Secrets.xcconfig 由 scripts/mac.sh 从 ~/.config/anethi/secrets.env 生成，不进 git。
+#include? "Secrets.xcconfig"

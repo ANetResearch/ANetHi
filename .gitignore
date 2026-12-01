@@ -1,0 +1,10 @@
+refs/
+.DS_Store
+build/
+DerivedData/
+*.xcodeproj/
+*.xcworkspace/xcuserdata/
+Config/Secrets.xcconfig
+.build/
+.swiftpm/
+artifacts/

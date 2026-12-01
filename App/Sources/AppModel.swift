@@ -1,0 +1,146 @@
+import Foundation
+import HiCore
+import HiLLM
+import Observation
+import OSLog
+
+let log = Logger(subsystem: "chat.anet.hi", category: "app")
+
+/// 全局状态：记忆库、时间线、大脑（LLM）、采集器。
+@Observable
+final class AppModel {
+    let vault: Vault
+    let spool = HiPaths.spool
+    let brain: HiBrain?
+    let voice = VoiceRecorder()
+    let showTell = ShowAndTell()
+    let screenshots: ScreenshotIngestor
+
+    private(set) var items: [MemoryItem] = []
+    var lastError: String?
+    var focusInputToken = 0     // 变化时首页输入框获得焦点
+    var showMemory = false
+    var showActivity = false
+
+    init() {
+        do {
+            vault = try Vault(directory: try HiPaths.vaultDirectory())
+        } catch {
+            fatalError("Vault 打不开: \(error)")
+        }
+        let key = (Bundle.main.object(forInfoDictionaryKey: "HiDeepSeekKey") as? String) ?? ""
+        brain = key.isEmpty || key.hasPrefix("$(") ? nil : HiBrain(client: ChatClient(config: .deepSeek(apiKey: key)))
+        screenshots = ScreenshotIngestor(vault: vault)
+        voice.onFinished = { [weak self] item in self?.didCapture(item) }
+        showTell.onFinished = { [weak self] item in self?.didCapture(item) }
+        showTell.onError = { [weak self] msg in self?.lastError = msg }
+        installRuntime()
+        reload()
+    }
+
+    private func installRuntime() {
+        let rt = HiRuntime.shared
+        rt.startVoice = { [weak self] source in
+            guard let self else { return }
+            try await self.voice.start(entry: source == .app ? .hiInput : .control, vault: self.vault)
+        }
+        rt.stopVoice = { [weak self] in await self?.voice.stop() }
+        rt.ingestScreenshots = { [weak self] in
+            guard let self else { return 0 }
+            let n = try await self.screenshots.ingestNew()
+            self.reload()
+            return n
+        }
+    }
+
+    func reload() {
+        items = (try? vault.recent(limit: 500)) ?? []
+    }
+
+    /// 前台/被唤醒时：收 spool，补扫截屏。
+    func onActive() {
+        let new = Ingestor(vault: vault, spool: spool).drain()
+        if !new.isEmpty { log.info("ingested \(new.count) spool entries") }
+        if HiRuntime.shared.pendingRoute == "note" {
+            HiRuntime.shared.pendingRoute = nil
+            showMemory = false; showActivity = false
+            focusInputToken += 1
+        }
+        Task {
+            if let n = try? await screenshots.ingestNew(), n > 0 { log.info("ingested \(n) screenshots") }
+            reload()
+            await enrichTitles()
+        }
+        reload()
+    }
+
+    func didCapture(_ item: MemoryItem) {
+        reload()
+        Task { await enrichTitles() }
+    }
+
+    // MARK: Hi 输入
+
+    enum Mode: String, CaseIterable, Identifiable { case auto = "Auto", remember = "Remember", execute = "Execute"; var id: String { rawValue } }
+
+    enum Outcome: Equatable {
+        case remembered(String)
+        case asking(question: String)
+        case executeDraft(task: String, target: String?)
+    }
+
+    func submit(_ text: String, mode: Mode) async -> Outcome {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return .remembered("") }
+        var intent: HiIntent = mode == .remember ? .remember : mode == .execute ? .execute : .remember
+        var guess: IntentGuess?
+        if mode == .auto {
+            if let brain { guess = try? await brain.guessIntent(t) }
+            if guess == nil { guess = HiBrain.heuristicIntent(t) }
+            intent = guess!.intent
+        }
+        switch intent {
+        case .ask:
+            return .asking(question: t)
+        case .execute:
+            // 执行永远先给用户确认（design v1 §3）；同时先把这句话作为记忆保存，不丢。
+            remember(t, title: guess?.title)
+            return .executeDraft(task: guess?.task ?? t, target: guess?.target)
+        case .remember:
+            remember(t, title: guess?.title)
+            return .remembered(t)
+        }
+    }
+
+    func remember(_ text: String, title: String? = nil, entry: MemoryItem.Entry = .hiInput) {
+        var item = MemoryItem(kind: .text, entry: entry, userText: text)
+        item.title = title ?? Titler.title(for: item)
+        do { try vault.upsert(item) } catch { lastError = "\(error)" }
+        reload()
+    }
+
+    func delete(_ item: MemoryItem) {
+        try? vault.delete(id: item.id)
+        reload()
+    }
+
+    // MARK: 标题生成（有模型时）
+
+    private var enriching = false
+
+    func enrichTitles() async {
+        guard let brain, !enriching else { return }
+        enriching = true
+        defer { enriching = false }
+        let todo = items.filter { $0.status == .captured && ($0.contentText != nil || $0.userText != nil) }.prefix(10)
+        for var item in todo {
+            let text = [item.userText, item.contentText].compactMap { $0 }.joined(separator: "\n")
+            if let g = try? await brain.guessIntent(String(text.prefix(1500))), let t = g.title, !t.isEmpty {
+                item.title = t
+            }
+            item.status = .ready
+            try? vault.upsert(item)
+        }
+        reload()
+    }
+}

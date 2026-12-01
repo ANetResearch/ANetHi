@@ -1,0 +1,134 @@
+name: ANetHi
+options:
+  bundleIdPrefix: chat.anet
+  deploymentTarget:
+    iOS: "26.0"
+  developmentLanguage: zh-Hans
+  createIntermediateGroups: true
+configFiles:
+  Debug: Config/Base.xcconfig
+  Release: Config/Base.xcconfig
+settings:
+  base:
+    DEVELOPMENT_TEAM: JDE8LX3UR4
+    CODE_SIGN_STYLE: Automatic
+    SWIFT_VERSION: "6.0"
+    SWIFT_APPROACHABLE_CONCURRENCY: YES
+    TARGETED_DEVICE_FAMILY: "1"
+    MARKETING_VERSION: "0.1.0"
+    CURRENT_PROJECT_VERSION: "1"
+    ENABLE_USER_SCRIPT_SANDBOXING: YES
+packages:
+  HiKit:
+    path: Packages/HiKit
+targets:
+  ANetHi:
+    type: application
+    platform: iOS
+    sources:
+      - App/Sources
+      - Shared
+      - path: App/Resources
+        optional: true
+    dependencies:
+      - package: HiKit
+        product: HiCore
+      - package: HiKit
+        product: HiLLM
+      - target: HiShare
+      - target: HiWidgets
+    entitlements:
+      path: App/ANetHi.entitlements
+      properties:
+        com.apple.security.application-groups: [group.chat.anet.hi]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+    info:
+      path: App/Info.plist
+      properties:
+        CFBundleDisplayName: ANet Hi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        UILaunchScreen: {}
+        UIApplicationSupportsIndirectInputEvents: true
+        UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
+        NSSupportsLiveActivities: true
+        UIBackgroundModes: [audio, screen-capture]
+        NSMicrophoneUsageDescription: ANet Hi 用麦克风录下你说的话，转写后存为你的记忆。录音只保存在这台手机上。
+        NSSpeechRecognitionUsageDescription: ANet Hi 在手机上把你的录音转成文字，方便日后检索。
+        NSPhotoLibraryUsageDescription: ANet Hi 读取你新截的屏幕截图，自动存为记忆。截图只保存在这台手机上。
+        NSCameraUsageDescription: ANet Hi 用相机拍下文档、白板、设备等，存为记忆。
+        NSScreenCaptureUsageDescription: Show & Tell：录下你正在看的屏幕和你说的话，帮你把意图交给 Agent。
+        HiDeepSeekKey: $(DEEPSEEK_API_KEY)
+        CFBundleURLTypes:
+          - CFBundleURLName: chat.anet.hi
+            CFBundleURLSchemes: [anethi]
+  HiShare:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Extensions/Share
+    dependencies:
+      - package: HiKit
+        product: HiCore
+    entitlements:
+      path: Extensions/Share/HiShare.entitlements
+      properties:
+        com.apple.security.application-groups: [group.chat.anet.hi]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.share
+    info:
+      path: Extensions/Share/Info.plist
+      properties:
+        CFBundleDisplayName: ANet Hi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.share-services
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).ShareViewController
+          NSExtensionAttributes:
+            NSExtensionActivationRule:
+              NSExtensionActivationSupportsText: true
+              NSExtensionActivationSupportsWebURLWithMaxCount: 1
+              NSExtensionActivationSupportsWebPageWithMaxCount: 1
+              NSExtensionActivationSupportsImageWithMaxCount: 20
+              NSExtensionActivationSupportsMovieWithMaxCount: 5
+              NSExtensionActivationSupportsFileWithMaxCount: 20
+              NSExtensionActivationSupportsAttachmentsWithMaxCount: 20
+  HiWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Extensions/Widgets
+      - Shared
+    dependencies:
+      - package: HiKit
+        product: HiCore
+    entitlements:
+      path: Extensions/Widgets/HiWidgets.entitlements
+      properties:
+        com.apple.security.application-groups: [group.chat.anet.hi]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.widgets
+    info:
+      path: Extensions/Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: ANet Hi
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+schemes:
+  ANetHi:
+    build:
+      targets:
+        ANetHi: all
+    run:
+      config: Debug
+    test:
+      config: Debug
