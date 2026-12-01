@@ -44,7 +44,9 @@ public struct HiNoteHeader: View {
         }
         .background {
             if scrolled {
-                if reduceTransparency { Color.sh.background } else { Rectangle().fill(.bar) }
+                // 材质一直延伸到状态栏之上，滚动内容不会在状态栏区域透出。
+                if reduceTransparency { Color.sh.background.ignoresSafeArea(edges: .top) }
+                else { Rectangle().fill(.bar).ignoresSafeArea(edges: .top) }
             } else { Color.clear }
         }
         .overlay(alignment: .bottom) {

@@ -257,11 +257,13 @@ final class NoteViewModel {
         guard !t.isEmpty else { return }
         text = ""; mode = .idle
         Task {
-            let id = await store.submitText(t)
             if let hub = model.commandCenter {
-                _ = hub.draftTask(from: id, text: t)
+                // 一步到位：只产生一张 DRAFT 任务条（文字即任务本身），不再另存一行重复的正文。
+                _ = hub.draftTask(from: nil, text: t)
                 store.refresh(days: [now])
             } else {
+                // 仅夹具/预览：没有指令中心，只能存为带批注的正文。
+                let id = await store.submitText(t)
                 store.annotate(id, kind: .info, text: nL("Not on ANet yet · queued, will send once paired"))
             }
             try? await Task.sleep(for: .milliseconds(160))

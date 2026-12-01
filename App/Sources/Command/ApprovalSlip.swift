@@ -156,7 +156,7 @@ struct ApprovalSlipView: View {
                 HiHaptics.impactLight()
             case .refused(let why):
                 switch why {
-                case .expired: withAnimation { decided = .expired }; mode = .idle
+                case .expired: Motion.animate(Motion.smoothOut(Motion.fast)) { decided = .expired }; mode = .idle
                 case .authFailed: authFailed = true; mode = prev
                 default: mode = .idle
                 }

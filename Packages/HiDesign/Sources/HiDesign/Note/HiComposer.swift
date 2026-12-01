@@ -105,6 +105,7 @@ struct HiCursor: View {
             .opacity(reduce || on ? 1 : 0.1)
             .onAppear {
                 guard !reduce else { return }
+                // 光标闪烁是持续的环境动效（非转场），不属于 Motion 令牌；减弱动效下已静止（上面 guard）。
                 withAnimation(.easeInOut(duration: 0.55).repeatForever(autoreverses: true)) { on = false }
             }
             .accessibilityHidden(true)
@@ -220,8 +221,11 @@ public struct HiComposer: View {
         .onChange(of: mode) { _, m in if m == .search || m == .typing { focused = true } }
         .toolbar {
             ToolbarItemGroup(placement: .keyboard) {
-                Button { insertNewline() } label: { Text(hiL("↵ New line")).hi(.margin) }
-                Spacer()
+                // 仅书写时才有「↵ 换行」；搜索里 Return = 搜索，不加附件条，保证查询可见。
+                if mode == .typing {
+                    Button { insertNewline() } label: { Text(hiL("↵ New line")).hi(.margin) }
+                    Spacer()
+                }
             }
         }
     }

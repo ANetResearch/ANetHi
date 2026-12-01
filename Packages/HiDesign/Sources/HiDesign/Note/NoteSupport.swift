@@ -41,7 +41,7 @@ private struct HiLandModifier: ViewModifier {
             .onAppear {
                 guard active, !shown else { return }
                 let a: Animation = reduce ? .linear(duration: 0.12) : Motion.smoothOut(Motion.fast).delay(delay)
-                withAnimation(a) { shown = true }
+                Motion.animate(a) { shown = true }
             }
     }
 }

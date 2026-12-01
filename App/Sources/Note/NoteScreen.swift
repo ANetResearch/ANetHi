@@ -257,7 +257,7 @@ struct NoteTopBar: View {
                          onMore: { vm.showMoreDialog = true })
             if vm.showFilters || vm.isSearching { FilterChips().transition(.blurFade(blur: 1, dy: -4)) }
         }
-        .background(vm.scrolled ? Color.clear : Color.sh.background)
+        .background { if !vm.scrolled { Color.sh.background.ignoresSafeArea(edges: .top) } }
         .animation(reduce ? nil : Motion.smooth, value: vm.showFilters)
     }
 }
@@ -407,6 +407,7 @@ struct TrayView: View {
                     ForEach(Array((vm.trayExpanded ? Array(approvals) : Array(approvals.prefix(1))))) { item in
                         Button { vm.jump(to: item.id) } label: {
                             HStack(spacing: 8) {
+                                HiStamp(.waiting, animate: false)      // 反相章：待批的唯一实心元素
                                 Text(item.title).hi(.note).foregroundStyle(Color.sh.foreground).lineLimit(1)
                                     .frame(maxWidth: .infinity, alignment: .leading)
                                 Icon(.arrowUpRight, size: 12).foregroundStyle(Color.sh.mutedForeground)

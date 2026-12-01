@@ -35,11 +35,12 @@ public struct HiDayBreak: View {
 
     private var countText: String { hiL("\(count) items") }
 
-    private var title: String {
-        if folded {
-            return [Self.shortTitle(date), countText, summary].compactMap { $0 }.joined(separator: " · ")
-        }
-        return Self.longTitle(date) + " · " + countText
+    /// 整条走 stamp 角色（大写 mono）：日期墨色，条数/摘要 muted。
+    private var titleText: Text {
+        let muted = Color.sh.mutedForeground, ink = folded ? muted : Color.sh.foreground
+        let head = Text(folded ? Self.shortTitle(date) : Self.longTitle(date)).foregroundColor(ink)
+        let rest = ([countText] + (folded ? [summary].compactMap { $0 } : [])).joined(separator: " · ")
+        return head + Text(" · ").foregroundColor(muted) + Text(Self.zh ? rest : rest.uppercased()).foregroundColor(muted)
     }
 
     private var spoken: String {
@@ -60,8 +61,7 @@ public struct HiDayBreak: View {
                 }
                 HiDashedLine().frame(maxWidth: .infinity, minHeight: 1)
                 HStack(spacing: 4) {
-                    Text(title).hi(.stamp)
-                        .foregroundStyle(folded ? Color.sh.mutedForeground : Color.sh.foreground)
+                    titleText.hi(.stamp)
                         .lineLimit(dts.isAccessibilitySize ? 3 : 1)
                         .multilineTextAlignment(.center)
                     Icon(folded ? .chevronRight : .chevronDown, size: 10).foregroundStyle(Color.sh.mutedForeground)

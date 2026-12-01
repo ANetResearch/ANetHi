@@ -57,6 +57,9 @@ public struct HiMarginRow<Content: View>: View {
         VStack(alignment: .trailing, spacing: 3) {
             if showTime, let time {
                 Text(HiTimeFormat.hm(time)).hi(.time).foregroundStyle(Color.sh.mutedForeground)
+                    .dynamicTypeSize(...DynamicTypeSize.large)          // rail 定宽 44pt：时间字号封顶，超出只缩不截
+                    .lineLimit(1).minimumScaleFactor(0.6).allowsTightening(true)
+                    .padding(.trailing, -4)                          // 右缘 x=50（页边线 54 之前），给 5 位等宽数字留够
                     .padding(.top, 5)
                 if let source { Icon(source, size: 12).foregroundStyle(Color.sh.mutedForeground) }
             } else if let source {
@@ -64,10 +67,12 @@ public struct HiMarginRow<Content: View>: View {
             }
         }
         .padding(.trailing, HiNote.contentX - HiNote.railTrailingX)
-        .frame(width: HiNote.contentX, alignment: .topTrailing)
+        // rail 固定 44pt、起于 x=16：时间永远不会越过屏幕边缘的 gutter。
+        .frame(width: HiNote.contentX - HiNote.gutter, alignment: .topTrailing)
         .overlay(alignment: .topTrailing) {
             if unread { UnreadDot().padding(.top, 2).padding(.trailing, HiNote.contentX - HiNote.ruleX + 1) }
         }
+        .padding(.leading, HiNote.gutter)
         .accessibilityElement(children: .combine)
         .accessibilityLabel((unread ? hiL("Unread") + " " : "") + (showTime ? (time.map(HiTimeFormat.hm) ?? "") : ""))
     }
