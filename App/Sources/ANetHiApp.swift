@@ -35,6 +35,8 @@ struct ANetHiApp: App {
         } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
                   i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "note-gallery" {
             NoteGalleryView()
+        } else if CommandGalleryRoute.requested {      // WP4 画廊（App/Sources/Command/CommandGallery.swift）
+            CommandGalleryView()
         } else { HiView() }
         #else
         HiView()
