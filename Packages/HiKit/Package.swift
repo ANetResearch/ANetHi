@@ -8,6 +8,7 @@ let package = Package(
         .library(name: "HiCore", targets: ["HiCore"]),
         .library(name: "HiLLM", targets: ["HiLLM"]),
         .library(name: "HiTokenizer", targets: ["HiTokenizer"]),
+        .library(name: "HiPrivacyModel", targets: ["HiPrivacyModel"]),
     ],
     targets: [
         // 记忆库（SQLite + FTS5）、采集 spool、隐私（鉴敏/脱敏/复敏）、数据模型。无第三方依赖。
@@ -17,6 +18,8 @@ let package = Package(
         // XLM-R SentencePiece 分词器（隐私模型端侧推理用），纯 Swift。
         .target(name: "HiTokenizer"),
         .testTarget(name: "HiCoreTests", dependencies: ["HiCore", "HiLLM"]),
-        .testTarget(name: "HiTokenizerTests", dependencies: ["HiTokenizer"]),
+        // 金融隐私模型（Core ML）检测器：只给主 App 用。
+        .target(name: "HiPrivacyModel", dependencies: ["HiCore", "HiTokenizer"]),
+        .testTarget(name: "HiTokenizerTests", dependencies: ["HiTokenizer", "HiPrivacyModel", "HiCore"]),
     ]
 )
