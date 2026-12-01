@@ -17,6 +17,8 @@ public struct MemoryItem: Codable, Sendable, Identifiable, Hashable {
     public var assets: [Asset]
     public var privacy: PrivacyLevel
     public var status: Status
+    /// 软删除时间（5 秒撤销后保留 7 天再物理删除）。nil = 未删除。
+    public var deletedAt: Date?
 
     public init(
         id: String = MemoryItem.newID(),
@@ -30,7 +32,8 @@ public struct MemoryItem: Codable, Sendable, Identifiable, Hashable {
         url: String? = nil,
         assets: [Asset] = [],
         privacy: PrivacyLevel = .local,
-        status: Status = .captured
+        status: Status = .captured,
+        deletedAt: Date? = nil
     ) {
         self.id = id
         self.kind = kind
@@ -44,6 +47,7 @@ public struct MemoryItem: Codable, Sendable, Identifiable, Hashable {
         self.assets = assets
         self.privacy = privacy
         self.status = status
+        self.deletedAt = deletedAt
     }
 
     public enum Kind: String, Codable, Sendable, CaseIterable {

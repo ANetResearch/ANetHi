@@ -7,10 +7,10 @@ public final class Vault: @unchecked Sendable {
     public let directory: URL
     public var filesDirectory: URL { directory.appendingPathComponent("files", isDirectory: true) }
 
-    private var db: OpaquePointer?
+    var db: OpaquePointer?
     private let lock = NSLock()
-    private let encoder = JSONEncoder()
-    private let decoder = JSONDecoder()
+    let encoder = JSONEncoder()
+    let decoder = JSONDecoder()
 
     public enum VaultError: Error, CustomStringConvertible {
         case sqlite(String)
@@ -32,7 +32,11 @@ public final class Vault: @unchecked Sendable {
 
     // MARK: schema
 
+    /// 当前 schema 版本。v1 = 迁移前的 memories/memories_fts/kv（user_version 0）；v2 = 便笺流（design ux-v2 §9.2）。
+    public static let schemaVersion = 2
+
     private func migrate() throws {
+        // v1：幂等建表（旧库已有则跳过；新库从这里开始）。
         try exec("""
         CREATE TABLE IF NOT EXISTS memories(
             id TEXT PRIMARY KEY,
@@ -47,6 +51,89 @@ public final class Vault: @unchecked Sendable {
         );
         CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v TEXT NOT NULL);
         """)
+        let current = try userVersion()
+        if current < 2 { try migrateV2() }
+    }
+
+    func userVersion() throws -> Int {
+        try withLock { try select("PRAGMA user_version", []) { Int($0.int(0)) }.first ?? 0 }
+    }
+
+    /// v2：只加不改，v1 数据原样保留。整个迁移在一个事务里，失败回滚、user_version 不动。
+    private func migrateV2() throws {
+        try exec("BEGIN IMMEDIATE")
+        do {
+            let cols = try select("PRAGMA table_info(memories)", []) { $0.text(1) }
+            if !cols.contains("deleted_at") { try exec("ALTER TABLE memories ADD COLUMN deleted_at REAL") }
+            try exec("""
+            CREATE INDEX IF NOT EXISTS memories_deleted ON memories(deleted_at) WHERE deleted_at IS NOT NULL;
+
+            CREATE TABLE IF NOT EXISTS annotations(
+                id TEXT PRIMARY KEY, memory_id TEXT, entry_ref TEXT NOT NULL,
+                kind TEXT NOT NULL, text TEXT NOT NULL, original TEXT,
+                state TEXT NOT NULL, created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS annotations_ref ON annotations(entry_ref);
+
+            CREATE TABLE IF NOT EXISTS asks(
+                id TEXT PRIMARY KEY, question TEXT NOT NULL, range_from REAL, range_to REAL,
+                answer TEXT NOT NULL DEFAULT '', citation_ids TEXT NOT NULL DEFAULT '[]',
+                redacted_count INTEGER NOT NULL DEFAULT 0, used_count INTEGER NOT NULL DEFAULT 0,
+                blocked_count INTEGER NOT NULL DEFAULT 0, model TEXT NOT NULL DEFAULT '',
+                state TEXT NOT NULL, superseded_by TEXT, failure TEXT, deleted_at REAL, created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS asks_time ON asks(created_at);
+
+            CREATE TABLE IF NOT EXISTS tasks(
+                id TEXT PRIMARY KEY, source_memory_id TEXT, title TEXT NOT NULL, agent TEXT,
+                trust INTEGER NOT NULL DEFAULT 1, due_at REAL, state TEXT NOT NULL,
+                steps TEXT NOT NULL DEFAULT '[]', result_memory_id TEXT, deleted_at REAL,
+                created_at REAL NOT NULL, updated_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS tasks_time ON tasks(created_at);
+            CREATE INDEX IF NOT EXISTS tasks_state ON tasks(state);
+
+            CREATE TABLE IF NOT EXISTS approvals(
+                id TEXT PRIMARY KEY, task_id TEXT NOT NULL, summary TEXT NOT NULL, risk INTEGER NOT NULL DEFAULT 1,
+                kind TEXT NOT NULL DEFAULT 'normal', payload TEXT NOT NULL DEFAULT '{}', memory_refs TEXT NOT NULL DEFAULT '[]',
+                state TEXT NOT NULL, scope TEXT NOT NULL DEFAULT 'once', decided_at REAL, expires_at REAL NOT NULL,
+                created_at REAL NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS approvals_state ON approvals(state);
+            CREATE INDEX IF NOT EXISTS approvals_time ON approvals(created_at);
+
+            CREATE TABLE IF NOT EXISTS setting_events(
+                id TEXT PRIMARY KEY, key TEXT NOT NULL, from_value TEXT NOT NULL, to_value TEXT NOT NULL,
+                created_at REAL NOT NULL, undone INTEGER NOT NULL DEFAULT 0
+            );
+            CREATE INDEX IF NOT EXISTS setting_events_time ON setting_events(created_at);
+
+            CREATE TABLE IF NOT EXISTS stream_marks(
+                id TEXT PRIMARY KEY, kind TEXT NOT NULL, key TEXT NOT NULL, state TEXT NOT NULL,
+                payload TEXT NOT NULL DEFAULT '', created_at REAL NOT NULL
+            );
+            CREATE UNIQUE INDEX IF NOT EXISTS stream_marks_key ON stream_marks(kind, key);
+
+            CREATE TABLE IF NOT EXISTS pins(entry_ref TEXT PRIMARY KEY, pinned_at REAL NOT NULL);
+
+            -- Ask 问答/任务/批注的全文索引（memories_fts 已覆盖正文/转写/OCR/链接）。ref 指向可跳转的条 id。
+            CREATE VIRTUAL TABLE IF NOT EXISTS stream_fts USING fts5(
+                ref UNINDEXED, owner UNINDEXED, text, tokenize = 'trigram'
+            );
+            PRAGMA user_version = 2;
+            """)
+            try exec("COMMIT")
+        } catch {
+            try? exec("ROLLBACK")
+            throw error
+        }
+    }
+
+    /// 时间有序的前缀 ID：`ask_` `task_` `appr_` `set_` `mark_` `ann_`。
+    public static func newID(_ prefix: String, date: Date = Date()) -> String {
+        let ms = UInt64(date.timeIntervalSince1970 * 1000)
+        let rand = UInt64.random(in: 0..<(1 << 40))
+        return prefix + "_" + String(ms, radix: 36).leftPadded(to: 9) + String(rand, radix: 36).leftPadded(to: 8)
     }
 
     // MARK: write
@@ -54,8 +141,9 @@ public final class Vault: @unchecked Sendable {
     public func upsert(_ item: MemoryItem) throws {
         let json = String(decoding: try encoder.encode(item), as: UTF8.self)
         try withLock {
-            try run("INSERT OR REPLACE INTO memories(id, captured_at, kind, json) VALUES(?,?,?,?)",
-                    [.text(item.id), .real(item.capturedAt.timeIntervalSince1970), .text(item.kind.rawValue), .text(json)])
+            try run("INSERT OR REPLACE INTO memories(id, captured_at, kind, json, deleted_at) VALUES(?,?,?,?,?)",
+                    [.text(item.id), .real(item.capturedAt.timeIntervalSince1970), .text(item.kind.rawValue), .text(json),
+                     item.deletedAt.map { .real($0.timeIntervalSince1970) } ?? .null])
             try run("DELETE FROM memories_fts WHERE id = ?", [.text(item.id)])
             try run("INSERT INTO memories_fts(id, title, user_text, content_text, url) VALUES(?,?,?,?,?)",
                     [.text(item.id), .text(item.title), .text(item.userText ?? ""), .text(item.contentText ?? ""), .text(item.url ?? "")])
@@ -96,13 +184,15 @@ public final class Vault: @unchecked Sendable {
 
     public func recent(limit: Int = 200, before: Date? = nil) throws -> [MemoryItem] {
         try withLock {
-            try query("SELECT json FROM memories WHERE captured_at < ? ORDER BY captured_at DESC LIMIT ?",
+            try query("SELECT json FROM memories WHERE captured_at < ? AND deleted_at IS NULL ORDER BY captured_at DESC LIMIT ?",
                       [.real((before ?? .distantFuture).timeIntervalSince1970), .int(Int64(limit))])
         }
     }
 
     /// 全文检索。trigram 分词对中文友好（≥3 字符的片段）；更短的词退化为 LIKE。
-    public func search(_ text: String, limit: Int = 30) throws -> [MemoryItem] {
+    public func search(_ text: String, limit: Int = 30, range: ClosedRange<Date>? = nil) throws -> [MemoryItem] {
+        let rangeSQL = range == nil ? "" : " AND m.captured_at BETWEEN ? AND ?"
+        let rangeArgs: [SQLValue] = range.map { [.real($0.lowerBound.timeIntervalSince1970), .real($0.upperBound.timeIntervalSince1970)] } ?? []
         let terms = text.split(whereSeparator: { $0.isWhitespace || "，。？！,.?!".contains($0) }).map(String.init).filter { !$0.isEmpty }
         guard !terms.isEmpty else { return [] }
         return try withLock {
@@ -110,14 +200,14 @@ public final class Vault: @unchecked Sendable {
                 let match = terms.map { "\"" + $0.replacingOccurrences(of: "\"", with: "\"\"") + "\"" }.joined(separator: " OR ")
                 return try query("""
                     SELECT m.json FROM memories_fts f JOIN memories m ON m.id = f.id
-                    WHERE memories_fts MATCH ? ORDER BY bm25(memories_fts), m.captured_at DESC LIMIT ?
-                    """, [.text(match), .int(Int64(limit))])
+                    WHERE memories_fts MATCH ? AND m.deleted_at IS NULL\(rangeSQL) ORDER BY bm25(memories_fts), m.captured_at DESC LIMIT ?
+                    """, [.text(match)] + rangeArgs + [.int(Int64(limit))])
             }
-            var sql = "SELECT m.json FROM memories_fts f JOIN memories m ON m.id = f.id WHERE "
-            var args: [SQLValue] = []
+            var sql = "SELECT m.json FROM memories_fts f JOIN memories m ON m.id = f.id WHERE m.deleted_at IS NULL\(rangeSQL) AND ("
+            var args: [SQLValue] = rangeArgs
             sql += terms.map { _ in "(f.title LIKE ? OR f.user_text LIKE ? OR f.content_text LIKE ? OR f.url LIKE ?)" }.joined(separator: " OR ")
             for t in terms { for _ in 0..<4 { args.append(.text("%\(t)%")) } }
-            sql += " ORDER BY m.captured_at DESC LIMIT ?"
+            sql += ") ORDER BY m.captured_at DESC LIMIT ?"
             args.append(.int(Int64(limit)))
             return try query(sql, args)
         }
@@ -127,7 +217,7 @@ public final class Vault: @unchecked Sendable {
         try withLock {
             var stmt: OpaquePointer?
             defer { sqlite3_finalize(stmt) }
-            guard sqlite3_prepare_v2(db, "SELECT count(*) FROM memories", -1, &stmt, nil) == SQLITE_OK, sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
+            guard sqlite3_prepare_v2(db, "SELECT count(*) FROM memories WHERE deleted_at IS NULL", -1, &stmt, nil) == SQLITE_OK, sqlite3_step(stmt) == SQLITE_ROW else { return 0 }
             return Int(sqlite3_column_int64(stmt, 0))
         }
     }
@@ -151,21 +241,21 @@ public final class Vault: @unchecked Sendable {
 
     // MARK: sqlite plumbing
 
-    enum SQLValue { case text(String), int(Int64), real(Double) }
+    enum SQLValue { case text(String), int(Int64), real(Double), null }
 
     private static let transient = unsafeBitCast(-1, to: sqlite3_destructor_type.self)
     static let dayFormatter: DateFormatter = {
         let f = DateFormatter(); f.dateFormat = "yyyy-MM-dd"; f.locale = Locale(identifier: "en_US_POSIX"); return f
     }()
 
-    private func withLock<T>(_ body: () throws -> T) rethrows -> T {
+    func withLock<T>(_ body: () throws -> T) rethrows -> T {
         lock.lock(); defer { lock.unlock() }
         return try body()
     }
 
-    private func err() -> VaultError { .sqlite(String(cString: sqlite3_errmsg(db))) }
+    func err() -> VaultError { .sqlite(String(cString: sqlite3_errmsg(db))) }
 
-    private func exec(_ sql: String) throws {
+    func exec(_ sql: String) throws {
         var msg: UnsafeMutablePointer<CChar>?
         if sqlite3_exec(db, sql, nil, nil, &msg) != SQLITE_OK {
             let m = msg.map { String(cString: $0) } ?? "exec failed"
@@ -174,18 +264,19 @@ public final class Vault: @unchecked Sendable {
         }
     }
 
-    private func bind(_ stmt: OpaquePointer?, _ args: [SQLValue]) throws {
+    func bind(_ stmt: OpaquePointer?, _ args: [SQLValue]) throws {
         for (i, a) in args.enumerated() {
             let idx = Int32(i + 1)
             switch a {
             case .text(let s): sqlite3_bind_text(stmt, idx, s, -1, Self.transient)
             case .int(let v): sqlite3_bind_int64(stmt, idx, v)
             case .real(let v): sqlite3_bind_double(stmt, idx, v)
+            case .null: sqlite3_bind_null(stmt, idx)
             }
         }
     }
 
-    private func run(_ sql: String, _ args: [SQLValue]) throws {
+    func run(_ sql: String, _ args: [SQLValue]) throws {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }
@@ -193,7 +284,7 @@ public final class Vault: @unchecked Sendable {
         guard sqlite3_step(stmt) == SQLITE_DONE else { throw err() }
     }
 
-    private func query(_ sql: String, _ args: [SQLValue]) throws -> [MemoryItem] {
+    func query(_ sql: String, _ args: [SQLValue]) throws -> [MemoryItem] {
         var stmt: OpaquePointer?
         defer { sqlite3_finalize(stmt) }
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { throw err() }

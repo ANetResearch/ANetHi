@@ -9,10 +9,21 @@ import OSLog
 
 let log = Logger(subsystem: "chat.anet.hi", category: "app")
 
-/// 全局状态：记忆库、时间线、大脑（LLM）、采集器。
+/// 供 `@Sendable` 闭包（NoteStore 的 askProvider / enrichers）读取当前大脑；AppModel 在设置变化时更新。
+nonisolated final class BrainBox: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _brain: HiBrain?
+    var brain: HiBrain? { get { lock.withLock { _brain } } set { lock.withLock { _brain = newValue } } }
+}
+
+/// 组合根：持有 vault / brain / privacy / noteStore（流）/ 采集器。UI 经 `noteStore`（NoteStreaming）读写便笺流；
+/// 下面标 `compat` 的是旧 UI 的兼容 shim，WP3 切换提交后删除。
 @Observable
 final class AppModel {
     let vault: Vault
+    /// 便笺流（design ux-v2 §9）。
+    let noteStore: NoteStore
+    @ObservationIgnored let brainBox = BrainBox()
     let spool = HiPaths.spool
     let settings = HiSettings()
     private(set) var brain: HiBrain?
@@ -25,6 +36,8 @@ final class AppModel {
 
     private(set) var items: [MemoryItem] = []
     var lastError: String?
+    /// 非错误提示（如 Show & Tell 被取消 / 不支持）。WP3 以批注呈现。
+    var lastNotice: String?
     var focusInputToken = 0     // 变化时首页输入框获得焦点
     var showMemory = false
     var showActivity = false
@@ -40,8 +53,14 @@ final class AppModel {
             fatalError("Vault 打不开: \(error)")
         }
         screenshots = ScreenshotIngestor(vault: vault)
+        noteStore = NoteStore(vault: vault)
+        wireNoteStore()
         voice.onFinished = { [weak self] item in self?.didCapture(item) }
+        voice.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
+        voice.onChange = { [weak self] in self?.noteStore.refreshTail() }
         showTell.onFinished = { [weak self] item in self?.didCapture(item) }
+        showTell.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
+        showTell.onNotice = { [weak self] text in self?.lastNotice = text }
         showTell.onError = { [weak self] msg in self?.lastError = msg }
         installRuntime()
         rebuildBrain()
@@ -61,6 +80,22 @@ final class AppModel {
         brain = settings.llmConfig.map {
             HiBrain(client: ChatClient(config: $0), allowSensitive: settings.allowSensitive, detectors: { privacy.detectors() })
         }
+        brainBox.brain = brain
+    }
+
+    /// 把大脑接到流上：Ask 事件流（无大脑 → nil → 本机检索）与后台标题批注。
+    private func wireNoteStore() {
+        let box = brainBox, vault = vault
+        noteStore.askProvider = { question, range in
+            guard let brain = box.brain else { return nil }
+            return brain.askEvents(question, vault: vault, range: range)
+        }
+        noteStore.enrichers = [{ item in
+            guard let brain = box.brain else { return EnrichmentOutput() }
+            let text = [item.userText, item.contentText].compactMap { $0 }.joined(separator: "\n")
+            guard !text.isEmpty, let g = try? await brain.guessIntent(String(text.prefix(1500))), let t = g.title, !t.isEmpty else { return EnrichmentOutput() }
+            return EnrichmentOutput(title: t)
+        }]
     }
 
     /// 后台预热隐私模型（首次在 ANE 上编译约 20 秒，之后 <1 秒）；已就绪或无模型文件时无操作。
@@ -103,8 +138,11 @@ final class AppModel {
             showMemory = false; showActivity = false
             focusInputToken += 1
         }
+        noteStore.housekeeping()
         Task {
+            await voice.recoverOrphans(vault: vault)
             if let n = try? await screenshots.ingestNew(), n > 0 { log.info("ingested \(n) screenshots") }
+            noteStore.refreshTail()
             reload()
             await enrichTitles()
         }
@@ -112,12 +150,14 @@ final class AppModel {
     }
 
     func didCapture(_ item: MemoryItem) {
+        noteStore.refresh(days: [item.capturedAt])
         reload()
         Task { await enrichTitles() }
     }
 
-    // MARK: Hi 输入
+    // MARK: Hi 输入（compat：旧 UI 的 Mode/Outcome/按长度分流；WP3 切换后删除，新 UI 走 noteStore.submitText / ask）
 
+    @available(*, deprecated, message: "Replaced by NoteStore.submitText / ask (UX v2)")
     enum Mode: String, CaseIterable, Identifiable {
         case auto = "Auto", remember = "Remember", execute = "Execute"
         var id: String { rawValue }
@@ -131,12 +171,14 @@ final class AppModel {
         }
     }
 
+    @available(*, deprecated, message: "Replaced by NoteStore.submitText / ask (UX v2)")
     enum Outcome: Equatable {
         case remembered(String)
         case asking(question: String)
         case executeDraft(task: String, target: String?)
     }
 
+    @available(*, deprecated, message: "Use noteStore.submitText")
     func submit(_ text: String, mode: Mode) async -> Outcome {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return .remembered("") }
@@ -164,11 +206,13 @@ final class AppModel {
         var item = MemoryItem(kind: .text, entry: entry, userText: text)
         item.title = title ?? Titler.title(for: item)
         do { try vault.upsert(item) } catch { lastError = "\(error)" }
+        noteStore.refresh(days: [item.capturedAt])
         reload()
     }
 
+    /// compat：旧 UI 的删除。硬删除改为软删除（7 天可找回）。
     func delete(_ item: MemoryItem) {
-        try? vault.delete(id: item.id)
+        noteStore.delete(item.id)
         reload()
     }
 
@@ -176,19 +220,12 @@ final class AppModel {
 
     private var enriching = false
 
+    /// compat：旧 UI 的批量标题。现在走流的后台批注（`NoteStore.enrich`，只写批注/标题/状态，不碰 userText）。
     func enrichTitles() async {
-        guard let brain, !enriching else { return }
+        guard !enriching else { return }
         enriching = true
         defer { enriching = false }
-        let todo = items.filter { $0.status == .captured && ($0.contentText != nil || $0.userText != nil) }.prefix(10)
-        for var item in todo {
-            let text = [item.userText, item.contentText].compactMap { $0 }.joined(separator: "\n")
-            if let g = try? await brain.guessIntent(String(text.prefix(1500))), let t = g.title, !t.isEmpty {
-                item.title = t
-            }
-            item.status = .ready
-            try? vault.upsert(item)
-        }
+        for item in items.filter({ $0.status == .captured }).prefix(10) { await noteStore.enrich(item.id) }
         reload()
     }
 }

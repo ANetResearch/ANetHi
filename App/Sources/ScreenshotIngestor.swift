@@ -1,3 +1,4 @@
+import CryptoKit
 import Foundation
 import HiCore
 import Photos
@@ -12,6 +13,9 @@ final class ScreenshotIngestor {
     private var running = false
 
     init(vault: Vault) { self.vault = vault }
+
+    /// 最近一次 `ingestNew` 合并掉的重复张数（汇总行 `N 张重复已合并`）。
+    private(set) var lastMerged = 0
 
     var authorized: Bool { PHPhotoLibrary.authorizationStatus(for: .readWrite) == .authorized }
 
@@ -36,18 +40,31 @@ final class ScreenshotIngestor {
         let assets = PHAsset.fetchAssets(with: .image, options: opts)
         var newest = wm
         var count = 0
+        lastMerged = 0
         for i in 0..<assets.count {
             let a = assets.object(at: i)
             let id = "shot_" + a.localIdentifier.replacingOccurrences(of: "/", with: "_")
             if try vault.get(id: id) != nil { continue }      // 去重：同一相册资源只收一次
             guard let data = await imageData(a) else { continue }
+            // 去重：内容哈希相同 → 原条显示 DUP 章，不新增条。
+            let hash = SHA256.hash(data: data).map { String(format: "%02x", $0) }.joined()
+            if let original = try vault.memoryID(withSHA256: hash) {
+                try vault.noteScreenshotDuplicate(of: original)
+                lastMerged += 1
+                newest = max(newest, (a.creationDate ?? Date()).timeIntervalSince1970)
+                continue
+            }
             let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("\(id).heic")
             try data.write(to: tmp)
             let (path, bytes) = try vault.importFile(tmp, preferredName: "\(id).heic")
             var item = MemoryItem(id: id, kind: .screenshot, capturedAt: a.creationDate ?? Date(), entry: .screenshotAutomation,
-                                  assets: [.init(role: .original, path: path, mime: "image/heic", bytes: bytes)])
+                                  assets: [.init(role: .original, path: path, mime: "image/heic", bytes: bytes, sha256: hash)])
+            item.title = Titler.title(for: item)
+            item.status = .processing
+            try vault.upsert(item)                       // 保存先于理解：先入库（OCR 中 skeleton），再识字
             item.contentText = await Self.ocr(data)
             item.title = Titler.title(for: item)
+            item.status = .captured
             try vault.upsert(item)
             count += 1
             newest = max(newest, (a.creationDate ?? Date()).timeIntervalSince1970)

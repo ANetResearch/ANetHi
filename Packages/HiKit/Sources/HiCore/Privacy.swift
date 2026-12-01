@@ -308,3 +308,15 @@ public struct Redactor: Sendable {
         RedactionSession(detectors: [RegexDetector(kinds: kinds)]).redactSync(text)
     }
 }
+
+// MARK: - 「看发给模型的版本」
+
+extension RedactionSession {
+    /// 长按条 → `看发给模型的版本`：对当前文字做一次全新会话的确定性脱敏渲染（占位符编号从 1 起）。
+    /// 结果只用于显示，不入库（§9.4：映射表永不入库）。
+    public static func modelView(of text: String, detectors: [any PrivacyDetector] = [RegexDetector()]) async -> (text: String, redacted: Int) {
+        let s = RedactionSession(detectors: detectors)
+        guard let r = try? await s.redact(text) else { return (text, 0) }
+        return (r.text, r.findings.count)
+    }
+}
