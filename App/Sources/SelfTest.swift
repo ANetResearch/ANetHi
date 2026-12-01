@@ -11,11 +11,12 @@ import Speech
 /// 测试素材（可选）由开发机用 devicectl 拷到 App 的 Documents/：selftest-zh.m4a、selftest-ocr.png。
 @MainActor
 enum SelfTest {
-    static var requested: Bool { ProcessInfo.processInfo.arguments.contains("--selftest") }
+    static var requested: Bool { ProcessInfo.processInfo.arguments.contains("--selftest") || ModelBench.requested }
 
     struct Check: Codable { var name: String; var ok: Bool; var detail: String; var ms: Int }
 
     static func run(model: AppModel) async {
+        if ModelBench.requested { await ModelBench.run(); return }
         var results: [Check] = []
         func record(_ name: String, _ body: () async throws -> String) async {
             let t0 = Date()

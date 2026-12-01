@@ -99,6 +99,10 @@ case "${1:-}" in
     remote "mkdir -p /tmp/st && cd /tmp/st && { [ -f selftest-zh.m4a ] || { say -v Tingting -o zh.aiff '明天下午三点和 AutoDL 讨论抢占式推理的 KV Cache 共享方案，然后让办公室的 Agent 把代码拉下来测一下。' && afconvert -f m4af -d aac zh.aiff selftest-zh.m4a; }; }
       for f in selftest-zh.m4a selftest-ocr.png; do [ -f \$f ] && xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source \$f --destination Documents/\$f >/dev/null 2>&1; done
       timeout ${2:-120} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --selftest 2>&1 | grep -E 'SELFTEST' " || true ;;
+  bench)   # 真机 Core ML 基准：编译 ~/work/anethi-coreml 下的变体 → 拷入 App Documents/bench → 带 --bench 启动
+    remote "mkdir -p /tmp/bench && cd ~/work/anethi-coreml && for v in ${2:-pruned_128-256-512_int8 pruned_128-256-512_int4b32}; do [ -d /tmp/bench/\$v.mlmodelc ] || xcrun coremlcompiler compile \$v.mlpackage /tmp/bench >/dev/null; done
+      xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/bench --destination Documents/bench 2>&1 | tail -1
+      timeout ${3:-900} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --bench 2>&1 | grep -E 'BENCH'" || true ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
