@@ -135,8 +135,18 @@ struct SettingsView: View {
                     }
 
                     section("隐私", footer: "财务、身份证件、银行卡、密钥等内容，脱敏后是否可以交给模型处理。关闭后，含这些内容的记忆只在手机上检索，不发给模型。") {
-                        Toggle("敏感类别脱敏后也可发送", isOn: $s.allowSensitive)
-                            .toggleStyle(.sh).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
+                        VStack(alignment: .leading, spacing: 12) {
+                            Toggle("敏感类别脱敏后也可发送", isOn: $s.allowSensitive)
+                                .toggleStyle(.sh).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
+                            ShSeparator()
+                            HStack {
+                                Text("本地隐私模型").font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                                Spacer()
+                                ShBadge(privacyStateText, variant: model.privacyState == .ready ? .default : .secondary)
+                            }
+                            .frame(minHeight: 36)
+                            .motion(value: model.privacyState)
+                        }
                     }
 
                     section("采集入口") {
@@ -166,6 +176,16 @@ struct SettingsView: View {
         }
         .onChange(of: model.settings.llmConfig) { _, _ in model.rebuildBrain() }
         .onChange(of: model.settings.allowSensitive) { _, _ in model.rebuildBrain() }
+    }
+
+    private var privacyStateText: String {
+        switch model.privacyState {
+        case .ready: model.privacy.backend == .neuralEngine ? "已就绪 · 神经网络引擎" : "已就绪 · GPU"
+        case .warming: "准备中"
+        case .idle: "未加载"
+        case .missing: "未安装，仅规则脱敏"
+        case .failed: "加载失败，仅规则脱敏"
+        }
     }
 
     private var about: some View {

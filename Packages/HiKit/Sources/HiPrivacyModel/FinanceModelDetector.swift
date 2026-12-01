@@ -16,7 +16,7 @@ public actor FinanceModelDetector: PrivacyDetector {
                                 "fin_investment_position", "fin_insurance_claim", "fin_kyc_profile"]
 
     let modelURL: URL
-    let tokenizer: XLMRTokenizer
+    nonisolated let tokenizer: XLMRTokenizer
     let computeUnits: MLComputeUnits
     public let threshold: Float
     let maxLength = 512
@@ -94,10 +94,11 @@ public actor FinanceModelDetector: PrivacyDetector {
             let input = try MLDictionaryFeatureProvider(dictionary: ["input_ids": ids, "attention_mask": mask])
             let out = try Self.predict(model, input)
             guard let p = out.featureValue(for: "probs")?.multiArrayValue else { continue }
-            let strides = p.strides.map(\.intValue)
+            // 按内存步长读（ANE 输出常带对齐填充，且多为 Float16；MLMultiArray 的线性下标不处理填充）。
+            let row = Self.rows(p, tokens: w.offsets.count, labels: L)
             for (t, r) in w.offsets.enumerated() where !r.isEmpty {
                 for c in r where c < n {
-                    for k in 0..<L { probs[c][k] += p[t * strides[1] + k * strides[2]].floatValue }
+                    for k in 0..<L { probs[c][k] += row[t * L + k] }
                     counts[c] += 1
                 }
             }
@@ -106,6 +107,25 @@ public actor FinanceModelDetector: PrivacyDetector {
             if counts[c] > 0 { for k in 0..<L { probs[c][k] /= counts[c] } } else { probs[c][0] = 1 }
         }
         return probs
+    }
+
+    /// 把 [1, T, L] 输出按真实步长拷成紧凑的 Float 数组（只取前 tokens 行）。
+    static func rows(_ p: MLMultiArray, tokens: Int, labels L: Int) -> [Float] {
+        let st = p.strides.map(\.intValue)
+        var out = [Float](repeating: 0, count: tokens * L)
+        p.withUnsafeBytes { raw in
+            for t in 0..<tokens {
+                for k in 0..<L {
+                    let i = t * st[1] + k * st[2]
+                    switch p.dataType {
+                    case .float16: out[t * L + k] = Float(raw.load(fromByteOffset: i * 2, as: Float16.self))
+                    case .double: out[t * L + k] = Float(raw.load(fromByteOffset: i * 8, as: Double.self))
+                    default: out[t * L + k] = raw.load(fromByteOffset: i * 4, as: Float.self)
+                    }
+                }
+            }
+        }
+        return out
     }
 
     /// 同步推理（在 actor 上执行，不跨隔离域传递 MLModel）。

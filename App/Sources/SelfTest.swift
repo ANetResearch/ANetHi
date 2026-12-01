@@ -65,6 +65,19 @@ enum SelfTest {
             return String(a.prefix(80))
         }
 
+        await record("privacy.model") {
+            await model.privacy.prewarm()
+            guard model.privacy.state == .ready else { throw E("state=\(model.privacy.state)") }
+            let s = RedactionSession(detectors: model.privacy.detectors())
+            let t0 = Date()
+            let r = try await s.redact("Your payroll deposit of $8,450.00 hit account ending 4471 on May 8. 本月工资 32,000 元已到账。")
+            let t1 = Date()
+            _ = try await s.redact("本月工资 32,000 元已到账。")
+            let shortMs = Int(Date().timeIntervalSince(t1) * 1000)
+            for _ in 0..<240 where model.privacy.backend == .gpu && !model.privacy.warmReport.contains("ane") { try await Task.sleep(for: .milliseconds(500)) }
+            return "backend=\(model.privacy.backend.rawValue) warm[\(model.privacy.warmReport)] redact=\(Int(t1.timeIntervalSince(t0) * 1000))ms short=\(shortMs)ms \(r.text)"
+        }
+
         await record("speech.locale") {
             let loc = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: "zh-CN"))
             let installed = await SpeechTranscriber.installedLocales.map(\.identifier)

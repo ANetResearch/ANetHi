@@ -103,6 +103,10 @@ case "${1:-}" in
     remote "mkdir -p /tmp/bench && cd ~/work/anethi-coreml && for v in ${2:-pruned_128-256-512_int8 pruned_128-256-512_int4b32}; do [ -d /tmp/bench/\$v.mlmodelc ] || xcrun coremlcompiler compile \$v.mlpackage /tmp/bench >/dev/null; done
       xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/bench --destination Documents/bench 2>&1 | tail -1
       timeout ${3:-900} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --bench ${ANETHI_BENCH_ARGS:-} 2>&1 | grep --line-buffered -E 'BENCH'" || true ;;
+  push-model)   # 把隐私模型（pruned_int8，编译后）+ 分词器拷进 App 的 Library/Application Support/PrivacyModel
+    remote "mkdir -p /tmp/pm && cd ~/work/anethi-coreml && { [ -d /tmp/pm/privacy-fin.mlmodelc ] || { xcrun coremlcompiler compile pruned_128-256-512_int8.mlpackage /tmp/pm >/dev/null && mv /tmp/pm/pruned_128-256-512_int8.mlmodelc /tmp/pm/privacy-fin.mlmodelc; }; }
+      cp tokexport/xlmr-tok.bin /tmp/pm/
+      xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/pm --destination 'Library/Application Support/PrivacyModel' 2>&1 | tail -1" ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac

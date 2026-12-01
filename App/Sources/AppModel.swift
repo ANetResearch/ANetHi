@@ -2,7 +2,9 @@ import Foundation
 import HiCore
 import HiDesign
 import HiLLM
+import HiPrivacyModel
 import Observation
+import UIKit
 import OSLog
 
 let log = Logger(subsystem: "chat.anet.hi", category: "app")
@@ -14,6 +16,9 @@ final class AppModel {
     let spool = HiPaths.spool
     let settings = HiSettings()
     private(set) var brain: HiBrain?
+    /// 端侧隐私模型（金融类）。未就绪时只用规则层脱敏。
+    let privacy = PrivacyEngine(directory: HiPaths.privacyModelDirectory())
+    private(set) var privacyState: PrivacyEngine.State = .missing
     let voice = VoiceRecorder()
     let showTell = ShowAndTell()
     let screenshots: ScreenshotIngestor
@@ -40,6 +45,10 @@ final class AppModel {
         showTell.onError = { [weak self] msg in self?.lastError = msg }
         installRuntime()
         rebuildBrain()
+        privacyState = privacy.state
+        NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [privacy] _ in
+            privacy.unload()
+        }
         reload()
         #if DEBUG
         applyDebugLaunchArguments()
@@ -48,7 +57,21 @@ final class AppModel {
 
     /// 设置变化后重建模型客户端。
     func rebuildBrain() {
-        brain = settings.llmConfig.map { HiBrain(client: ChatClient(config: $0), allowSensitive: settings.allowSensitive) }
+        let privacy = privacy
+        brain = settings.llmConfig.map {
+            HiBrain(client: ChatClient(config: $0), allowSensitive: settings.allowSensitive, detectors: { privacy.detectors() })
+        }
+    }
+
+    /// 后台预热隐私模型（首次在 ANE 上编译约 20 秒，之后 <1 秒）；已就绪或无模型文件时无操作。
+    func warmPrivacy() {
+        guard privacy.state != .ready, privacy.state != .warming else { return }
+        privacyState = .warming
+        Task {
+            await privacy.prewarm()
+            privacyState = privacy.state
+            log.info("privacy model: \(String(describing: self.privacyState))")
+        }
     }
 
     private func installRuntime() {
@@ -72,6 +95,7 @@ final class AppModel {
 
     /// 前台/被唤醒时：收 spool，补扫截屏。
     func onActive() {
+        warmPrivacy()
         let new = Ingestor(vault: vault, spool: spool).drain()
         if !new.isEmpty { log.info("ingested \(new.count) spool entries") }
         if HiRuntime.shared.pendingRoute == "note" {

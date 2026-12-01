@@ -39,6 +39,8 @@ targets:
         product: HiCore
       - package: HiKit
         product: HiLLM
+      - package: HiKit
+        product: HiPrivacyModel
       - package: HiDesign
       - target: HiShare
       - target: HiWidgets

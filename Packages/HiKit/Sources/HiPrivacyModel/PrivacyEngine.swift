@@ -25,8 +25,9 @@ public final class PrivacyEngine: @unchecked Sendable {
     public static let modelName = "privacy-fin.mlmodelc"
     public static let tokenizerName = "xlmr-tok.bin"
 
-    public init(directory: URL) {
+    public init(directory: URL, defaults: UserDefaults = .standard) {
         self.directory = directory
+        self.defaults = defaults
         _state = Self.filesPresent(directory) ? .idle : .missing
     }
 
@@ -46,23 +47,108 @@ public final class PrivacyEngine: @unchecked Sendable {
         return [RegexDetector()]
     }
 
-    /// 加载并预热（跑一次短文本，触发 ANE 编译）。可在后台任务或启动后空闲时调用；重复调用无副作用。
-    public func prewarm(computeUnits: MLComputeUnits = .cpuAndNeuralEngine) async {
-        let proceed: Bool = lock.withLock {
+    public enum Backend: String, Sendable { case gpu, neuralEngine }
+
+    private var warmTask: Task<Void, Never>?
+    /// 当前在用的计算单元（ready 时有效）。
+    public private(set) var backend: Backend = .gpu
+    /// 最近一次预热的分段耗时（诊断用）。
+    public private(set) var warmReport = ""
+    private let defaults: UserDefaults
+    static let aneFailKey = "privacy.ane.failures"
+    /// ANE 判定为"真的跑在 ANE 上"的单窗（≤128 token）延迟上限。正常约 11ms，退化时约 270ms。
+    static let aneOKMillis = 60
+
+    /// 预热分两段（A15 实测 ANE 编译时好时坏：成功约 20 秒、之后 <1 秒；失败约 90 秒且退化到慢路径、占 1.5GB）：
+    /// 1. 先用 GPU（约 1 秒加载、短文本约 100ms），立即 ready；
+    /// 2. 再在后台试 ANE，实测够快才切换并释放 GPU 那份；退化则立刻丢弃。连续失败 2 次后不再尝试。
+    /// 并发调用共享同一次预热；返回时第 1 段已结束（第 2 段可能仍在后台）。
+    public func prewarm(tryNeuralEngine: Bool = true) async {
+        let task: Task<Void, Never>? = lock.withLock {
+            if let warmTask { return warmTask }
             if _state == .missing, Self.filesPresent(directory) { _state = .idle }
-            guard _state == .idle || { if case .failed = _state { return true }; return false }() else { return false }
+            let retry: Bool = { if case .failed = _state { return true }; return false }()
+            guard _state == .idle || retry else { return nil }
             _state = .warming
-            return true
+            let dir = directory
+            let t = Task { [weak self] in
+                let clock = ContinuousClock()
+                do {
+                    var t0 = clock.now
+                    let tok = try XLMRTokenizer(contentsOf: dir.appendingPathComponent(Self.tokenizerName))
+                    let tTok = Self.ms(clock.now - t0)
+                    t0 = clock.now
+                    let gpu = FinanceModelDetector(modelURL: dir.appendingPathComponent(Self.modelName), tokenizer: tok, computeUnits: .cpuAndGPU)
+                    try await gpu.load()
+                    _ = try await gpu.detect(Self.probe)
+                    let tGPU = Self.ms(clock.now - t0)
+                    self?.finishWarm(detector: gpu, backend: .gpu, report: "tokenizer=\(tTok)ms gpu=\(tGPU)ms", error: nil)
+                } catch {
+                    self?.finishWarm(detector: nil, backend: .gpu, report: "", error: error)
+                }
+            }
+            warmTask = t
+            return t
         }
-        guard proceed else { return }
-        do {
-            let tok = try XLMRTokenizer(contentsOf: directory.appendingPathComponent(Self.tokenizerName))
-            let d = FinanceModelDetector(modelURL: directory.appendingPathComponent(Self.modelName), tokenizer: tok, computeUnits: computeUnits)
-            try await d.load()
-            _ = try await d.detect("本月工资 32,000 元已到账，卡号尾号 8842。")
-            lock.withLock { detector = d; _state = .ready }
-        } catch {
-            lock.withLock { _state = .failed("\(error)") }
+        await task?.value
+        if tryNeuralEngine { upgradeToNeuralEngine() }
+    }
+
+    static let probe = "本月工资 32,000 元已到账，卡号尾号 8842。Payroll deposit of $8,450.00 to account ending 4471."
+    static func ms(_ d: Duration) -> Int { Int(d / .milliseconds(1)) }
+
+    private var aneTask: Task<Void, Never>?
+
+    /// 后台尝试切到 ANE（见 prewarm 说明）。可重复调用；进行中或已在 ANE 上时无操作。
+    public func upgradeToNeuralEngine() {
+        lock.withLock {
+            guard aneTask == nil, _state == .ready, backend == .gpu, let tok = detector?.tokenizer,
+                  defaults.integer(forKey: Self.aneFailKey) < 2 else { return }
+            let url = directory.appendingPathComponent(Self.modelName)
+            aneTask = Task.detached(priority: .utility) { [weak self] in
+                let clock = ContinuousClock()
+                let t0 = clock.now
+                let ane = FinanceModelDetector(modelURL: url, tokenizer: tok, computeUnits: .cpuAndNeuralEngine)
+                var ok = false
+                var note = ""
+                do {
+                    try await ane.load()
+                    let tLoad = Self.ms(clock.now - t0)
+                    _ = try await ane.detect(Self.probe)
+                    let t1 = clock.now
+                    _ = try await ane.detect(Self.probe)
+                    let tRun = Self.ms(clock.now - t1)
+                    ok = tRun <= Self.aneOKMillis
+                    note = "ane load=\(tLoad)ms run=\(tRun)ms \(ok ? "ok" : "degraded")"
+                } catch {
+                    note = "ane error \(error)"
+                }
+                if !ok { await ane.unload() }
+                self?.finishANE(ok ? ane : nil, note: note)
+            }
+        }
+    }
+
+    private func finishANE(_ ane: FinanceModelDetector?, note: String) {
+        let old: FinanceModelDetector? = lock.withLock {
+            aneTask = nil
+            warmReport += " " + note
+            let fails = defaults.integer(forKey: Self.aneFailKey)
+            defaults.set(ane == nil ? fails + 1 : 0, forKey: Self.aneFailKey)
+            guard let ane, _state == .ready else { return nil }
+            let old = detector
+            detector = ane
+            backend = .neuralEngine
+            return old
+        }
+        if let old { Task { await old.unload() } }
+    }
+
+    private func finishWarm(detector d: FinanceModelDetector?, backend b: Backend, report: String, error: Error?) {
+        lock.withLock {
+            warmTask = nil
+            warmReport = report
+            if let d { detector = d; backend = b; _state = .ready } else { _state = .failed("\(error.map { "\($0)" } ?? "unknown")") }
         }
     }
 
@@ -72,6 +158,7 @@ public final class PrivacyEngine: @unchecked Sendable {
             let d = detector
             detector = nil
             if _state == .ready { _state = .idle }
+            backend = .gpu
             return d
         }
         if let d { Task { await d.unload() } }

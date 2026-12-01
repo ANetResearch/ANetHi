@@ -51,12 +51,20 @@ struct PrivacyEngineTests {
         let engine = PrivacyEngine(directory: dir)
         #expect(engine.state == .idle)
         #expect(engine.detectors().count == 1)
-        await engine.prewarm(computeUnits: .cpuAndGPU)
+        await engine.prewarm(tryNeuralEngine: false)
         #expect(engine.state == .ready)
         let session = RedactionSession(detectors: engine.detectors())
         let r = try await session.redact("Your payroll deposit of $8,450.00 hit account ending 4471 on May 8.")
         print("engine redacted:", r.text, r.findings.map { "\($0.kind.rawValue)=\($0.original)" })
         #expect(!r.text.contains("8,450.00"))
+        let mixed = "Your payroll deposit of $8,450.00 hit account ending 4471 on May 8. 本月工资 32,000 元已到账。"
+        let spans = try await FinanceModelDetector(modelURL: URL(fileURLWithPath: env["HI_FIN_MODEL"]!),
+            tokenizer: XLMRTokenizer(contentsOf: URL(fileURLWithPath: env["HI_TOKEXPORT"]!).appendingPathComponent("xlmr-tok.bin")),
+            computeUnits: .cpuAndGPU).detect(mixed)
+        let u = Array(mixed.utf16)
+        print("spans:", spans.map { "\($0.kind.rawValue)[\($0.range)]=" + String(decoding: u[$0.range], as: UTF16.self) })
+        let r2 = try await RedactionSession(detectors: engine.detectors()).redact(mixed)
+        print("mixed redacted:", r2.text)
         engine.unload()
         #expect(engine.state == .idle)
     }
