@@ -1,0 +1,151 @@
+import AppIntents
+import HiCore
+import HiDesign
+import SwiftUI
+
+// Live Activity / 灵动岛内容视图（design ux-v2 §10.2–10.3）。Widget 扩展渲染，App 里的预览画廊也复用。
+// 图标一律 HiDesign 的 Lucide 矢量；品牌红只用于 LIVE 点。
+
+/// 录音 · 锁屏 / 横幅：`VOICE ● LIVE` 便笺条 + 计时 + 电平 + 停止。
+struct RecordingLockView: View {
+    let state: CaptureActivityAttributes.ContentState
+    var body: some View {
+        HiLiveSlipView(.recording(elapsed: state.startedAt...state.startedAt.addingTimeInterval(8 * 3600), transcript: state.transcript)) {
+            StopButton()
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+}
+
+struct StopButton: View {
+    var body: some View {
+        Button(intent: StopVoiceCaptureIntent()) {
+            HStack(spacing: 6) { Icon(.stop, size: 12); Text("Stop") }
+        }
+        .buttonStyle(.sh(.outline, size: .sm))
+    }
+}
+
+/// Agent 任务 / 审批 · 锁屏。高风险审批**没有**批准按钮，只有 `打开 Hi 处理`。
+struct AgentLockView: View {
+    let attrs: AgentActivityAttributes
+    let state: AgentActivityAttributes.ContentState
+    var body: some View {
+        Group {
+            switch state.phase {
+            case .running:
+                HiLiveSlipView(.task(stage: "", step: state.text), agent: attrs.agent) { autopilot }
+            case .approve:
+                HiLiveSlipView(.approve(summary: state.text, risk: state.risk), agent: attrs.agent) { approveButtons }
+            }
+        }
+        .padding(.horizontal, 16).padding(.vertical, 12)
+    }
+
+    @ViewBuilder private var autopilot: some View {
+        if let until = state.autopilotUntil {
+            HStack(spacing: 8) {
+                Text(timerInterval: Date()...max(until, Date().addingTimeInterval(1)), countsDown: true, showsHours: false).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                Button(intent: RevokeAutopilotIntent(taskID: attrs.taskID)) { Text("Revoke") }.buttonStyle(.sh(.outline, size: .sm))
+            }
+        }
+    }
+
+    @ViewBuilder private var approveButtons: some View {
+        if state.risk >= 2 || state.approvalID == nil {
+            Link(destination: URL(string: "anethi://approval/\(state.approvalID ?? "")")!) { Text("Open Hi to review") }
+                .buttonStyle(.sh(.outline, size: .sm))
+        } else if let id = state.approvalID {
+            HStack(spacing: 6) {
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text("Deny") }.buttonStyle(.sh(.outline, size: .sm))
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text("Allow once") }.buttonStyle(.sh(.default, size: .sm))
+            }
+        }
+    }
+}
+
+// MARK: 灵动岛片段
+
+/// 品牌红点：只在录音时 LIVE。
+struct LiveDot: View {
+    var size: CGFloat = 8
+    var body: some View { Circle().fill(Color.sh.brand).frame(width: size, height: size) }
+}
+
+struct IslandTimer: View {
+    let start: Date
+    var size: ShSize = .xs
+    var body: some View {
+        Text(timerInterval: start...start.addingTimeInterval(8 * 3600), countsDown: false, showsHours: false)
+            .font(.shMono(size)).monospacedDigit().multilineTextAlignment(.trailing)
+    }
+}
+
+struct IslandExpandedBottom: View {
+    let state: CaptureActivityAttributes.ContentState
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(state.transcript.isEmpty ? "Listening…" : state.transcript)
+                .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+            StopButton()
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
+struct IslandLabel: View {
+    let text: LocalizedStringKey
+    let icon: LucideIcon
+    var body: some View {
+        HStack(spacing: 6) {
+            Icon(icon, size: 14)
+            Text(text).font(.shMono(.xs)).tracking(1)
+        }
+    }
+}
+
+// MARK: 小组件内容（Widget 扩展与预览画廊共用）
+
+struct MicWidgetView: View {
+    var body: some View {
+        Button(intent: StartVoiceCaptureIntent()) {
+            VStack(spacing: 10) {
+                Icon(.mic, size: 40).foregroundStyle(Color.sh.foreground)
+                Text("Record").font(.shMono(.xs)).tracking(1).foregroundStyle(Color.sh.mutedForeground)
+            }
+            .frame(maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .buttonStyle(.plain)
+    }
+}
+
+struct RecentView: View {
+    let snapshot: HiShared.Snapshot
+    var body: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                Text("HI").font(.shMono(.xs)).tracking(1.2).foregroundStyle(Color.sh.mutedForeground)
+                Spacer()
+                if snapshot.pending > 0 {
+                    Text("Waiting \(snapshot.pending)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                }
+            }
+            .padding(.bottom, 8)
+            if snapshot.titles.isEmpty {
+                Text("Nothing here yet. Say or type something.").font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                Spacer(minLength: 0)
+            } else {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(snapshot.titles.prefix(3), id: \.self) { t in
+                        HStack(spacing: 8) {
+                            Rectangle().fill(Color.sh.border).frame(width: 1, height: 14)
+                            Text(t).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                        }
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}

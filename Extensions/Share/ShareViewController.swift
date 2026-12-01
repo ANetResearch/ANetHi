@@ -1,92 +1,72 @@
 import HiCore
 import HiDesign
+import ImageIO
 import Observation
 import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
-/// Hi Share：默认直接保存，不要标题、不要文件夹、不要确认页（R1）。
-/// 只写 App Group spool，不联网、不开数据库；主 App 下次前台时入库（R8）。
-/// 反馈卡用 HiDesign（shadcn Card + Lucide 图标 + 成功对勾绘制）。
-@Observable
-final class ShareState {
-    enum Phase { case saving, saved, empty }
-    var phase: Phase = .saving
-}
-
-struct ShareCard: View {
-    let state: ShareState
-    @State private var appear = false
-    var body: some View {
-        VStack(spacing: 12) {
-            ZStack {
-                switch state.phase {
-                case .saving: Icon(.loaderCircle, size: 28).spinning(true).foregroundStyle(Color.sh.mutedForeground)
-                case .saved: AnimatedCheck(size: 28)
-                case .empty: Icon(.circleAlert, size: 28).foregroundStyle(Color.sh.mutedForeground)
-                }
-            }
-            .frame(height: 28)
-            Text(label).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
-                .id(state.phase).transition(.blurFade(dy: 4))
-        }
-        .frame(width: 240, height: 120)
-        .background(Color.sh.card, in: RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous))
-        .overlay(RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous).strokeBorder(Color.sh.border))
-        .shShadow(.lg)
-        .scaleEffect(appear ? 1 : 0.96).opacity(appear ? 1 : 0)
-        .animation(Motion.smoothOut(Motion.base), value: appear)
-        .animation(Motion.smoothOut(Motion.base), value: state.phase)
-        .onAppear { appear = true }
-    }
-    private var label: LocalizedStringKey {
-        switch state.phase { case .saving: "Saving to ANet Hi…"; case .saved: "Saved to ANet Hi"; case .empty: "Nothing to save" }
-    }
-}
-
 final class ShareViewController: UIViewController {
-    private let state = ShareState()
+    private let model = ShareModel()
+    private var started = false
 
     override func viewDidLoad() {
         super.viewDidLoad()
         HiDesign.bootstrap()
         view.backgroundColor = .clear
-        let host = UIHostingController(rootView: ShareCard(state: state))
+        let root = ShareSlip(model: model, retry: { [weak self] in self?.start() },
+                             cancel: { [weak self] in self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) },
+                             done: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) })
+        let host = UIHostingController(rootView: root.frame(maxHeight: .infinity, alignment: .bottom))
         host.view.backgroundColor = .clear
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
         view.addSubview(host.view)
         NSLayoutConstraint.activate([
-            host.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            host.view.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            host.view.widthAnchor.constraint(equalToConstant: 260),
-            host.view.heightAnchor.constraint(equalToConstant: 150),
+            host.view.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+            host.view.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+            host.view.topAnchor.constraint(equalTo: view.topAnchor),
+            host.view.bottomAnchor.constraint(equalTo: view.safeAreaLayoutGuide.bottomAnchor),
         ])
         host.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
         super.viewDidAppear(animated)
+        guard !started else { return }
+        started = true
+        start()
+    }
+
+    private func start() {
+        model.phase = .saving
         Task { await save() }
     }
 
     private func save() async {
         let items = (extensionContext?.inputItems as? [NSExtensionItem]) ?? []
-        var ok = false
+        var preview: String?
         do {
-            ok = try await ShareCollector.collect(items: items)
+            preview = try await ShareCollector.collect(items: items)
         } catch {
             NSLog("HiShare failed: \(error)")
         }
-        state.phase = ok ? .saved : .empty
-        try? await Task.sleep(for: .milliseconds(ok ? 800 : 1200))
-        extensionContext?.completeRequest(returningItems: nil)
+        guard let preview else {
+            HiHaptics.error()
+            withAnimation(Motion.smooth) { model.phase = .failed }
+            return
+        }
+        model.preview = preview
+        HiHaptics.success()
+        withAnimation(Motion.smooth) { model.phase = .saved }
+        try? await Task.sleep(for: .milliseconds(800))
+        if !model.touched { extensionContext?.completeRequest(returningItems: nil) }
     }
 }
 
 enum ShareCollector {
-    /// 把分享内容整理为一个 spool 条目。返回是否保存了东西。
-    static func collect(items: [NSExtensionItem]) async throws -> Bool {
+    /// 把分享内容整理为一个 spool 条目。返回预览行（1 行）；没有可保存的内容返回 nil。
+    static func collect(items: [NSExtensionItem]) async throws -> String? {
         var url: URL?
         var texts: [String] = []
         var files: [(URL, String, String)] = []     // (临时文件, 文件名, mime)
@@ -101,7 +81,13 @@ enum ShareCollector {
                     continue
                 }
                 if p.hasItemConformingToTypeIdentifier(UTType.image.identifier) {
-                    if let f = try await loadFile(p, type: .image) { files.append(f); kind = .photo }
+                    if var f = try await loadFile(p, type: .image) {
+                        if let (small, mime) = downsample(f.0) {
+                            try? FileManager.default.removeItem(at: f.0)
+                            f = (small, (f.1 as NSString).deletingPathExtension + ".jpg", mime)
+                        }
+                        files.append(f); kind = .photo
+                    }
                     continue
                 }
                 if p.hasItemConformingToTypeIdentifier(UTType.movie.identifier) {
@@ -121,11 +107,13 @@ enum ShareCollector {
             }
         }
         let text = texts.reduce(into: [String]()) { if !$0.contains($1) { $0.append($1) } }.joined(separator: "\n")
-        guard url != nil || !text.isEmpty || !files.isEmpty else { return false }
+        guard url != nil || !text.isEmpty || !files.isEmpty else { return nil }
         if url == nil && files.isEmpty { kind = .text }
 
+        // 内存预算：文字 ≤2MB；图片降采样；视频 / 文件只拷贝（不解码）。
+        let capped = text.utf8.count > maxText ? String(decoding: text.utf8.prefix(maxText), as: UTF8.self) : text
         let entry = Spool.Entry(kind: kind, entry: .shareExtension,
-                                contentText: text.isEmpty ? nil : text,   // 分享来的文字是第三方内容
+                                contentText: capped.isEmpty ? nil : capped,   // 分享来的文字是第三方内容
                                 url: url?.absoluteString)
         try HiPaths.spool.write(entry) { dir in
             var out: [Spool.Entry.File] = []
@@ -137,7 +125,30 @@ enum ShareCollector {
             }
             return out
         }
-        return true
+        return previewLine(url: url, text: capped, files: files.map { $0.1 })
+    }
+
+    static let maxText = 2 * 1024 * 1024
+
+    static func previewLine(url: URL?, text: String, files: [String]) -> String {
+        let first = text.split(whereSeparator: \.isNewline).first.map(String.init)?.trimmingCharacters(in: .whitespaces) ?? ""
+        let host = url?.host()?.replacingOccurrences(of: "www.", with: "")
+        if let host { return first.isEmpty || first == url?.absoluteString ? host : "\(first.prefix(40))  \(host)" }
+        if !first.isEmpty { return String(first.prefix(80)) }
+        if let f = files.first { return files.count > 1 ? "\(f) +\(files.count - 1)" : f }
+        return ""
+    }
+
+    /// 大图降采样到长边 ≤2560 的 JPEG（ImageIO 缩略图路径，不解码整图）。
+    static func downsample(_ src: URL) -> (URL, String)? {
+        guard let s = CGImageSourceCreateWithURL(src as CFURL, nil) else { return nil }
+        let opts: [CFString: Any] = [kCGImageSourceCreateThumbnailFromImageAlways: true, kCGImageSourceCreateThumbnailWithTransform: true,
+                                     kCGImageSourceThumbnailMaxPixelSize: 2560]
+        guard let cg = CGImageSourceCreateThumbnailAtIndex(s, 0, opts as CFDictionary) else { return nil }
+        let out = FileManager.default.temporaryDirectory.appendingPathComponent(UUID().uuidString + ".jpg")
+        guard let d = CGImageDestinationCreateWithURL(out as CFURL, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(d, cg, [kCGImageDestinationLossyCompressionQuality: 0.85] as CFDictionary)
+        return CGImageDestinationFinalize(d) ? (out, "image/jpeg") : nil
     }
 
     static func firstURL(in s: String) -> URL? {

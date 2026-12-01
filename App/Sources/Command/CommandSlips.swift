@@ -14,6 +14,7 @@ enum CommandSlips {
         }
         model.commandCenter = hub
         hub.start()
+        LiveActivityBridge.shared.attach(hub)      // WP6：Agent / 审批 Live Activity（未配对不启动）
         registry.register(CommandSlipProvider(hub: hub))
     }
 

@@ -118,6 +118,31 @@ final class AppModel {
             try await self.voice.start(entry: source == .app ? .hiInput : .control, vault: self.vault)
         }
         rt.stopVoice = { [weak self] in await self?.voice.stop() }
+        rt.decideApproval = { [weak self] id, allow in
+            guard let hub = self?.commandCenter as? CommandHub else { return false }
+            // 远程表面：只允许一次；高风险由指令中心以 needsHold 拒绝（LA 上本来就没有按钮）。
+            let o = await hub.resolve(id, allow ? .allow : .deny, scope: .once, channel: .remoteSurface)
+            return o.isApplied
+        }
+        rt.revokeAutopilot = { [weak self] taskID in (self?.commandCenter as? CommandHub)?.revokeAutopilot(taskID: taskID) }
+        rt.submitText = { [weak self] text in
+            guard let self else { return }
+            _ = await self.noteStore.submitText(text)
+            self.didCaptureText()
+        }
+        rt.drainSpool = { [weak self] in
+            guard let self else { return }
+            _ = Ingestor(vault: self.vault, spool: self.spool).drain()
+            self.noteStore.refreshTail(); self.reload()
+        }
+        rt.ask = { [weak self] q in
+            guard let self else { return nil }
+            var out = ""
+            for await ev in self.noteStore.ask(q, range: nil) {
+                if case .text(let c) = ev { out += c }
+            }
+            return out
+        }
         rt.ingestScreenshots = { [weak self] in
             guard let self else { return 0 }
             let n = try await self.screenshots.ingestNew()
@@ -128,6 +153,7 @@ final class AppModel {
 
     func reload() {
         items = (try? vault.recent(limit: 500)) ?? []
+        LiveActivityBridge.shared.refreshSnapshot(vault: vault, pending: commandCenter?.pending.count ?? 0)
     }
 
     /// 前台/被唤醒时：收 spool，补扫截屏。
@@ -135,10 +161,14 @@ final class AppModel {
         warmPrivacy()
         let new = Ingestor(vault: vault, spool: spool).drain()
         if !new.isEmpty { log.info("ingested \(new.count) spool entries") }
-        if HiRuntime.shared.pendingRoute == "note" {
+        if let route = HiRuntime.shared.pendingRoute {
             HiRuntime.shared.pendingRoute = nil
             showMemory = false; showActivity = false
-            focusInputToken += 1
+            switch route {
+            case "tell": showTell.start(vault: vault)
+            case "note": focusInputToken += 1
+            default: break          // ask:<q> / approval:<id>：回到便笺页即可（答案、审批条都在流里）
+            }
         }
         noteStore.housekeeping()
         Task {
@@ -150,6 +180,8 @@ final class AppModel {
         }
         reload()
     }
+
+    func didCaptureText() { noteStore.refreshTail(); reload() }
 
     func didCapture(_ item: MemoryItem) {
         noteStore.refresh(days: [item.capturedAt])

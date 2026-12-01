@@ -177,7 +177,7 @@ public final class CommandHub: CommandCenter {
         let paired = client.isPaired
         isPaired = paired
         rec.steps = []
-        if !paired {
+        if !paired || HiLock.isOn {      // 「锁定 Hi」(T0)：只采集，不下指令；留在 QUEUED 等解锁后由用户确认。
             rec.state = SubmitResolution.resolve(paired: false, error: nil).taskState
             save(rec); noteOnce(rec.id, texts.queuedNote); reload()
             return rec.state
@@ -250,6 +250,7 @@ public final class CommandHub: CommandCenter {
                         timedFor duration: TimeInterval = 3600) async -> ApprovalOutcome {
         guard var a = approval(approvalID) else { return .refused(.notFound) }
         guard a.state == .waiting else { return .refused(.notWaiting) }
+        if d == .allow, HiLock.isOn { return .refused(.unavailable) }     // 「锁定 Hi」：不批准任何东西
         let now = clock()
         if a.expiresAt <= now { expire(a, now: now); reload(); return .refused(.expired) }
 

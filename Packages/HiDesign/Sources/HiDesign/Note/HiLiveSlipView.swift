@@ -16,10 +16,12 @@ public struct HiLiveSlipView<Trailing: View>: View {
     public typealias Kind = HiLiveSlipKind
 
     let kind: Kind
+    let agent: String?
     let trailing: Trailing
 
-    public init(_ kind: Kind, @ViewBuilder trailing: () -> Trailing) {
-        self.kind = kind; self.trailing = trailing()
+    /// `agent`：任务 / 审批条的标签后缀（`TASK · Mail`、`APPROVE · Mail`）。
+    public init(_ kind: Kind, agent: String? = nil, @ViewBuilder trailing: () -> Trailing) {
+        self.kind = kind; self.agent = agent; self.trailing = trailing()
     }
 
     public var body: some View {
@@ -31,13 +33,13 @@ public struct HiLiveSlipView<Trailing: View>: View {
     private var label: String {
         switch kind {
         case .recording: hiL("VOICE")
-        case .task: hiL("TASK")
-        case .approve: hiL("APPROVE")
+        case .task: [hiL("TASK"), agent].compactMap { $0 }.joined(separator: " · ")
+        case .approve: [hiL("APPROVE"), agent].compactMap { $0 }.joined(separator: " · ")
         case .share: hiL("SHARE → HI")
         }
     }
     private var sub: String? {
-        if case .task(let stage, _) = kind { return stage }
+        if case .task(let stage, _) = kind, !stage.isEmpty { return stage }
         return nil
     }
     private var stamp: HiStampKind? {
@@ -85,7 +87,7 @@ public struct HiLiveSlipView<Trailing: View>: View {
             HStack(spacing: 8) {
                 Text(preview).hi(.note).lineLimit(1)
                 Spacer(minLength: 4)
-                if state == .failed {
+                if state == .failed, Trailing.self == EmptyView.self {
                     Text(hiL("Not saved · Retry")).hi(.margin).foregroundStyle(Color.sh.mutedForeground)
                 }
                 trailing
@@ -99,5 +101,5 @@ public struct HiLiveSlipView<Trailing: View>: View {
 }
 
 public extension HiLiveSlipView where Trailing == EmptyView {
-    init(_ kind: Kind) { self.init(kind) { EmptyView() } }
+    init(_ kind: Kind, agent: String? = nil) { self.init(kind, agent: agent) { EmptyView() } }
 }

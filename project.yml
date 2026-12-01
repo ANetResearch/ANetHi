@@ -34,6 +34,8 @@ targets:
       - path: App/Resources
         optional: true
       - Assets/Icons.xcassets
+      - Extensions/Widgets/Symbols.xcassets      # 仅 DEBUG 预览画廊显示控件图标
+      - Extensions/Share/ShareSlip.swift         # 预览画廊复用分享便笺视图
     dependencies:
       - package: HiKit
         product: HiCore
@@ -119,6 +121,7 @@ targets:
     sources:
       - Extensions/Widgets
       - Shared
+      - App/Sources/Intents/Shared     # 控件 / Live Activity 用的 Intent（与 App 同源）
       - Assets/Icons.xcassets
     dependencies:
       - package: HiKit

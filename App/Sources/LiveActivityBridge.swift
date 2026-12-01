@@ -1,0 +1,164 @@
+import ActivityKit
+import Foundation
+import HiCore
+import Observation
+import OSLog
+import WidgetKit
+
+private let laLog = Logger(subsystem: "chat.anet.hi", category: "liveactivity")
+
+/// Live Activity / 控件状态的 App 侧桥（design ux-v2 §10.2–10.3）。
+/// - 录音：开始 / 结束 Live Activity，转写文字 ≤1 次 / 2 秒推送；同步控制中心「录一段」开关状态。
+/// - Agent：观察指令中心，`进行中` 任务与 `待批` 审批各一张卡；**未配对时永不启动**；T3 生效显示倒计时 + 收回。
+/// - 小组件快照（最近 3 条 + 待办数）。
+@MainActor
+final class LiveActivityBridge {
+    static let shared = LiveActivityBridge()
+
+    private var recording: Activity<CaptureActivityAttributes>?
+    private var recordingState: CaptureActivityAttributes.ContentState?
+    private var lastTranscript = ""
+    private var lastPush = Date.distantPast
+    private var pendingPush: Task<Void, Never>?
+    private var agent: [String: Activity<AgentActivityAttributes>] = [:]
+    private var agentLast: [String: AgentActivityAttributes.ContentState] = [:]
+    private weak var hub: CommandHub?
+
+    var enabled: Bool { ActivityAuthorizationInfo().areActivitiesEnabled }
+
+    // MARK: 录音
+
+    func recordingStarted(at start: Date) {
+        HiShared.recordingSince = start
+        ControlCenter.shared.reloadControls(ofKind: HiShared.recordKind)
+        guard recording == nil, enabled else { return }
+        let st = CaptureActivityAttributes.ContentState(startedAt: start)
+        recordingState = st
+        lastTranscript = ""
+        recording = try? Activity.request(attributes: .init(mode: .voice), content: .init(state: st, staleDate: nil))
+    }
+
+    /// 实时转写最近一行。合并推送：距上次 <2 秒则延后到 2 秒边界。
+    func updateTranscript(_ text: String) {
+        let line = Self.lastLine(text)
+        guard recording != nil, line != lastTranscript else { return }
+        lastTranscript = line
+        let wait = 2 - Date().timeIntervalSince(lastPush)
+        if wait <= 0 { push() } else if pendingPush == nil {
+            pendingPush = Task { [weak self] in
+                try? await Task.sleep(for: .seconds(wait))
+                guard !Task.isCancelled else { return }
+                self?.pendingPush = nil; self?.push()
+            }
+        }
+    }
+
+    private func push() {
+        guard let a = recording, var st = recordingState else { return }
+        st.transcript = lastTranscript
+        recordingState = st; lastPush = Date()
+        nonisolated(unsafe) let act = a
+        Task { await act.update(.init(state: st, staleDate: nil)) }
+    }
+
+    func recordingEnded() {
+        HiShared.recordingSince = nil
+        ControlCenter.shared.reloadControls(ofKind: HiShared.recordKind)
+        pendingPush?.cancel(); pendingPush = nil
+        guard let a = recording else { return }
+        recording = nil; recordingState = nil
+        nonisolated(unsafe) let act = a
+        Task { await act.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    /// 只保留最后一行、最多 60 字（锁屏只有一行半的空间）。
+    static func lastLine(_ s: String) -> String {
+        let t = s.split(whereSeparator: \.isNewline).last.map(String.init) ?? s
+        let c = t.trimmingCharacters(in: .whitespaces)
+        return c.count > 60 ? "…" + c.suffix(59) : c
+    }
+
+    // MARK: Agent / 审批
+
+    func attach(_ hub: CommandHub) {
+        self.hub = hub
+        observe()
+        reconcile()
+    }
+
+    private func observe() {
+        guard let hub else { return }
+        withObservationTracking {
+            _ = hub.revision; _ = hub.pending; _ = hub.isPaired
+        } onChange: { [weak self] in
+            Task { @MainActor in self?.reconcile(); self?.observe() }
+        }
+    }
+
+    func reconcile() {
+        guard let hub else { return }
+        writeSnapshot(hub)
+        guard hub.isPaired, enabled else { endAllAgent(); return }     // 未配对：永不启动
+        let now = Date()
+        let running = ((try? hub.vault.tasks(states: [.sent, .running])) ?? [])
+        let waiting = ((try? hub.vault.approvals(states: [.waiting])) ?? []).filter { $0.expiresAt > now }
+        var want: [String: AgentActivityAttributes.ContentState] = [:]
+        var names: [String: String?] = [:]
+        for t in running {
+            let step = t.steps.last(where: { $0.state == .running || $0.state == .waiting })?.title ?? t.steps.last?.title ?? t.title
+            want[t.id] = .init(phase: .running, stage: String(localized: "Running", comment: "Live Activity stage"), text: step,
+                               autopilotUntil: autopilot(hub, t.id, now))
+            names[t.id] = t.agent
+        }
+        for a in waiting.sorted(by: { $0.createdAt < $1.createdAt }) {     // 同任务多次审批合并为最新一条
+            let t = hub.task(a.taskID)
+            want[a.taskID] = .init(phase: .approve, stage: String(localized: "Waiting for you", comment: "Live Activity stage"), text: a.summary,
+                                   risk: a.risk, approvalID: a.id, expiresAt: a.expiresAt, autopilotUntil: autopilot(hub, a.taskID, now))
+            names[a.taskID] = t?.agent
+        }
+        for (id, st) in want where agentLast[id] != st {
+            agentLast[id] = st
+            if let act = agent[id] {
+                nonisolated(unsafe) let a = act
+                Task { await a.update(.init(state: st, staleDate: st.expiresAt)) }
+            } else if let act = try? Activity.request(attributes: AgentActivityAttributes(taskID: id, agent: names[id] ?? nil),
+                                                     content: .init(state: st, staleDate: st.expiresAt)) {
+                agent[id] = act
+            }
+        }
+        for id in agent.keys where want[id] == nil { end(id) }
+    }
+
+    private func autopilot(_ hub: CommandHub, _ taskID: String, _ now: Date) -> Date? {
+        guard let g = hub.grant(forTask: taskID), g.isActive(at: now) else { return nil }
+        return g.expiresAt
+    }
+
+    private func end(_ id: String) {
+        agentLast[id] = nil
+        guard let act = agent.removeValue(forKey: id) else { return }
+        nonisolated(unsafe) let a = act
+        Task { await a.end(nil, dismissalPolicy: .immediate) }
+    }
+
+    private func endAllAgent() { for id in Array(agent.keys) { end(id) } }
+
+    // MARK: Widget 快照
+
+    private func writeSnapshot(_ hub: CommandHub) {
+        let titles = ((try? hub.vault.recent(limit: 3)) ?? []).map { $0.title }.filter { !$0.isEmpty }
+        let snap = HiShared.Snapshot(titles: titles, pending: hub.pending.count, updatedAt: Date())
+        guard snap.titles != HiShared.snapshot?.titles || snap.pending != HiShared.snapshot?.pending else { return }
+        HiShared.snapshot = snap
+        WidgetCenter.shared.reloadTimelines(ofKind: "chat.anet.hi.widget")
+    }
+
+    /// 新记忆写入后刷新小组件（不依赖指令中心）。
+    func refreshSnapshot(vault: Vault, pending: Int) {
+        let titles = ((try? vault.recent(limit: 3)) ?? []).map { $0.title }.filter { !$0.isEmpty }
+        let snap = HiShared.Snapshot(titles: titles, pending: pending, updatedAt: Date())
+        guard snap.titles != HiShared.snapshot?.titles || snap.pending != HiShared.snapshot?.pending else { return }
+        HiShared.snapshot = snap
+        WidgetCenter.shared.reloadTimelines(ofKind: "chat.anet.hi.widget")
+    }
+}

@@ -36,3 +36,13 @@ public enum HiPaths {
         return dir
     }
 }
+
+/// 「锁定 Hi」(T0，design ux-v2 §10.1/§11.2)：开启后 Hi 拒绝一切下指令（不派任务、不批准），只采集。
+/// 状态存在 App Group 的 UserDefaults，控制中心控件（扩展进程）与 App 共读写。
+public enum HiLock {
+    private static var defaults: UserDefaults? { UserDefaults(suiteName: HiPaths.appGroup) }
+    public static var isOn: Bool {
+        get { defaults?.bool(forKey: "hi.locked") ?? false }
+        set { defaults?.set(newValue, forKey: "hi.locked") }
+    }
+}

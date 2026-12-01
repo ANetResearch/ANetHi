@@ -39,7 +39,6 @@ final class VoiceRecorder {
     private var recorder: AVAudioRecorder?
     private var fileURL: URL?
     private var entry: MemoryItem.Entry = .hiInput
-    private var activity: Activity<CaptureActivityAttributes>?
     private weak var vault: Vault?
     private var meterTask: Task<Void, Never>?
     private var segmentTask: Task<Void, Never>?
@@ -115,9 +114,7 @@ final class VoiceRecorder {
         log.info("voice recording started entry=\(self.entry.rawValue) segment=\(first ? "first" : "next")")
         startMeter()
         scheduleSegmentRoll()
-        if first, ActivityAuthorizationInfo().areActivitiesEnabled {
-            activity = try? Activity.request(attributes: .init(mode: .voice), content: .init(state: .init(startedAt: now), staleDate: nil))
-        }
+        if first { LiveActivityBridge.shared.recordingStarted(at: now) }
         onChange?()
     }
 
@@ -148,11 +145,7 @@ final class VoiceRecorder {
     }
 
     private func endActivity() async {
-        if let a = activity {
-            activity = nil
-            nonisolated(unsafe) let act = a     // Activity 非 Sendable；这里已不再从主 actor 访问它
-            await act.end(nil, dismissalPolicy: .immediate)
-        }
+        LiveActivityBridge.shared.recordingEnded()
     }
 
     /// 结束当前段并保存。`.segment`：不拆会话，立刻续开下一段。
