@@ -32,6 +32,9 @@ struct ANetHiApp: App {
         if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
            i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "icons" {
             IconGalleryView()
+        } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
+                  i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "note-gallery" {
+            NoteGalleryView()
         } else { HiView() }
         #else
         HiView()
