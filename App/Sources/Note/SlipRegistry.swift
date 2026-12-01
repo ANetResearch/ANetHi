@@ -7,6 +7,13 @@ import SwiftUI
 @MainActor
 protocol SlipContentProvider {
     func content(for slip: SlipModel) -> AnyView?
+    /// WP3 扩展（兼容，缺省 false）：默认由 WP3 的 `HiSlip` 外框（标签栏 + 章 + 边框）包住 provider 返回的内容；
+    /// provider 若想自绘整张条（自己用 HiSlip），在此返回 true，WP3 则不再套外框。
+    func ownsChrome(for slip: SlipModel) -> Bool
+}
+
+extension SlipContentProvider {
+    func ownsChrome(for slip: SlipModel) -> Bool { false }
 }
 
 /// 注册表。流里渲染条正文时调用 `SlipRegistry.shared.content(for:)`；没有 provider 认领则返回 nil（WP3 显示占位）。
@@ -20,6 +27,12 @@ final class SlipRegistry {
 
     func content(for slip: SlipModel) -> AnyView? {
         for p in providers { if let v = p.content(for: slip) { return v } }
+        return nil
+    }
+
+    /// 同 `content(for:)`，另返回该 provider 是否自绘外框。
+    func resolve(_ slip: SlipModel) -> (view: AnyView, ownsChrome: Bool)? {
+        for p in providers { if let v = p.content(for: slip) { return (v, p.ownsChrome(for: slip)) } }
         return nil
     }
 
