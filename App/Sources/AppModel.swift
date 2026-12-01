@@ -23,6 +23,8 @@ final class AppModel {
     let vault: Vault
     /// 便笺流（design ux-v2 §9）。
     let noteStore: NoteStore
+    /// 指令中心（WP4 在 CommandSlips.register 里赋值）；页眉/待办夹读 `commandCenter?.pending ?? []`。
+    var commandCenter: (any CommandCenter)?
     @ObservationIgnored let brainBox = BrainBox()
     let spool = HiPaths.spool
     let settings = HiSettings()
@@ -55,6 +57,7 @@ final class AppModel {
         screenshots = ScreenshotIngestor(vault: vault)
         noteStore = NoteStore(vault: vault)
         wireNoteStore()
+        SlipRegistry.shared.bootstrap(model: self)
         voice.onFinished = { [weak self] item in self?.didCapture(item) }
         voice.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
         voice.onChange = { [weak self] in self?.noteStore.refreshTail() }
