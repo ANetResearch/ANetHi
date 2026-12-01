@@ -31,11 +31,11 @@
 
 | # | 原则 | 如何验收 |
 |---|------|----------|
-| P1 | **一页,零导航。** 日常任一动作(采集/回想/下指令/批准)不离开主页。例外页恰好 4 个(§3.3)。 | 代码里 `NavigationStack`/`TabView` 出现次数 = 0;`sheet`/`fullScreenCover` 只用于 E1–E4。 |
+| P1 | **一页,零导航。** 日常任一动作(采集/回想/下指令/批准)不离开主页。例外页恰好 4 个(§3.3)。 | 代码里 `NavigationStack`/`TabView` 出现次数 = 0;自写 `sheet`/`fullScreenCover` 只用于 E1–E4。**不算页面的覆盖物**:系统选择器(`PhotosPicker`/`ShareLink`/ScreenCaptureKit picker/`PasteButton`)、日期下拉、`Menu`/`confirmationDialog`、Face ID 系统框。 |
 | P2 | **保存永远先于理解。** 内容落盘与「已存」反馈 <300ms,不依赖模型/网络;转写、标题、OCR、摘要后置。 | 飞行模式 + 无模型下三类采集仍出现条;`SAVED` 章在 300ms 内落下(Instruments 打点)。 |
-| P3 | **两种声音,不用气泡。** 你=Sans 墨色、无容器;Hi=Mono 灰、左侧 1px 竖线、永远小一号淡一档。全 App 不存在圆角气泡/头像。 | 截图审查:任何非结构化文字无背景、无边框;Hi 文字全部带竖线。 |
+| P3 | **两种声音,不用气泡。** 你=Sans 墨色、无容器;Hi=Mono 灰、左侧 1px 竖线、永远小一号淡一档。全 App 不存在圆角气泡/头像。**唯一例外**:`ASK` 条内的回答正文用 Sans(`.hiAnswer`),因为它是长文且在条的容器内,身份由 `ASK` 标签栏承担,不再另加竖线。 | 截图审查:任何非结构化文字无背景、无边框;条外的 Hi 文字全部带竖线。 |
 | P4 | **只有结构化的东西升格为条。** 录音/截图/链接/照片/录屏/任务/审批/结果/设置/权限 = 条(1px 边框 + mono 标签栏 + 章)。纯文字永远是纯文字。 | 条的 `kind` 枚举封闭;纯文字行的视图树里无 `border`。 |
-| P5 | **Hi 无下一步就沉默。** Hi 的批注只在:有标题/实体可告知、有建议动作、需要你确认、出错 时出现;无超时、无催促、不推送。 | 采集 20 条普通文字:批注出现率 ≤ 30%;零通知。 |
+| P5 | **Hi 无下一步就沉默。** Hi 的批注只在:有标题/实体可告知、有建议动作、需要你确认、出错 时出现;无超时、无催促、不推送。 | 采集 20 条**普通文字**:批注出现率 ≤ 30%(语音/链接/截图的标题批注不计入);零通知。 |
 | P6 | **「谁在等我」永远一眼可见。** 任何待批/待发/待澄清:出现在输入行上方待办夹 + 页眉计数,且跨日 sticky;通知关闭时仍可见。 | 把 Agent 审批放在 30 天前翻页位置:待办夹仍可见并可一键处理。 |
 | P7 | **不猜意图,不静默执行。** 回车=保存(搜索态=搜索);问 Hi 是显式第二个动作;任何会产生外部副作用的命令必先出确认条;ANet 未连接时存为 `QUEUED`,不假装已发。 | 无任何路径 text→Agent 不经 DRAFT 条;未配对时无 `SENT` 状态。 |
 
@@ -43,13 +43,14 @@
 
 ## 2. 视觉身份系统
 
-### 2.1 五个签名(一眼认出)
+### 2.1 六个签名(一眼认出)
 
 1. **页边栏 (margin rail)**:左侧固定 44pt,放 mono 时间、来源 Lucide 图标、未读红点。所有正文、批注、条对齐其右缘(x=60)。
 2. **双声字体**:Sans 墨 vs Mono 灰。
 3. **章 (stamp)**:矩形 1px 描边 mono 小标 + 反相 `WAITING`。**不旋转**。
 4. **折线日页 (day break)**:虚线横贯 + 居中 mono 日期与条数;兼作 sticky 导航与日历下拉入口。
 5. **光标即输入行**:固定在底部、无背景、无圆角框;有 1.5pt 闪烁光标和仅在此处出现的横格线;另加页眉处**两条下层便笺边缘**(装饰,3pt 高×2,各缩进 6pt,0.5pt `border` 描边),暗示「下面是一叠」。
+6. **页边线 (margin rule)**:从页眉下沿到输入行,贯穿整页的一根 1px 竖线,位于 x=54(`border` 60%;rail 内的时间/图标右对齐到 x≤46,不压线),像便笺本的页边线;正文/批注/条都在线右侧。它由**一个** `Rectangle` 作为滚动内容的 `background` 绘制,不逐行绘制。折线、横格线在此线处断开。AX 字号下与 rail 一并隐藏。**不是红色。**
 
 ### 2.2 字体角色(映射 HiDesign)
 
@@ -61,7 +62,7 @@
 | note-strong | Geist SemiBold | 16/24 | 条标题 | `.hiNoteStrong` |
 | answer | Geist Regular | 15/24(zh 15/26) | **Ask 长回答正文**(保护可读性,不用 mono) | `.hiAnswer` |
 | margin | Geist Mono Regular | en 12/18;**zh 13/20(PingFang 回退,不强求等宽)**;`mutedForeground` | Hi 批注 | `.hiMargin` |
-| stamp | Geist Mono Medium | 10/12 caps +0.08em;zh 章用 11pt 两字 | 章、条标签栏、日页眉 | `.hiStamp` |
+| stamp | Geist Mono Medium | 11/13 caps +0.06em;zh 章用 12pt 两字(10pt 低于可读下限,已上调) | 章、条标签栏、日页眉 | `.hiStamp` |
 | time | Geist Mono Regular | 11/14 tabular | 页边时间、计时器 | `.hiTime` |
 
 规则:mono **只**用于 margin / stamp / time / ID / 代码样式占位符;正文与回答永不 mono。上限:`stamp`、`time` 封顶 `.xxxLarge`;`note`、`margin`、`answer` 到 AX5。批注对比度 ≥4.5:1(`mutedForeground` light #737373 on #FFF = 4.74,dark #A1A1A1 on #0A0A0A ≈ 7.6,满足,**不得再淡**)。设置项「批注字号 +1」放 E4。
@@ -82,6 +83,8 @@
 ### 2.4 章(stamp)集合
 
 两档颜色:`foreground`(默认)、`mutedForeground`(次要)。**无红、无绿**。
+
+**默认态不留章(降噪总规则)**:`SAVED` 是默认成功态,章落下后保持 1.2s 即淡出为 0(VoiceOver 仍播报「已存」),**不常驻**;下文线框里的 `[已存]` 仅表示 1.2s 内的瞬态。常驻的章只表示**非默认**状态:`LIVE / RUNNING / WAITING / QUEUED / DRAFT / DONE / ALLOWED / DENIED / FAILED / RETRY / NOT SAVED / EXPIRED / DUP / LOCAL`。这样一屏条流不会变成一排章。
 - 描边章:`SAVED 已存` `DONE 完成` `DENIED 已拒` `ALLOWED 已允` `QUEUED 待发` `DRAFT 草稿` `RUNNING 进行中` `LIVE`(前缀 brand 红点)`RETRY 重试` `NOT SAVED 未保存` `FAILED 失败` `EXPIRED 已过期` `LOCAL 本机` `DUP 重复`。
 - **反相章**:`WAITING 待批` —— `foreground` 实心底、`background` 字;全流唯一实心块。dark 下为白底黑字。
 - 动画:scale 1.15→1.0 + 透明度,120ms `Motion.smoothOut`;**无旋转**。Reduce Motion:无 scale,仅淡入。
@@ -96,8 +99,8 @@
 | 线/边框 | border #E5E5E5 | 白 10% | 高对比模式自动加深(已有) |
 | 反相章 | #0A0A0A 底 | #FAFAFA 底 | |
 | **品牌红 brand** | #F52717 | #FF3B2B | **仅** logo、`LIVE` 点、波形录制中、未读点 |
-| destructive | #E7000B | #FF6467 | **仅**「删除」按钮文字;不用于章/错误 |
-| success | #16A34A | #22C55E | **不在页内使用**(`SAVED` 是中性章);只允许 Toast 之外的无 |
+| destructive | #E7000B | #FF6467 | **仅**E4 内「清空全部/删除所有数据」的确认按钮文字;页内删除走系统 `Menu(role: .destructive)`(系统自渲染);不用于章/错误。注:它不是品牌红,不得出现在流内 |
+| success | #16A34A | #22C55E | **不使用**(`SAVED` 是中性章,无 Toast) |
 | 错误 | foreground 一行 + 一个动作 | 同 | 统一语法:中性一行 + 一个动作,不红 |
 
 **零新增色值。** 新增语义别名放 `Theme/NoteTokens.swift`:
@@ -168,7 +171,7 @@ public enum HiNote {
 
 页眉控件(≥44×44 触控):
 - `smile` logo:轻点=回到最新;长按=打开 E4 档案。
-- `待办 N` mono chip:仅当 N>0 出现;含待批 + 待澄清 + `QUEUED`。轻点=滚动到待办夹并展开。N 的小点是「未读」红点规则外的中性点;**不红**(P6 例外:待批本身通过反相章强调)。
+- `待办 N` mono chip:仅当 N>0 出现;含待批 + 待澄清 + `QUEUED`。轻点=滚动到待办夹并展开。chip 上**无任何圆点**(不红、不中性);待批的强调只由反相 `WAITING` 章承担。
 - `search`:进入搜索态。
 - `ellipsis`:菜单 `类型筛选 · 跳到日期 · 导出本日`。
 
@@ -183,12 +186,14 @@ public enum HiNote {
 
 深度最多 1;关闭=下拉,zoom 回到原位。
 
+**E4 不是普通设置页(风格化约束)**:它是便笺的「背面」——同一页边线、同一 mono 小标 + Sans 正文、行与行之间用折线虚线分隔,**不使用** `ShRow` 的卡片/分组背景;每一项的**修改**不在 E4 内就地生效,而是写回主页形成 `SETTING` 条(关闭 E4 后可见,可撤销);E4 只负责「看状态 + 入口」。顶部一条 mono 搜索行(`找设置`)过滤各项。另含 `最近删除(7 天)`:列出软删除条目,可恢复,超期物理删除(补全 5s 撤销之后的找回路径)。
+
 ### 3.4 在无尽页里找旧东西(优先级最高的风险缓解)
 
 1. **默认折叠旧日**:早于 `foldAfterDays`(3 天)的日只显示一行 `NOV 28 · 12 · 3 语音 4 截图 ▸`(Hi 生成的计数,来自 SQL 聚合,零成本);点击在原位展开(逐条 stagger,上限 8 条动画)。待批/钉住条永不折叠。
-2. **搜索即输入**:点 `search`,输入行变过滤行(图标 morph `search`→`x`,placeholder `搜索便笺`),本机 FTS 边打边出(<150ms,首批),命中高亮,无关条折叠为 `· · · 12 hidden`;折叠日自动展开命中。**回车=搜索,不触发 Ask。** 输入非空时上方出现 `问 Hi` chip:一点升级为 Ask(§5.12)。
+2. **搜索即输入**:点 `search`,输入行变过滤行(图标 morph `search`→`x`,placeholder `搜索便笺`),本机 FTS 边打边出(<150ms,首批),命中高亮,无关条折叠为 `· · · 12 hidden`;折叠日自动展开命中。**回车=搜索,不触发 Ask。** 输入非空时上方出现 `问 Hi` chip:一点升级为 Ask(§5.12)。**搜索态同样有可编辑 `范围` chip**(默认全部时间;点它出 `今天 / 本周 / 上月 / 自选`),把「上个月某条东西」从「滚/翻」变成「输入关键词 + 点一下范围」(3 点内)。**可搜索字段**:文字正文、语音转写、OCR 文字、链接标题/域名/摘要、Ask 的问题与回答、任务标题与结果、批注文字(含改写后);不搜审批 payload 原文。
 3. **类型 chip 行**(`⋯` 打开或搜索态自动出现,单选/多选):`全部 · 语音 · 截图 · 链接 · 任务 · 问答 · 钉住`。
-4. **日期跳转**:点 sticky 折线 → 下拉周日历(有记忆的日期下有点);拖右缘滚动条显示 mono 日期浮签 `NOV 28`。远日期=异步重定位窗口(§9.3)。
+4. **日期跳转**:点 sticky 折线 → 下拉**月历**(有记忆的日期下有点;左右/上下切月,点月份标题切年;顶部三个 mono 快捷:`今天 · 上周 · 上月`,点后落到该范围首日);拖右缘滚动条显示 mono 日期浮签 `NOV 28`,浮签随速度加速(月为单位)。远日期=异步重定位窗口(§9.3),重定位期间显示 `ShSkeleton` 三行,≤250ms。
 5. **钉住**:钉住条在其日页眉下方出现 `钉住 2 ▸` 折叠行;全局 `钉住` chip。
 6. **DAY NOTE**:每日首次进入后或 21:00 前后,Hi 在当天末尾写一条可折叠的 `DAY NOTE`(3 行:条数、待办、未完成任务),是当天书签。
 7. **自然语言**:`问 Hi` 时时间词被解析为**可编辑时间范围 chip**(`RANGE NOV 24 – 30  ✎`)(嫁接自 B);改它重新检索。
@@ -226,12 +231,14 @@ public enum HiNote {
 - 条内**最多 2 个按钮**;主按钮永远在**安全侧**(`取消/拒绝` 在左)。
 - 条不覆盖页边栏;页边栏的时间/来源图标属于该条首行。
 - 条宽 = 430 − 60 − 16 = 354pt。
+- **两种「簇」不要混淆**:(a)rail 时间簇——间隔 ≤30 分钟且同日,只决定是否显示时间;(b)`STACK` 折叠簇——**同种类**(截图/语音/照片)≥3 条且相邻间隔 ≤10 分钟,才折叠为 `HiCluster`。待批/任务/审批条永不进 STACK。
+- **条正文行数上限(折叠态)**:语音/OCR/摘要 2 行;链接标题 2 行;文字行 6 行(超出 `展开 ▾`,>8 行展开进 E1);Ask 回答折叠态 6 行 + `展开 ▾`,引用 chip 始终完整。
 
 ### 4.2 页边栏规则
 
 - 每条首行在 rail 显示 mono 时间 `14:02`;**同一簇内(间隔 ≤30 分钟且同日)只首条显示时间**,其余显示 12pt 来源图标。
 - 来源图标(Lucide):`mic` `image` `link` `clipboard` `camera` `share-2` `monitor-play` `bot`(Agent 来源) `pen-line`(手写文字)。
-- 未读点:Hi 主动产生(DAY NOTE、Agent 结果、待批)且用户未见 → rail 右上 6pt brand 红点;条进入视口 ≥1 秒熄灭(0.2s fade)。
+- 未读点:Hi 主动产生且用户未见——**仅** Agent `RESULT`、待批审批、失败的 Ask/任务(DAY NOTE 与普通批注**不**产生未读点,保持沉默) → rail 右上 6pt brand 红点;条进入视口 ≥1 秒熄灭(0.2s fade)。
 - AX 字号:rail 消失,时间/图标改在条标签栏左端。
 
 ---
@@ -270,7 +277,8 @@ a11y:logo 读「ANet Hi,回到最新」,hint「长按打开档案」。
  14:02 周五前把 demo 发给小林
        ┃ 周五 12-05 · 小林                     ← 批注(仅有价值时)
 ```
-- 保存即有:行落入 + rail 时间 + `SAVED` 章**在行末 mono 淡入 0.4s 后淡为 0**(不留痕)。
+- 保存即有:行落入 + rail 时间 + `SAVED` 章落下 1.2s 后淡出(不留痕,见 §2.4)。
+- 长文字行(>6 行)折叠态显示前 6 行 + `展开 ▾`;展开内联,>8 行内容的编辑进 E1。
 - 状态:`saving`(行半透明 60%,<300ms)→ `saved`;失败 → 行尾 `NOT SAVED` 章 + chip `重试`(**不吞字**,文本保留在输入行)。
 - 批注三种语气:`已存`(默认不显示)、`改为:`(Hi 改了你的字:浅灰下划线;点按看原话,`还原`)、`建议:`(次级 chip,一次一个)。
 
@@ -290,11 +298,16 @@ a11y:logo 读「ANet Hi,回到最新」,hint「长按打开档案」。
  展开 +    照片  截图  录屏讲解  粘贴  拍照              (行上方,mono 动词)
 ```
 - **主按钮**(右,44×44):`mic`(idle)→`audio-lines`(按住)→`square`(锁定/停止)→`arrow-up`(有文字);MorphIcon `snappy`。
-- **回车 = 保存**。`问 Hi` chip(outline,mono)只在文本非空时出现在输入行上方,**从不自动选择**;文本以 `?`/`?` 结尾时 chip 变 primary 反相(仅视觉强调)。点它=§5.12。
+- **回车键 = 保存**(键盘 `submitLabel(.send)`,标签「保存 / Save」);**换行**:键盘附件条左侧的 mono 键 `↵ 换行`、或外接键盘 ⇧Return;粘贴的多行文本保留换行。设置 `回车键:保存 / 换行`(默认保存,E4「显示」)。**`↑` 按钮长按**弹 `Menu`:`保存 · 问 Hi · 交给 Agent`(加速器,不是唯一入口)。
+- `问 Hi` chip(outline,mono)只在文本非空时出现在输入行上方,**从不自动选择**;文本以 `?`/`?` 结尾时 chip 变 primary 反相(仅视觉强调)。点它=§5.12。
 - 轻点 mic = 开始并**锁定**;按住 = 按住说话,松手结束;左滑取消,上滑锁定。
 - `+` 在输入行上方展开 mono 动词行(非 sheet):`照片 image · 截图 scan · 录屏讲解 monitor-play · 粘贴 clipboard · 拍照 camera`;点后收起。照片=系统 `PhotosPicker`(无需相册权限);截图=选最近截图;粘贴=系统 `PasteButton`(无系统弹窗)。
 - 剪贴板有链接/图片:行上方出现一枚 `PasteButton` 风格 chip `粘贴 mp.weixin…`(只提示一次/变化一次)。
-- Hi 解析 chip(Things 式):`周五 · 小林 · Mail`,可点掉,保存后成批注。
+- **`交给 Agent` chip**:仅当本机规则检测到命令动词(zh:发/约/订/提醒/整理/帮我…;en:send/book/remind/schedule/draft…)时与 `问 Hi` 并排出现,否则不出现(降噪);`↑` 长按菜单中始终可选。点后进 §5.13 草稿条。
+- **`/` 命令**:输入行首输入 `/` 展开 mono 动词列表(`/设置 云端提问 · /设置 模型 · /权限 · /备份 · /最近删除 · /档案`),**确定性命令,不是自然语言猜测**;选中后在页内生成 `SETTING` 条(§5.17)或打开 E4 对应行。这让设置也在对话里,同时可被发现(`+` 行末也有 `更多 /`)。
+- Hi 解析 chip(Things 式):`周五 · 小林 · Mail`,可点掉,保存后成批注。**仅 v0.1 做日期**(`NSDataDetector`,本机、<50ms);人名/Agent 解析属 v0.2。
+- **限额**:附件 ≤10 个,超出时 `+` 行禁用并批注 `一次最多 10 个`;单段录音 ≤60 分钟,到点自动保存并续开新段(批注 `已存 60 分钟 · 已续录`);文字单条 ≤20k 字,超出提示拆分(粘贴时自动存为文本文件条 `FILE`)。
+- **方向**:v0.1 仅竖屏,iPhone only;不适配横屏/iPad(写入 §14 D6)。
 - 路由提示 `将交给 Mail · T1` 仅在检测到命令意图并点了 `交给它` 之后出现(不在打字时)。
 - **冷启动默认待录**(设置项 `启动时:待录 / 键盘`,默认待录)。**不自动弹键盘。**
 - 键盘出现:输入行随键盘上移(`safeAreaInset(.bottom)` 的**透明**容器,行内无背景),流内容最后一条自动保持可见。
@@ -368,6 +381,7 @@ a11y:读作「语音,时长 47 秒,已存,正文…」,播放按钮标签「播�
         │ [交给 Agent 改这一页]                  │  建议 chip(次级)
         └────────────────────────────────────────┘
 ```
+状态补充:系统 picker 被取消 → 该条淡出,批注 `已取消 · 没有录屏`;录屏中被系统结束(如来电)→ 保存已录部分,批注 `被打断 · 已存前 {t}`;模拟器/不支持 → 批注 `这台设备不能录屏`,条消失。
 开始前 Hi 写一条批注:`系统会让你选「整个屏幕」,点开始即可 · 3 秒后开录`。点帧 → E2。
 
 ### 5.9 Hi 批注 `HiMarginNote`
@@ -394,7 +408,7 @@ a11y:前缀「Hi 的批注:」。
 
 ### 5.12 问 Hi(Ask)条 `HiSlip(.ask)`
 
-触发:点输入行上方 `问 Hi` chip,或语音时说「问 Hi …」;**回车不触发**。
+触发:点输入行上方 `问 Hi` chip(语音:录完的 VOICE 条上出现 `问 Hi` chip,以转写为问题,可先编辑)、`↑` 长按菜单、Siri `问 Hi`;**回车不触发,不从语音内容里猜关键词**(与 P7 一致)。
 
 ```
  11:20 上周和老王讨论的方案是什么?
@@ -424,7 +438,8 @@ a11y:前缀「Hi 的批注:」。
 | 离线 / 无模型 / 未设 Key | 标签 `ASK · 本机`;内容=相关记忆列表(同引用 chip 样式);批注 `没有网络 · 先给你相关的记忆`(无 Key:`没有可用的云端模型 · 先用本机检索` + chip `设置`) |
 | 部分外发被阻断 | 隐私行下 `2 条因含敏感信息未发送 ▸`(点开列出两条) |
 | P0 原文需外发 | **单独成条** `APPROVE`(§5.15),绑定具体记忆,不与其他审批合并 |
-| 失败 | 条印章 `FAILED` + chip `重试`;批注一行原因(不暴露原始 error 字符串) |
+| 失败 / 流式中被杀进程 | 条印章 `FAILED` + chip `重试`;批注一行原因(不暴露原始 error 字符串);重启后 `streaming` 状态的 ask 统一落为 `failed` |
+| 引用的记忆已被删除 | 该 chip 灰显 `已删除`,不可跳转;回答文字保留(事实不重算) |
 
 ### 5.13 派任务:草稿条 `HiSlip(.taskDraft)`
 
@@ -444,6 +459,7 @@ a11y:前缀「Hi 的批注:」。
  └────────────────────────────────────────┘
 ```
 - 未配对(今天的现实):标签 `TASK · 待发送`,右键变 `存为待发送`,章 `QUEUED`,批注 `还没连上 ANet · 先存着,连上就发`。Agent 选择显示 `任意可用 Agent`(灰)。**无任何 `SENT`/`RUNNING` 假状态。**
+- **连上后不静默发送**:配对成功后,所有 `QUEUED` 任务汇入待办夹一行 `待发 N · 全部下发 / 逐条看`,**必须用户确认**才下发(P7:外部副作用先确认)。`QUEUED` 条随时可 `编辑` / `撤回`(撤回=软删除回草稿)。
 - 演示模式(设置 E4 `演示 Agent`,默认关,仅 DEBUG/内测):`DemoANetClient` 模拟 Mail Agent 的排队→运行→待批→完成,用于评审与截图。
 - 信任调整:点 `信任` 行 → 内联展开 4 档 `只看 / 每步询问 / 本任务可信 / 自动(限范围)`;**降档零摩擦;升 T2 需确认;升 T3 需 Face ID + 范围 + 到期,无永久 T3**。缺省 T1 在其他场合**不显示**徽标(省噪)。
 - 通知预热:首个任务**下发后**才出 `PERMISSION · 通知`(§5.16)。
@@ -499,6 +515,16 @@ a11y:前缀「Hi 的批注:」。
  │ 麦克风已关闭 · 打开设置                 │  → E3,不重复弹
  └─────────────────────────────────────────┘
 ```
+**补充状态**:
+
+| 状态 | 表现 |
+|---|---|
+| 相册 Limited | `PERMISSION · 相册 [部分]`:`只读到你选的照片 · 管理`(`PHPhotoLibrary.presentLimitedLibraryPicker`,一行,不重复) |
+| Live Activity 被关 | 页内无任何提示;录音照常,状态由系统橙点 + 控件 toggle 状态承担;E4 权限行显示 `实时活动 关`+`打开设置` |
+| 通知被关 | 页内无打扰;待办夹 + 页眉 `待办 N` 承担(P6);E4 显示一行说明 |
+| 语音识别模型未就绪(SpeechAnalyzer 首次需下载 zh/en 资源) | 语音条正文 `语音模型下载中…`,录音照常保存;就绪后自动补转写 |
+| Face ID 不可用 | 回退设备密码;都不可用 → T3 与隐私检查器不可用并说明 |
+
 顺序(**用到才问**,首启 0 弹窗):麦克风+语音(首次录音)→ 相册(开启截屏自动入库;优先 Limited)→ 屏幕录制(首次 S&T)→ 相机(首次拍照)→ 通知(首个任务下发后)。每条文案见 §8。
 
 ### 5.17 设置条 `HiSlip(.setting)`
@@ -509,7 +535,7 @@ a11y:前缀「Hi 的批注:」。
  │ 之后只在本机作答。            [撤销]     │
  └──────────────────────────────────────────┘
 ```
-入口:输入「把模型换成本机」/ E4 内更改 / 引导条里选择,**所有变更在页内留痕**,可撤销(撤销=反向写回)。
+入口:输入行 `/设置 …` 命令(§5.4)/ E4 内更改 / 引导条里选择,**所有变更在页内留痕**,可撤销(撤销=反向写回)。**不做自然语言设置解析**(原稿「把模型换成本机」属猜意图,已删)。
 
 ### 5.18 引导条 `HiSlip(.setup)`
 
@@ -536,6 +562,24 @@ a11y:前缀「Hi 的批注:」。
 - 搜索空:`没找到「报价」。` + chip `问 Hi`。
 - 过滤空:`这个类型下没有内容`。
 
+### 5.20a 其余条:FILE / RESULT / DAY NOTE / 信息
+
+```
+ FILE:   ┌ FILE · PDF ────────────────────┐   RESULT: ┌ RESULT · Mail ─────────────────┐
+         │ 合同_v3.pdf                    │           │ 已把 demo 发给小林(14:22)      │
+         │ 2.1 MB · 12 页                 │           └────────────────────────────────┘
+         └────────────────────────────────┘           ┃ 来自 Mail Agent · 已存入记忆
+ DAY NOTE:
+ ┌ DAY NOTE · 周二 ───────────────────┐
+ │ 7 条 · 待办 1 · 未完成任务 0         │   折叠态 1 行,展开 3 行;确定性生成,不调模型
+ └────────────────────────────────────┘
+```
+- **FILE**:标题=文件名,元信息 mono(大小/页数/类型);点开=系统 QuickLook(E2 同类全屏);超大文件(>100 MB)只存引用并批注 `只存了引用`。
+- **RESULT**:普通记忆(`agentResult`),带未读点;可被搜索/引用/再次交给 Agent。
+- **DAY NOTE**:当日条数 ≥3 时,在**该日已结束后的下一次渲染**(今天则 21:00 之后)作为该日最后一行**惰性生成一次并持久**;纯本机计数(条数/待办/未完成任务),**不调模型、不产生未读点、不推送**。
+- **信息**:长按菜单 `信息` → 条下内联展开 mono 元信息(`2026-12-02 08:41 · 来源 微信 · 本机转写 · 1.2 MB · 条目 ID`),替代旧「记忆详情」页。
+- **任务/审批条的删除**:进行中任务不可删(先 `取消`);`DONE/FAILED/EXPIRED/DENIED` 的任务条长按可 `删除`(仅隐藏记录,不影响已写回的 RESULT 记忆);审批记录不可删(审计),只可折叠。
+
 ### 5.20 E1 编辑器 / E2 媒体 / E4 档案
 
 - **E1**:全屏,标题栏 mono `编辑`,左 `取消` 右 `完成`;正文 Sans 16;从条 zoom 展开,返回回原位。
@@ -549,6 +593,8 @@ a11y:前缀「Hi 的批注:」。
   6. 已授权 Agent:列表(名称 · 信任档 · 最后使用 · `撤销`);未连接时 `ANET · 未连接  配对 [即将推出]`(置灰)
   7. 显示:批注字号 +1、启动时:待录/键盘
   8. 关于:版本、语言说明(`跟随系统 · 简体中文 / English`)
+  9. 最近删除(7 天):恢复/彻底删除
+  10. 实时活动 / 通知:状态 + `打开设置`
 
 ---
 
@@ -568,6 +614,10 @@ a11y:前缀「Hi 的批注:」。
 | 批准 | 通知/待办夹 → `允许一次`;高风险按住 0.6s | **1 点 / 1 次长按**;中位 ≤5s | 章落下 + success |
 | 找上周的东西 | 点日折线 → 点日期 | **2 点** | 窗口重定位 |
 | 删除 | 右滑(或长按→删除) | 1 | 撤销行 5s |
+| 找上个月的东西 | 点 search → 输入关键词 →(可选)点 `范围 上月` → 点命中 | **3 点** | 命中高亮、折叠日自动展开 |
+| 不知道关键词 | 点日折线 → `上月` 快捷 → 点日期 | **3 点** | 月历有记忆日带点;DAY NOTE 作书签 |
+| 改一个设置 | 输入 `/` → 选项 | **2 点**(留 `SETTING` 条,可撤销) | 页内留痕 |
+| 用键盘存文字(控制中心 `快速写`) | 点控件 → 写 → 回车 | **2 步** | 行落入 |
 
 ---
 
@@ -592,6 +642,11 @@ a11y:前缀「Hi 的批注:」。
 - Reduce Motion:见 §2.6。
 - Reduce Transparency:页眉 glass → 实色 `background` + 1px 底线。
 - 增强对比度:`border` 已有高对比分支;章描边升 1.5pt。
+- **按住类操作的无障碍替代**:`HiHoldToConfirm` 在 VoiceOver / Switch Control / Voice Control 下改为**两步确认**:第一次激活→按钮标签变 `再点一次确认(5 秒内)`,第二次才执行,不弹对话框;按住录音同理,VO 下 mic 为点按锁定录音。
+- **触控目标**:条内 chip、章、`展开 ▾` 视觉可小,但命中区 ≥44×44(`contentShape` + 垂直外扩),相邻 chip 间距 ≥8pt。
+- **VoiceOver 导航**:提供 Rotor `日 / 条 / 待办 / 批注`;日折线读作标题(heading);Hi 批注读前缀「Hi 的批注:」;滚动加载时用 `AccessibilityNotification.LayoutChanged` 而不是逐条。
+- **Dynamic Type**:`note/margin/answer` 到 AX5;条内布局在 ≥AX1 变为纵向(缩略图在上、chip 竖排)。**Reduce Motion 下录制 `LIVE` 点不闪烁**(静态)。
+- **Increase Contrast 下页边线升为 `border` 100%**。
 - VoiceOver:章读作文字(「待批」);波形隐藏;`LIVE` 读「正在录音」;状态变化用 `AccessibilityNotification.Announcement`(「已存」「审批待你处理」)。
 
 ---
@@ -696,6 +751,35 @@ a11y:前缀「Hi 的批注:」。
 | notsaved.free | 空间不足,没存上 · 释放空间 | Not saved: storage full · Free up space |
 | share.saved | 已存入 Hi | Saved to Hi |
 | share.failed | 没存上 · 重试 | Not saved · Retry |
+| composer.newline | ↵ 换行 | ↵ New line |
+| composer.askAgent | 交给 Agent | Hand to agent |
+| composer.menu.save / ask / agent | 保存 / 问 Hi / 交给 Agent | Save / Ask Hi / Hand to agent |
+| composer.cmd.more | 更多 / | More / |
+| composer.limit.attach | 一次最多 10 个 | 10 at a time |
+| voice.split | 已存 60 分钟 · 已续录 | Saved 60 min · continued |
+| voice.model | 语音模型下载中… | Downloading speech model… |
+| tell.cancelled | 已取消 · 没有录屏 | Cancelled · nothing recorded |
+| tell.unsupported | 这台设备不能录屏 | This device can't record the screen |
+| range.chip | 范围 | Range |
+| range.week / lastMonth / today / custom | 本周 / 上月 / 今天 / 自选 | This week / Last month / Today / Custom |
+| cal.jump.lastWeek / lastMonth | 上周 / 上月 | Last week / Last month |
+| setting.search | 找设置 | Find a setting |
+| recent.deleted | 最近删除(7 天) | Recently deleted (7 days) |
+| citation.deleted | 已删除 | Deleted |
+| info.menu | 信息 | Info |
+| file.refOnly | 只存了引用 | Stored as a reference only |
+| daynote.title | {weekday} 小结 | {weekday} summary |
+| daynote.body | {n} 条 · 待办 {p} · 未完成任务 {t} | {n} items · {p} waiting · {t} open tasks |
+| perm.photos.limited | 只读到你选的照片 · 管理 | Reading only your selected photos · Manage |
+| queued.confirm | 待发 {n} · 全部下发 / 逐条看 | {n} queued · Send all / Review |
+| queued.edit / withdraw | 编辑 / 撤回 | Edit / Withdraw |
+| hold.vo.confirm | 再点一次确认(5 秒内) | Tap again to confirm (within 5 s) |
+| text.limit | 太长了 · 已存为文件 | Too long · saved as a file |
+| tell.interrupted | 被打断 · 已存前 {t} | Interrupted · saved first {t} |
+| goto.latest | 回到最新 | Jump to latest |
+| pin.row | 钉住 {n} | Pinned {n} |
+| filter.all / voice / shot / link / task / ask / pinned | 全部 / 语音 / 截图 / 链接 / 任务 / 问答 / 钉住 | All / Voice / Shots / Links / Tasks / Asks / Pinned |
+| menu.copy / pin / viewSent / share / delete / info | 复制 / 钉住 / 看发给模型的版本 / 分享 / 删除 / 信息 | Copy / Pin / See what the model got / Share / Delete / Info |
 
 (zh 章字符数固定两字;en 章全大写。)
 
@@ -775,6 +859,22 @@ public protocol CommandCenter: AnyObject, Observable {   // WP4
 - **Share 扩展**:仍写 Spool;主 App 前台/BGProcessing 入库;**新增**:扩展写完同时写 `spool/receipts`,主 App 打开时对应条出现并且来源批注 `来自 {App}`。
 - **隐私**:占位符映射表永不入库于 `asks`(只存 redactedCount),复敏在本机内存里完成;`看发给模型的版本` 由当次重新脱敏渲染(确定性),不存。
 
+### 9.5 长流性能预算(写进 WP2/WP3 验收)
+
+| 风险 | 规则 |
+|---|---|
+| 5000+ 行滚动掉帧 | 内存窗口 ≤400 行,`loadEarlier` 以日为单位分页(≤120 行/页);`LazyVStack(pinnedViews: .sectionHeaders)` 以**日**为 section;行 id 稳定(源表主键),不用 `\(index)` |
+| `blurFade` 全屏模糊开销 | 入场动效**只对本次会话新插入且在视口内的行**执行;滚动进入视口的历史行无动画;同时动画行 ≤6,其余直接出现 |
+| 波形/计时器 | 波形用 `Canvas` + `TimelineView(.animation(minimumInterval: 1/20))`,仅录制中的那一条;计时用 `Text(timerInterval:)` |
+| 缩略图 | ImageIO 降采样到显示尺寸 ×3,`NSCache`(≤64 MB),滚出视口取消;不在行模型里存 `UIImage` |
+| 大字段 | `SlipModel` 只带 ≤200 字摘要;OCR 全文/转写全文/回答全文在展开时按 id 取;AttributedString 批注按需生成 |
+| 页边线/横格线 | 各自一个 `background`,不逐行 `overlay` |
+| 搜索 | FTS5 `unicode61` + 中文 bigram 预切;边打边出 debounce 80ms;命中高亮只对**视口内**行计算 |
+| 折叠日 | 折叠态是**一行**视图(不实例化子行);计数来自 SQL `GROUP BY`,缓存于 `stream_marks` 之外的内存表 |
+| 引用跳转 | 目标不在窗口时先 `window(around:)` 重定位再滚动;最长 250ms,期间 skeleton |
+| 跨午夜 | 前台时用 `NSCalendarDayChanged` 在末尾插入新的 `dayBreak`,不重载整个窗口 |
+| 验收 | iPhone 13 Pro Max 实机,5000 条 fixture:持续滚动 ≥55fps(Instruments Hitches <5ms/s)、内存增量 <150 MB、键盘弹出输入行无跳动 |
+
 ---
 
 ## 10. 系统表面
@@ -788,7 +888,7 @@ public protocol CommandCenter: AnyObject, Observable {   // WP4
 | 快速写 | Button | 打开 Hi,**键盘聚焦**(一次性覆盖「待录」) | `pen-line` |
 | 锁定 Hi | Toggle | 进入 T0:Hi 拒绝一切下指令,只采集(会议/借手机) | `lock` |
 
-锁屏控件槽(13 Pro Max 无 Action Button):`录一段` + `快速写`。背面轻点:E4「更快的入口」引导绑定到 Shortcut `录一段`(无法 API 配置,仅引导+自检不可能,故不显示 `已就绪`,改为「我已设置」手动勾选)。
+锁屏控件槽(13 Pro Max 无 Action Button):`录一段` + `快速写`。背面轻点:系统不提供 API 配置或检测,E4「更快的入口」只引导用户在 `设置 › 辅助功能 › 触控 › 轻点背面` 绑定快捷指令 `录一段`,状态为用户手动勾选「我已设置」,**永不显示自动的 `已就绪`**。
 
 ### 10.2 Live Activity(录制)—— 锁屏 + 灵动岛
 
@@ -862,7 +962,7 @@ public protocol ANetClient: Sendable {
 public struct UnpairedANetClient: ANetClient { /* submit throws .notPaired → UI 落到 QUEUED */ }
 public final class DemoANetClient: ANetClient { /* 时间线脚本化 */ }
 ```
-- **设计决策待负责人签字(D1)**:控制中心/锁屏控件的图标必须是 SF Symbol 格式。方案:把 Lucide SVG 通过 SF Symbols 模板导出为自定义 symbol(`.symbols` asset),**只用于 `ControlWidget` 与 Live Activity 的系统容器**;App 内一律 Lucide。
+- **设计决策待负责人签字(D1)**:控制中心/锁屏控件的图标必须是 SF Symbol 格式。方案:把 Lucide SVG 通过 SF Symbols 模板导出为自定义 symbol(`.symbols` asset),**只用于 `ControlWidget`(控制中心/锁屏控件必须是 SF Symbol 格式)**;Live Activity、灵动岛、Share、Widget 内的图标是普通 SwiftUI 视图,直接用 HiDesign 的 Lucide(Widget 扩展链接 HiDesign);App 内一律 Lucide。
 
 ### 11.2 信任档位 UI 角色
 
@@ -935,6 +1035,14 @@ public struct HiNoteHeader: View { public init(pending: Int, onLogo: ..., onSear
 - 每个 WP 只改自己名下的文件(下表);跨 WP 的契约来自本文 §9.4、§11.1、§12 的 Swift 签名。
 - **本地化**:各 WP 使用**独立 String Catalog 表**避免冲突:`HiDesign`(WP1)、`Note`(WP3)、`Command`(WP4)、`Onboarding`(WP5)、扩展各自既有 `Localizable.xcstrings`(WP6)、`Core`(WP2,错误/文案模板)。取串一律 `String(localized:table:)`;zh/en 同时提交。与「正在进行的本地化 workflow」冲突处以其框架为准,本文只提供 key 与文案。
 - 禁止 emoji、SF Symbols(§11.1 D1 除外)、新增色值。
+- **String Catalog 表与 key 前缀映射**:`stamp.* / hold.* / citation.* / goto.* / filter.* / range.*` → `HiDesign`(WP1,扩展经 `Bundle.module` 复用);`composer.* / day.* / ask.* / search.* / empty.* / menu.* / info.* / pin.* / voice.* / shot.* / link.* / tell.* / note.* / daynote.* / file.* / header.* / paste.* / plus.* / undo / deleted.* / cal.* / text.*` → `Note`(WP3);`task.* / trust.* / approve.* / queued.* / saved.local` → `Command`(WP4);`perm.* / setting.* / onboard.* / recent.* / lock` → `Onboarding`(WP5);`share.*` → Share 扩展(WP6);`error.* / notsaved.*` → `Core`(WP2)。
+- **未归属文件的归属**(原稿遗漏):`VoiceRecorder.swift`、`ShowAndTell.swift`、`ScreenshotIngestor.swift`、`Titler.swift`、`Privacy.swift` → **WP2**(采集引擎层:`level` 流、锁定/取消、来电中断保存、转写流、60 分钟分段、S&T 取消/中断、截屏水位);`DebugLaunch.swift`、`SelfTest.swift` → **WP3**(加启动参数以直达各状态,用于出截图);`ModelBench.swift`、`IconGallery.swift` 不动。
+- **工程配置**(`project.yml`、Info.plist、entitlements、App Group、URL scheme、Live Activity/Speech/ControlWidget 声明)**无 WP 拥有**:由**集成人(单人)串行**修改,各 WP 只在 PR 描述中提需求。与「本地化 workflow」冲突时,所有 WP 先基于其合入后的分支。
+- **Lucide 图标**:WP1 在第 1 天一次性补齐 §12 清单;其他 WP 需要新增图标时写在各自文件 `Icons/LucideIcons+{WPn}.swift`,避免改同一文件。
+- **SlipContentProvider 契约**(WP3 第 1 天交付,`App/Sources/Note/SlipRegistry.swift`):`protocol SlipContentProvider { func content(for: SlipModel) -> AnyView? }`;WP4(task/approve/result/taskDraft)、WP5(setting/permission/setup)各自注册 provider,WP3 的流只依赖协议。**WP3 不写这三类条的内容视图。**
+- **E4 入口契约**:WP5 第 1 天交付 `IndexView` 公共入口(可先空壳);WP3 页眉只调用它。
+- **WP2 第 1 天交付完整 Vault 迁移 v2(全部表,含 WP4 的 tasks/approvals)**,否则 WP4 被阻塞;`AppModel` 在 WP3 合入前保留兼容 shim(旧 `Mode/Outcome` 标 deprecated 但可编译),WP3 合入后删除。
+- **合入顺序与切换**:WP1,WP2 → WP3(用 stub provider)→ WP4,WP5 并行 → WP6 → **切换提交(WP3 负责人)**:删除 `MemoryView/MemoryDetailView/ActivityView` 与旧 Tab,确认 WP5 的 E4 已取代旧 Settings。WP6 依赖 WP2 的 `submitText`/spool receipts 与采集引擎,故在 WP2 之后。
 
 ### 13.2 依赖图
 
@@ -958,13 +1066,14 @@ WP1、WP2 可立即并行;WP3–WP6 先用 WP1 的 `NoteGallery` 与 WP2 的 `St
 - **截图**(artifacts/ux-v2/wp1/):`gallery-{slips,stamps,composer,tray,citations}-{en,zh}-{light,dark}.png`(20 张)+ `gallery-ax5-light.png`。
 
 ### WP2 — 数据与流模型(无依赖)
-- **拥有文件**:`Packages/HiKit/Sources/HiCore/Stream/*.swift`(新:`StreamEntry`、`NoteStore`、投影、簇/汇总/折叠逻辑)、`HiCore/Vault.swift`(迁移 v2 + 表访问)、`HiCore/Memory.swift`(仅加 `deletedAt`)、`Packages/HiKit/Sources/HiLLM/HiBrain.swift`(`AskEvent` 流与 `range`)、`App/Sources/AppModel.swift`(退化为组合根;删 Mode/Outcome)、`App/Sources/StreamFixtures.swift`(新:各种状态的假数据,含 5000 条)、`Packages/HiKit/Tests/*`。
-- **验收**:迁移从 v1 库无损升级;5000 条下 `window(around:)` 冷启动 <120ms、日期跳转 <250ms;FTS 首批 <150ms;`submitText` 返回 <50ms 且已落盘(杀进程后仍在);断言 `userText` 不被任何批注路径覆盖;`StreamFixtures` 覆盖 §5 全部状态。
+- **拥有文件**:`App/Sources/{VoiceRecorder,ShowAndTell,ScreenshotIngestor}.swift`、`HiCore/{Titler,Privacy}.swift`(见 §13.1)、`Packages/HiKit/Sources/HiCore/Stream/*.swift`(新:`StreamEntry`、`NoteStore`、投影、簇/汇总/折叠逻辑、`DayNote` 生成)、`HiCore/Vault.swift`(迁移 v2 + 表访问)、`HiCore/Memory.swift`(仅加 `deletedAt`)、`Packages/HiKit/Sources/HiLLM/HiBrain.swift`(`AskEvent` 流与 `range`)、`App/Sources/AppModel.swift`(退化为组合根;删 Mode/Outcome)、`App/Sources/StreamFixtures.swift`(新:各种状态的假数据,含 5000 条)、`Packages/HiKit/Tests/*`。
+- **验收**:迁移从 v1 库无损升级;5000 条下 `window(around:)` 冷启动 <120ms(另含 §9.5)、日期跳转 <250ms;FTS 首批 <150ms;`submitText` 返回 <50ms 且已落盘(杀进程后仍在);断言 `userText` 不被任何批注路径覆盖;`StreamFixtures` 覆盖 §5 全部状态。
 - **截图**:无 UI;交付测试日志与性能数据 `artifacts/ux-v2/wp2/perf.txt`。
 
 ### WP3 — 便笺主屏(依赖 WP1;使用 WP2 协议/Fixture)
-- **拥有文件**:`App/Sources/Note/*.swift`(新:`NoteScreen`、`NoteStreamView`、搜索态、日期跳转、手势、Ask 渲染、E1/E2 容器)、`App/Sources/HiView.swift`(改为薄壳转到 `NoteScreen`)、`App/Sources/ANetHiApp.swift`、**删除/停用** `MemoryView.swift`、`MemoryDetailView.swift`、`ActivityView.swift`(导航与 Tab 移除)、`App/Resources/Note.xcstrings`(新)。
+- **拥有文件**:`App/Sources/{DebugLaunch,SelfTest}.swift`、`App/Sources/Note/*.swift`(新:`SlipRegistry`、`NoteScreen`、`NoteStreamView`、搜索态、日期跳转、手势、Ask 渲染、E1/E2 容器)、`App/Sources/HiView.swift`(改为薄壳转到 `NoteScreen`)、`App/Sources/ANetHiApp.swift`、**删除/停用** `MemoryView.swift`、`MemoryDetailView.swift`、`ActivityView.swift`(导航与 Tab 移除)、`App/Resources/Note.xcstrings`(新)。
 - **验收**:
+  0. §9.5 性能预算全部达标。
   1. 无 `NavigationStack`/`TabView`;冷启动待录、不弹键盘、0 弹窗。
   2. §6 流程「App 内语音 / 快速文字 / 搜索 / 问 Hi / 删除撤销」点击数达标。
   3. 5000 条 fixture 滚动 ≥55fps(iPhone 13 Pro Max 实机)。
@@ -994,6 +1103,9 @@ WP1、WP2 可立即并行;WP3–WP6 先用 WP1 的 `NoteGallery` 与 WP2 的 `St
 4. 固定无背景输入行 + 键盘 + `safeAreaInset` 行为。
 5. Live Activity 在 13 Pro Max 锁屏的录制 + 转写刷新频率。
 6. Share 扩展 0.8s slip 动画与内存。
+7. `submitLabel(.send)` + 附件条 `↵ 换行` 在中文输入法(拼音/手写)下不误触发保存(组合态回车=选字,不得保存)。
+8. `matchedTransitionSource` + `.zoom` 在懒加载行滚出视口后的回退表现。
+9. 旧日折叠行 → 展开的 `LazyVStack` 高度跳变与 sticky 折线的交互。
 
 ### 13.4 全局验收(合并门槛)
 - 无 emoji、无 SF Symbols、无新色值(自动脚本 `scripts/` 内 grep);品牌红只出现在三处。
@@ -1011,3 +1123,44 @@ WP1、WP2 可立即并行;WP3–WP6 先用 WP1 的 `NoteGallery` 与 WP2 的 `St
 | D3 | 备份(Q1)形态 | 仍待定,E4 显示 `待定` |
 | D4 | 演示 Agent 是否随正式包 | 仅 DEBUG/内测 |
 | D5 | 审批默认过期时长 | 24h |
+| D6 | v0.1 仅竖屏 iPhone | 同意 |
+| D7 | 回车键默认=保存(而非换行) | 保存;设置可切 |
+
+---
+
+## 15. 评审修订记录(2026-12-02,完整性与质量评审)
+
+| # | 发现的问题 | 类别 | 处理(所在章节) |
+|---|---|---|---|
+| 1 | 风格化不足:骨架偏「干净的聊天流」,缺一个贯穿全页、一眼可认的纸感元素 | 方向稀释 | 新增第 6 个签名「页边线」(1px、非红、单个 background 绘制)§2.1;横格线/折线在线处断开 |
+| 2 | E4 档案用 `ShRow` 列表,是被推回的常规设置页 | 方向稀释 | E4 改为便笺「背面」:同页边线/mono 小标/折线分隔,修改不在 E4 内生效而是写回 `SETTING` 条;`找设置` 搜索行 §3.3 |
+| 3 | 设置只能靠 E4 或「自然语言」,后者违背 P7 且不可发现 | 矛盾/不可发现 | 删除自然语言设置;新增确定性 `/` 命令(`/设置 …`)§5.4、§5.17;§6 增加「改一个设置 2 点」 |
+| 4 | 语音里说「问 Hi」触发 Ask,是关键词猜意图,违背 P7 | 矛盾 | 改为录完的 VOICE 条上显式 `问 Hi` chip §5.12 |
+| 5 | 「回车=保存」与 iOS 多行/中文输入法冲突,无换行方案 | 规格含糊 | 定义 `submitLabel(.send)`、`↵ 换行` 附件键、⇧Return、设置项、D7、M0 spike 7 §5.4/§13.3 |
+| 6 | 非 `问 Hi` 的 `交给 Agent` 没有可见入口;`交给它` chip 来源不明 | 点击数/可发现 | `交给 Agent` chip(命令动词规则)+ `↑` 长按菜单 §5.4 |
+| 7 | `[已存]` 章在每条上常驻 → 一排章,违背降噪 | 视觉/噪声 | 总规则「默认态不留章」,SAVED 1.2s 后淡出 §2.4 |
+| 8 | §2.5 success 行语句残缺;「待办」chip 的「中性点」自相矛盾;destructive 红的使用范围含糊 | 矛盾/红色规则 | 三处改写 §2.5、§3.2 |
+| 9 | DAY NOTE 触发含糊,且会产生未读红点 → 违背 P5 与红点规则 | 含糊/违规 | 确定性本机计数、惰性生成一次、无未读点 §5.20a、§4.2 |
+| 10 | 两种「簇」(30 分钟 rail 簇 vs STACK)未区分,工程会猜 | 含糊 | 定义两者并列出 STACK 条件 §4.2 |
+| 11 | 条/正文折叠行数、长文本、超大文件、附件数、录音时长、文字上限无规定 | 含糊 | 行数上限表、限额、`FILE` 条 §4.2、§5.4、§5.20a |
+| 12 | `FILE`、`RESULT`、`DAY NOTE` 在枚举里却无规格;「记忆详情」无替代 | 缺块 | 新增 §5.20a(含 `信息` 内联元数据) |
+| 13 | 找「上个月」只有周日历,滚动条;搜索无时间范围 | 回想路径 | 月历 + `今天/上周/上月` 快捷 + 搜索态 `范围` chip + 可搜索字段列表 §3.4;§6 增行 |
+| 14 | 5 秒撤销后无找回路径 | 缺块 | E4 `最近删除(7 天)` §3.3/§5.20 |
+| 15 | 引用的记忆被删后的 Ask 行为未定义;流式中杀进程 | 缺状态 | §5.12 状态表补两行 |
+| 16 | 配对后 `QUEUED` 自动发送 = 静默外部副作用 | 违背 P7 | 配对后汇入待办夹,须用户确认;`编辑/撤回` §5.13 |
+| 17 | 缺状态:相册 Limited、Live Activity/通知被关、语音模型下载、Face ID 不可用、S&T 取消/中断/模拟器 | 缺状态 | §5.16 补充状态表、§5.8 补状态 |
+| 18 | 任务/审批条能否删除未定义 | 含糊 | §5.20a |
+| 19 | 长按 0.6s 对 VoiceOver/Switch Control 不可用 | 无障碍 | 两步确认替代 §7.2 |
+| 20 | 10pt stamp 偏小;触控目标;Rotor;AX 布局;Increase Contrast | 无障碍 | stamp 11/12pt §2.2;命中区≥44;Rotor、AX 纵向布局、对比度 §7.2 |
+| 21 | 长流性能风险无预算(blur、波形、缩略图、折叠日、搜索高亮) | 性能 | 新增 §9.5,并写入 WP2/WP3 验收 |
+| 22 | D1 范围过宽(把 Live Activity 也算作需 SF Symbol) | 矛盾 | 仅 `ControlWidget` 需自定义 symbol §11.1 |
+| 23 | 背面轻点条文自相矛盾 | 含糊 | 重写 §10.1,永不自动显示「已就绪」 |
+| 24 | P1 的「sheet 仅 E1–E4」与系统选择器/日期下拉冲突 | 矛盾 | 明确非页面覆盖物清单 §1 |
+| 25 | P3 与 Ask 回答用 Sans 冲突 | 矛盾 | 声明唯一例外 §1 |
+| 26 | P5 验收被语音/链接标题批注稀释 | 含糊 | 限定为普通文字行 §1 |
+| 27 | WP 冲突/隐含依赖:`VoiceRecorder/ShowAndTell/ScreenshotIngestor/Titler/Privacy/DebugLaunch/SelfTest` 无人拥有;`project.yml`/Info.plist/entitlements 无人拥有;WP3 渲染 WP4/5 的条无契约;WP4 依赖 WP2 的表;WP3 删旧页先于 WP5;WP6 依赖 WP2;图标文件多人改;String Catalog key 无映射 | WP 冲突 | §13.1 补归属、集成人、`SlipContentProvider`、E4 入口契约、迁移第 1 天交付、合入顺序与切换提交、图标分文件、key 前缀映射;WP2/WP3 拥有文件更新 |
+| 28 | 文案缺项(新增控件/状态/菜单无 zh/en) | 文案 | §8.2 追加 30+ 行 zh/en 成对 |
+| 29 | 范围:未声明方向 | 含糊 | D6 仅竖屏 iPhone |
+| 30 | M0 spike 遗漏(中文输入法回车、zoom 回退、折叠展开高度跳变) | 风险 | §13.3 增 7–9 |
+
+**评审后仍保留的取舍**:`HiSwipeRow` 若 M0 失败则只保留长按菜单;冷启动默认「待录」(D2)使文字采集为 3 步,以「控制中心 `快速写`=2 步」弥补;E4 仍是 sheet(例外,有自证)。

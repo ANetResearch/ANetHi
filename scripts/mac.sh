@@ -12,15 +12,18 @@
 #   scripts/mac.sh provision [--app-groups]  用 ASC API 建 App ID/描述文件
 #   scripts/mac.sh shot-device [png]    真机截屏回传
 #   scripts/mac.sh selftest [secs]      真机自检（记忆库/App Group/LLM/中文转写/OCR/SCK…）
+#   scripts/mac.sh sim-ensure           确保 $ANETHI_SIM 模拟器存在并启动（并行开发各用各的模拟器）
 #   scripts/mac.sh sh '<cmd>'           在 Mac 工程目录执行任意命令
+# 并行开发：ANETHI_REMOTE_DIR=work/anethi-wp3 ANETHI_SIM="ANetHi WP3" scripts/mac.sh …（真机只允许一个人用）
 set -euo pipefail
 HOST="${ANETHI_MAC:-mac}"
-REMOTE_DIR="work/anethi"
+REMOTE_DIR="${ANETHI_REMOTE_DIR:-work/anethi}"   # 并行开发时每个工作树用自己的远程目录
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 ART="$ROOT/artifacts"
 SCHEME="ANetHi"
 BUNDLE="chat.anet.hi"
 SIM_NAME="${ANETHI_SIM:-iPhone 18 Pro}"
+SIMTMP="/tmp/anethi-sim-${SIM_NAME// /_}.png"
 DEVICE="${ANETHI_DEVICE:-00008110-000E2446362A801E}"
 TEAM="JDE8LX3UR4"
 mkdir -p "$ART"
@@ -75,8 +78,8 @@ case "${1:-}" in
     remote "xcodegen generate --quiet && $(xb -destination "'platform=iOS Simulator,name=$SIM_NAME'" build) 2>&1 | grep -E 'error|BUILD' | tail -30
       xcrun simctl boot '$SIM_NAME' 2>/dev/null || true
       APP=\$(ls -d build/DD/Build/Products/Debug-iphonesimulator/ANetHi.app)
-      xcrun simctl install '$SIM_NAME' \"\$APP\" && xcrun simctl launch '$SIM_NAME' $BUNDLE && sleep \${ANETHI_WAIT:-3} && xcrun simctl io '$SIM_NAME' screenshot /tmp/anethi-sim.png >/dev/null"
-    scp -q "$HOST:/tmp/anethi-sim.png" "$shot" && echo "screenshot: $shot" ;;
+      xcrun simctl install '$SIM_NAME' \"\$APP\" && xcrun simctl launch '$SIM_NAME' $BUNDLE && sleep \${ANETHI_WAIT:-3} && xcrun simctl io '$SIM_NAME' screenshot $SIMTMP >/dev/null"
+    scp -q "$HOST:$SIMTMP" "$shot" && echo "screenshot: $shot" ;;
   check-device)   # 只编译真机 SDK、不签名（验证 SCK 等真机专属代码能编过）
     sync; remote "xcodegen generate --quiet && $(xb -sdk iphoneos -destination "'generic/platform=iOS'" CODE_SIGNING_ALLOWED=NO build) 2>&1 | grep -E 'error|BUILD' | tail -40" ;;
   build-device)
@@ -107,6 +110,8 @@ case "${1:-}" in
     remote "mkdir -p /tmp/pm && cd ~/work/anethi-coreml && { [ -d /tmp/pm/privacy-fin.mlmodelc ] || { xcrun coremlcompiler compile pruned_128-256-512_int8.mlpackage /tmp/pm >/dev/null && mv /tmp/pm/pruned_128-256-512_int8.mlmodelc /tmp/pm/privacy-fin.mlmodelc; }; }
       cp tokexport/xlmr-tok.bin /tmp/pm/
       xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/pm --destination 'Library/Application Support/PrivacyModel' 2>&1 | tail -1" ;;
+  sim-ensure)
+    ssh "$HOST" "xcrun simctl list devices | grep -q \"$SIM_NAME (\" || xcrun simctl create \"$SIM_NAME\" 'iPhone 18 Pro' >/dev/null; xcrun simctl boot \"$SIM_NAME\" 2>/dev/null; xcrun simctl list devices | grep \"$SIM_NAME (\"" ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
