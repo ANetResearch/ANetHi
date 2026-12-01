@@ -38,3 +38,26 @@ struct FinanceModelBenchmarkTests {
         #expect(abs(f1 - 0.7115) < 0.01)
     }
 }
+
+@Suite(.enabled(if: ProcessInfo.processInfo.environment["HI_FIN_MODEL"] != nil))
+struct PrivacyEngineTests {
+    @Test func engineUpgradesDetectorsWhenReady() async throws {
+        let env = ProcessInfo.processInfo.environment
+        let dir = FileManager.default.temporaryDirectory.appendingPathComponent("pe-\(UUID())")
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(PrivacyEngine.modelName), withDestinationURL: URL(fileURLWithPath: env["HI_FIN_MODEL"]!))
+        try FileManager.default.createSymbolicLink(at: dir.appendingPathComponent(PrivacyEngine.tokenizerName),
+                                                   withDestinationURL: URL(fileURLWithPath: env["HI_TOKEXPORT"]!).appendingPathComponent("xlmr-tok.bin"))
+        let engine = PrivacyEngine(directory: dir)
+        #expect(engine.state == .idle)
+        #expect(engine.detectors().count == 1)
+        await engine.prewarm(computeUnits: .cpuAndGPU)
+        #expect(engine.state == .ready)
+        let session = RedactionSession(detectors: engine.detectors())
+        let r = try await session.redact("Your payroll deposit of $8,450.00 hit account ending 4471 on May 8.")
+        print("engine redacted:", r.text, r.findings.map { "\($0.kind.rawValue)=\($0.original)" })
+        #expect(!r.text.contains("8,450.00"))
+        engine.unload()
+        #expect(engine.state == .idle)
+    }
+}
