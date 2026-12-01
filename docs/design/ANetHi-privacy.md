@@ -67,7 +67,7 @@ text ─► L0 规则+校验位 ─┐
   - Vault 中已出现的联系人/公司名词典（本机建立，增量更新）。
   - 日期（出生日期）：仅在"生日/出生"上下文触发，避免与交易日期混淆。
 - **v2**：评估两条路 —— (a) 在 Mac 上试转 OPF（先由 Mac 实验确认参数量、算子可转换性、中文测试集上的 F1）；(b) 用 `training/synthesize.py`（`60` §9）生成中文 PII 数据，蒸馏一个 xlm-roberta-base 级多任务模型（金融 15 类 + PII 8 类共头），一次推理产出两类。(b) 更可控，需要 GPU（dmax 的 A40 目前被占，`61` §6）。
-- 许可：上线前必须复核 XLM-R / OPF / 训练数据（gpt-5.5 合成）的商用条款；`privacy-codec` 仓库没有 LICENSE（`60` §8）。**这是发布阻塞项。**
+- 许可：负责人 2026-12-02 确定 ANetHi 与 privacy-codec 均为**自有闭源**（专有许可）。仍需复核的只剩第三方部分：XLM-R 底座（MIT，署名即可）、OPF、训练数据（gpt-5.5 合成）的商用条款；Piiranha（CC BY-NC-ND）禁用。
 
 ### 1.5 Span 合并
 规则（按顺序）：
@@ -324,7 +324,7 @@ public struct Redactor: Sendable {                 // 保留类型名，内部�
 | M5（1 周）| Inspector UI + `InspectorRecord`；手动遮盖/白名单；redaction_cache | 三栏可用，原文需 Face ID |
 | M6（2 周）| L2：通讯录/Vault 词典、中文姓名地址启发式；中文评估集；health 词典；OPF Mac 试转评估 | 中文召回报告；决定 v2 路线（OPF / 蒸馏）|
 | M7（并行，需 GPU）| xlm-roberta-base 蒸馏（金融+PII 共头，约 115MB int8，预计 -1~3 F1，`61` §6）| 若真机 large 不达标则升为主线 |
-| 发布阻塞项 | 复核 XLM-R/OPF 许可、训练数据（gpt-5.5 合成）商用条款、privacy-codec 仓库 LICENSE（`60` §8）；Piiranha（CC BY-NC-ND）禁用 | 法务确认 |
+| 发布阻塞项 | privacy-codec 已定为自有闭源；仍需复核 XLM-R（MIT 署名）/OPF 许可、训练数据（gpt-5.5 合成）商用条款；Piiranha（CC BY-NC-ND）禁用 | 法务确认 |
 
 ## 9. 风险与待定
 
