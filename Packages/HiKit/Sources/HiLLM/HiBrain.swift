@@ -23,10 +23,13 @@ public struct IntentGuess: Codable, Sendable {
 public struct HiBrain: Sendable {
     public let client: ChatClient
     public let redactor: Redactor
+    /// 含敏感类别（财务/身份/凭据）的记忆，脱敏后是否仍可发给模型。默认开（产品决策），用户可关。
+    public var allowSensitive: Bool
 
-    public init(client: ChatClient, redactor: Redactor = Redactor()) {
+    public init(client: ChatClient, redactor: Redactor = Redactor(), allowSensitive: Bool = true) {
         self.client = client
         self.redactor = redactor
+        self.allowSensitive = allowSensitive
     }
 
     // MARK: 意图
@@ -79,7 +82,11 @@ public struct HiBrain: Sendable {
         var context = ""
         for (i, m) in hits.enumerated() {
             let date = ISO8601DateFormatter.string(from: m.capturedAt, timeZone: .current, formatOptions: [.withFullDate, .withTime, .withColonSeparatorInTime])
-            let body = [m.userText, m.contentText, m.url].compactMap { $0 }.joined(separator: "\n").prefix(1200)
+            let body = String([m.userText, m.contentText, m.url].compactMap { $0 }.joined(separator: "\n").prefix(1200))
+            if !allowSensitive, redactor.redact(body).findings.contains(where: { $0.kind.isSensitiveCategory }) {
+                context += "[\(i + 1)] \(date) \(m.kind.rawValue)（含敏感信息，按用户设置未发送内容）\n\n"
+                continue
+            }
             context += "[\(i + 1)] \(date) \(m.kind.rawValue) 《\(m.title)》\n\(body)\n\n"
         }
         let red = redactor.redact(context + "\n问题：" + question)

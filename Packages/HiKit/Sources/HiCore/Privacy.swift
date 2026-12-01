@@ -11,6 +11,9 @@ public struct Redactor: Sendable {
 
     public enum Kind: String, Sendable, CaseIterable {
         case apiKey = "KEY", email = "EMAIL", idCard = "ID", bankCard = "CARD", phone = "PHONE", ipv4 = "IP", money = "AMOUNT"
+
+        /// 敏感类别（财务 / 身份 / 凭据）。用户可在设置里关掉"脱敏后仍可发给模型"。
+        public var isSensitiveCategory: Bool { [.idCard, .bankCard, .money, .apiKey].contains(self) }
     }
 
     public struct Result: Sendable {

@@ -21,5 +21,10 @@ struct ActivityView: View {
             }
         }
         .navigationTitle("Activity")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                NavigationLink { SettingsView() } label: { Image(systemName: "gearshape") }
+            }
+        }
     }
 }

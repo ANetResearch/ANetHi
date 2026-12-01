@@ -11,7 +11,8 @@ let log = Logger(subsystem: "chat.anet.hi", category: "app")
 final class AppModel {
     let vault: Vault
     let spool = HiPaths.spool
-    let brain: HiBrain?
+    let settings = HiSettings()
+    private(set) var brain: HiBrain?
     let voice = VoiceRecorder()
     let showTell = ShowAndTell()
     let screenshots: ScreenshotIngestor
@@ -28,14 +29,18 @@ final class AppModel {
         } catch {
             fatalError("Vault 打不开: \(error)")
         }
-        let key = (Bundle.main.object(forInfoDictionaryKey: "HiDeepSeekKey") as? String) ?? ""
-        brain = key.isEmpty || key.hasPrefix("$(") ? nil : HiBrain(client: ChatClient(config: .deepSeek(apiKey: key)))
         screenshots = ScreenshotIngestor(vault: vault)
         voice.onFinished = { [weak self] item in self?.didCapture(item) }
         showTell.onFinished = { [weak self] item in self?.didCapture(item) }
         showTell.onError = { [weak self] msg in self?.lastError = msg }
         installRuntime()
+        rebuildBrain()
         reload()
+    }
+
+    /// 设置变化后重建模型客户端。
+    func rebuildBrain() {
+        brain = settings.llmConfig.map { HiBrain(client: ChatClient(config: $0), allowSensitive: settings.allowSensitive) }
     }
 
     private func installRuntime() {
