@@ -36,7 +36,8 @@ struct HiView: View {
                 }
                 .scrollBounceBehavior(.basedOnSize)
                 .scrollDismissesKeyboard(.interactively)
-                footer
+                // 键盘弹起时收起页脚，给采集按钮让位（小屏机型上会被裁）。
+                if !focused { footer.transition(.blurFade(dy: 4)) }
             }
             .background(Color.sh.background)
             .toolbar(.hidden, for: .navigationBar)
@@ -50,6 +51,7 @@ struct HiView: View {
         .motion(Motion.smoothOut(Motion.medium), value: model.voice.isRecording)
         .motion(Motion.smoothOut(Motion.medium), value: model.showTell.isRecording)
         .motion(Motion.smoothOut(Motion.medium), value: outcome)
+        .motion(value: focused)
         .onAppear {
             #if DEBUG
             if let q = model.debugAsk { askQuestion = q; return }
