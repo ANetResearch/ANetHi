@@ -16,11 +16,9 @@ struct ANetHiApp: App {
                 .onChange(of: phase) { _, p in if p == .active { model.onActive() } }
                 .task { if SelfTest.requested { await SelfTest.run(model: model) } }
                 .onOpenURL { url in
-                    // anethi://note → 聚焦输入；anethi://memory、anethi://activity
+                    // anethi://note → 键盘聚焦（控制中心「快速写」）；其余入口都回到便笺页。
                     switch url.host() {
                     case "note": model.focusInputToken += 1
-                    case "memory": model.showMemory = true
-                    case "activity": model.showActivity = true
                     default: break
                     }
                 }
@@ -29,11 +27,14 @@ struct ANetHiApp: App {
 
     @ViewBuilder private var root: some View {
         #if DEBUG
-        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
-           i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "icons" {
+        let route: String? = {
+            let a = ProcessInfo.processInfo.arguments
+            guard let i = a.firstIndex(of: "-HiRoute"), i + 1 < a.count else { return nil }
+            return a[i + 1]
+        }()
+        if route == "icons" {
             IconGalleryView()
-        } else if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
-                  i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "note-gallery" {
+        } else if route == "note-gallery" {
             NoteGalleryView()
         } else { HiView() }
         #else
