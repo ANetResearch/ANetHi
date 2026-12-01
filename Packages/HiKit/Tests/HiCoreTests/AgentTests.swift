@@ -201,7 +201,7 @@ func seedApproval(_ v: Vault, id: String = "appr_1", task: String = "task_t1", r
         let out = await hub.resolve("appr_old", .allow, scope: .once)
         #expect(out == .refused(.notWaiting))
         // 到点但尚未被 reload 扫到的也不能批准，并落为 expired
-        _ = try seedApproval(v, id: "appr_edge", expires: now)
+        _ = try seedApproval(v, id: "appr_edge", expires: now.addingTimeInterval(-0.01))
         let out2 = await hub.resolve("appr_edge", .allow, scope: .once)
         #expect(out2 == .refused(.expired))
         #expect(try v.approval(id: "appr_edge")?.state == .expired)

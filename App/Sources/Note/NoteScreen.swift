@@ -24,7 +24,9 @@ struct NoteScreen: View {
 
     #if DEBUG
     init(model: AppModel, debug: NoteDebug.Config) {
-        _vm = State(initialValue: NoteViewModel(store: debug.store, model: model))
+        let v = NoteViewModel(store: debug.store, model: model)
+        v.isFixture = true
+        _vm = State(initialValue: v)
         self.debug = debug
     }
     #endif
@@ -49,8 +51,12 @@ struct NoteScreen: View {
         .animation(Motion.smoothOut(), value: vm.showCustomRange)
         .task {
             await vm.start()
+            // 冷启：懒加载估高会让初始贴底差一行；布局稳定后再贴一次。
+            try? await Task.sleep(for: .milliseconds(250))
+            vm.requestScroll("bottom", anchor: .bottom, animated: false)
             #if DEBUG
             if let debug { await debug.apply(vm) }
+            else if let live = NoteDebug.arg("-HiLive") { await LiveScript.run(live, vm: vm) }
             #endif
         }
         .onChange(of: model.voice.isRecording) { _, _ in vm.voiceEnded() }
@@ -77,7 +83,8 @@ struct NoteScreen: View {
         .fullScreenCover(isPresented: $vm.showCamera) {
             CameraPicker { url in if let url { vm.addAttachment(.init(title: nL("Photo"), icon: .camera, value: .image(url))) } }.ignoresSafeArea()
         }
-        .sheet(isPresented: $vm.showIndex) {
+        .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in vm.showIndex = true }
+        .sheet(isPresented: $vm.showIndex, onDismiss: { vm.refreshToday() }) {
             IndexView().presentationDetents([.medium, .large])
         }
         .confirmationDialog(nL("More"), isPresented: $vm.showMoreDialog, titleVisibility: .hidden) {
@@ -203,7 +210,7 @@ struct NoteStreamView: View {
 
     private var top: some View {
         VStack(spacing: 0) {
-            HiNoteHeader(pending: model.commandCenter != nil ? vm.pending.count : max(vm.store.pendingCount, vm.pending.count),
+            HiNoteHeader(pending: !vm.isFixture && model.commandCenter != nil ? vm.pending.count : max(vm.store.pendingCount, vm.pending.count),
                          searching: vm.isSearching, scrolled: vm.scrolled,
                          onLogo: { vm.jumpToLatest() },
                          onLogoLongPress: { vm.showIndex = true },
@@ -287,6 +294,10 @@ struct NoteBottom: View {
         }
         .animation(Motion.smooth, value: vm.notice)
         .animation(Motion.smooth, value: vm.micDenied)
+        // 底部（待办夹/粘贴 chip/提示行）变高变矮时，贴底的读者保持贴底，最后一条不被盖住。
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { old, new in
+            if old > 0, abs(new - old) > 1, !vm.farFromBottom, !vm.isSearching { vm.requestScroll("bottom", anchor: .bottom, animated: false) }
+        }
     }
 
     private var micDeniedNote: some View {
@@ -331,23 +342,25 @@ struct NoteBottom: View {
     }
 }
 
-/// `/` 命令：确定性动词列表，不是自然语言猜测（§5.4）。选中打开 E4 对应处。
+/// `/` 命令：确定性动词列表（WP5 `OnboardingCommands`），不是自然语言猜测（§5.4）。
+/// 设置类在页内留 SETTING 条；其余打开 E4 对应区段。
 struct SlashList: View {
     @Environment(NoteViewModel.self) private var vm
-    private var commands: [String] {
-        NoteFormat.zh()
-            ? ["/设置 云端提问", "/设置 模型", "/权限", "/备份", "/最近删除", "/档案"]
-            : ["/settings cloud", "/settings model", "/permissions", "/backup", "/recently-deleted", "/profile"]
-    }
     var body: some View {
-        let q = vm.text.lowercased()
-        let list = commands.filter { q == "/" || $0.lowercased().hasPrefix(q) || $0.lowercased().contains(q.dropFirst()) }
+        let list = OnboardingCommands.matching(vm.text)
         VStack(alignment: .leading, spacing: 0) {
-            ForEach(list, id: \.self) { c in
-                Button { vm.text = ""; vm.mode = .idle; vm.showIndex = true } label: {
-                    Text(c).hi(.margin).foregroundStyle(Color.sh.foreground)
-                        .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
-                        .hiHitArea(vertical: 7)
+            ForEach(list) { c in
+                Button {
+                    vm.text = ""; vm.mode = .idle
+                    if OnboardingCommands.run(c) != nil { vm.refreshToday(); vm.requestScroll("bottom", anchor: .bottom, animated: true) }
+                } label: {
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(c.title).hi(.margin).foregroundStyle(Color.sh.foreground)
+                        Text(c.hint).hi(.margin).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                        Spacer(minLength: 0)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 30, alignment: .leading)
+                    .hiHitArea(vertical: 7)
                 }
                 .buttonStyle(.plain)
             }
@@ -361,8 +374,18 @@ struct SlashList: View {
 
 struct TrayView: View {
     @Environment(NoteViewModel.self) private var vm
+    @Environment(AppModel.self) private var model
 
     var body: some View {
+        // 有指令中心（WP4）：用它的待办夹宿主；否则从流里推导（预览/截图用）。
+        if !vm.isFixture, let center = model.commandCenter {
+            PendingTrayHost(center: center) { id in vm.jump(to: id) }
+        } else {
+            fallback
+        }
+    }
+
+    @ViewBuilder private var fallback: some View {
         let items = vm.pending
         if !items.isEmpty {
             let approvals = items.filter { $0.kind != .queued }
@@ -371,18 +394,13 @@ struct TrayView: View {
                 VStack(alignment: .leading, spacing: 2) {
                     if let first = approvals.first ?? queued.first { slip(first) }
                     let rest = approvals.dropFirst()
-                    if vm.trayExpanded {
-                        ForEach(Array(rest)) { slip($0) }
-                    }
+                    if vm.trayExpanded { ForEach(Array(rest)) { slip($0) } }
                     HStack(spacing: 14) {
                         if let f = approvals.first ?? queued.first {
                             HiChip(nL("Show in note"), icon: .arrowUpRight, style: .plain) { vm.jump(to: f.id) }
                         }
                         if !vm.trayExpanded, !rest.isEmpty {
                             HiMoreRow(nF("%lld more waiting", rest.count)) { withAnimation(Motion.smooth) { vm.trayExpanded = true } }.fixedSize()
-                        }
-                        if !approvals.isEmpty, !queued.isEmpty {
-                            HiMoreRow(nF("%lld queued", queued.count)) { if let q = queued.first { vm.jump(to: q.id) } }.fixedSize()
                         }
                         Spacer(minLength: 0)
                     }

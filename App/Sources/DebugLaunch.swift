@@ -39,15 +39,6 @@ extension AppModel {
     }
 }
 
-/// 仅 DEBUG：WP5 的引导条 provider 合入前，给首启截图一个占位内容（文案取自规格 §8 onboard.step1）。
-struct DebugSetupProvider: SlipContentProvider {
-    func content(for slip: SlipModel) -> AnyView? {
-        guard slip.kind == .setup else { return nil }
-        let zh = NoteFormat.zh()
-        return AnyView(Text(zh ? "试一句。按下面的麦克风说话,或直接打字。" : "Try one. Tap the mic below and talk, or just type.").hi(.note))
-    }
-}
-
 /// 便笺主屏的调试夹具（WP3）。夹具与线上走同一套 NoteStore 投影，只是库是临时的、时钟固定在 `StreamFixtures.referenceNow`。
 enum NoteDebug {
     struct Config {
@@ -63,7 +54,6 @@ enum NoteDebug {
 
     @MainActor static func make() -> Config? {
         guard let fx = arg("-HiFixture") else { return nil }
-        if fx == "first-run", SlipRegistry.shared.providers.isEmpty { SlipRegistry.shared.register(DebugSetupProvider()) }
         let scene = arg("-HiScene") ?? "idle"
         let store: NoteStore
         switch fx {
@@ -244,6 +234,42 @@ enum NoteDebug {
         _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &c) } }
         let mb = Double(info.resident_size) / 1_048_576
         log.info("WP3PERF autoscroll entries=\(entries) fps=\(Double(self.frames) / dur) hitches=\(self.hitches) worstMs=\(self.worst * 1000) residentMB=\(mb)")
+    }
+}
+
+/// 仅 DEBUG：`-HiLive "step;step;..."` 在**真实库**上跑一串动作（不是夹具），用来在模拟器里走真流程。
+/// 步骤：`say:文字` 保存 · `ask:问题` 问 · `task:文字` 交给 Agent 并提交（未配对=QUEUED）· `draft:文字` 只生成草稿 ·
+/// `slash:cloud|model|permissions|backup|deleted|archive` · `paste:文字` 写入剪贴板并粘贴到输入行 · `search:词` ·
+/// `wait:秒` · `bottom` · `index` 打开 E4。
+enum LiveScript {
+    @MainActor static func run(_ script: String, vm: NoteViewModel) async {
+        for raw in script.split(separator: ";") {
+            let step = raw.trimmingCharacters(in: .whitespaces)
+            let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
+            let arg = parts.count > 1 ? parts[1] : ""
+            switch parts.first ?? "" {
+            case "say": vm.text = arg; vm.send()
+            case "ask": vm.ask(arg)
+            case "draft", "task":
+                let id = await vm.store.submitText(arg)
+                if let hub = vm.model.commandCenter {
+                    let d = hub.draftTask(from: id, text: arg)
+                    vm.refreshToday()
+                    if parts.first == "task" { _ = await hub.submit(d); vm.refreshToday() }
+                }
+            case "slash":
+                if let c = OnboardingCommands.slashCommands.first(where: { $0.id == arg }) {
+                    if OnboardingCommands.run(c) != nil { vm.refreshToday() }
+                }
+            case "paste": UIPasteboard.general.string = arg; vm.paste()
+            case "search": vm.beginSearch(); vm.text = arg
+            case "wait": try? await Task.sleep(for: .milliseconds(Int((Double(arg) ?? 1) * 1000)))
+            case "bottom": vm.requestScroll("bottom", anchor: .bottom, animated: false)
+            case "index": vm.showIndex = true
+            default: break
+            }
+            try? await Task.sleep(for: .milliseconds(250))
+        }
     }
 }
 #endif

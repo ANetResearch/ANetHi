@@ -102,8 +102,3 @@ enum Keychain {
         return String(decoding: data, as: UTF8.self)
     }
 }
-
-/// 旧导航里还在引用 `SettingsView()`（ActivityView，WP3 切换提交时删除）。现在它只是档案（E4）。
-struct SettingsView: View {
-    var body: some View { IndexView() }
-}

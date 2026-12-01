@@ -26,11 +26,18 @@ private struct HiLandModifier: ViewModifier {
     let active: Bool
     let delay: Double
     @State private var shown = false
+    /// 行出现时就是「新行」才入场；先出现、之后才被标成新行的（例如指令中心原位改写的条）不再隐藏，否则会永久透明。
+    @State private var landsOnAppear: Bool
+    init(active: Bool, delay: Double) {
+        self.active = active; self.delay = delay
+        _landsOnAppear = State(initialValue: active)
+    }
+    private var hidden: Bool { active && landsOnAppear && !shown }
     func body(content: Content) -> some View {
         content
-            .opacity(!active || shown ? 1 : 0)
-            .blur(radius: active && !shown && !reduce ? Motion.blurSm : 0)
-            .offset(y: active && !shown && !reduce ? 6 : 0)
+            .opacity(hidden ? 0 : 1)
+            .blur(radius: hidden && !reduce ? Motion.blurSm : 0)
+            .offset(y: hidden && !reduce ? 6 : 0)
             .onAppear {
                 guard active, !shown else { return }
                 let a: Animation = reduce ? .linear(duration: 0.12) : Motion.smoothOut(Motion.fast).delay(delay)

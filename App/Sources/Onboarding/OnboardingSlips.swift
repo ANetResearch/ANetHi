@@ -20,6 +20,7 @@ enum OnboardingSlips {
 
 @MainActor
 struct SetupSlipProvider: SlipContentProvider {
+    func ownsChrome(for slip: SlipModel) -> Bool { true }
     func content(for slip: SlipModel) -> AnyView? {
         switch (slip.kind, slip.payload) {
         case (.setting, .setting(let p)):

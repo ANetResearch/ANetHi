@@ -7,29 +7,6 @@ import SwiftUI
 /// 取 Command 表内文案（源码写英文，译文在 App/Resources/Command.xcstrings，en + zh-Hans）。
 nonisolated func cL(_ key: String.LocalizationValue) -> String { String(localized: key, table: "Command") }
 
-extension StampKind {
-    /// HiCore 的章 → HiDesign 的章。
-    var hi: HiStampKind {
-        switch self {
-        case .saved: .saved
-        case .done: .done
-        case .waiting: .waiting
-        case .allowed: .allowed
-        case .denied: .denied
-        case .queued: .queued
-        case .draft: .draft
-        case .running: .running
-        case .live: .live
-        case .retry: .retry
-        case .notSaved: .notSaved
-        case .failed: .failed
-        case .expired: .expired
-        case .dup: .dup
-        case .local: .local
-        }
-    }
-}
-
 enum CKFormat {
     /// `周五 12-05` / `Fri 12-05`。
     static func due(_ d: Date) -> String {

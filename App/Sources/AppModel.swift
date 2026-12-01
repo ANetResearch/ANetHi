@@ -43,7 +43,6 @@ final class AppModel {
     var focusInputToken = 0     // 变化时首页输入框获得焦点
     var showMemory = false
     var showActivity = false
-    var showSettings = false
     let toaster = Toaster()
     var debugAsk: String?
     var debugOpenFirst = false
@@ -158,52 +157,7 @@ final class AppModel {
         Task { await enrichTitles() }
     }
 
-    // MARK: Hi 输入（compat：旧 UI 的 Mode/Outcome/按长度分流；WP3 切换后删除，新 UI 走 noteStore.submitText / ask）
-
-    @available(*, deprecated, message: "Replaced by NoteStore.submitText / ask (UX v2)")
-    enum Mode: String, CaseIterable, Identifiable {
-        case auto = "Auto", remember = "Remember", execute = "Execute"
-        var id: String { rawValue }
-        /// 用户可见名称（rawValue 保持稳定，不随语言变化）。
-        var title: String {
-            switch self {
-            case .auto: String(localized: "Auto", comment: "Input mode tab: infer intent automatically")
-            case .remember: String(localized: "Remember", comment: "Input mode tab: save to memory")
-            case .execute: String(localized: "Execute", comment: "Input mode tab: hand task to an Agent")
-            }
-        }
-    }
-
-    @available(*, deprecated, message: "Replaced by NoteStore.submitText / ask (UX v2)")
-    enum Outcome: Equatable {
-        case remembered(String)
-        case asking(question: String)
-        case executeDraft(task: String, target: String?)
-    }
-
-    @available(*, deprecated, message: "Use noteStore.submitText")
-    func submit(_ text: String, mode: Mode) async -> Outcome {
-        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard !t.isEmpty else { return .remembered("") }
-        var intent: HiIntent = mode == .remember ? .remember : mode == .execute ? .execute : .remember
-        var guess: IntentGuess?
-        if mode == .auto {
-            if let brain { guess = try? await brain.guessIntent(t) }
-            if guess == nil { guess = HiBrain.heuristicIntent(t) }
-            intent = guess!.intent
-        }
-        switch intent {
-        case .ask:
-            return .asking(question: t)
-        case .execute:
-            // 执行永远先给用户确认（design v1 §3）；同时先把这句话作为记忆保存，不丢。
-            remember(t, title: guess?.title)
-            return .executeDraft(task: guess?.task ?? t, target: guess?.target)
-        case .remember:
-            remember(t, title: guess?.title)
-            return .remembered(t)
-        }
-    }
+    // MARK: Hi 输入
 
     func remember(_ text: String, title: String? = nil, entry: MemoryItem.Entry = .hiInput) {
         var item = MemoryItem(kind: .text, entry: entry, userText: text)

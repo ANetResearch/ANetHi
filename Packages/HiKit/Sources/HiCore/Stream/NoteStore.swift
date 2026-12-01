@@ -566,7 +566,10 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
     // MARK: - 批注（后台理解）
 
     /// 只写批注 + 标题 + 状态；**永不修改 userText**。
+    private var enrichInFlight: Set<String> = []
     public func enrich(_ id: String) async {
+        guard enrichInFlight.insert(id).inserted else { return }    // 同一条不并发跑两遍（否则批注重复）
+        defer { enrichInFlight.remove(id) }
         guard let item = (try? vault.get(id: id)) ?? nil, item.status == .captured || item.status == .processing else { return }
         var notes: [EnrichmentOutput.Note] = []
         var title: String?

@@ -33,6 +33,7 @@ enum CommandSlips {
 final class CommandSlipProvider: SlipContentProvider {
     let hub: CommandHub
     init(hub: CommandHub) { self.hub = hub }
+    func ownsChrome(for slip: SlipModel) -> Bool { true }
 
     func content(for slip: SlipModel) -> AnyView? {
         switch slip.kind {

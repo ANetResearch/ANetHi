@@ -36,6 +36,8 @@ enum RangePreset: String, CaseIterable { case all, today, week, lastMonth, custo
 final class NoteViewModel {
     let store: NoteStore
     let model: AppModel
+    /// DEBUG 夹具：待办夹/页眉从夹具流推导，不读真实指令中心。
+    var isFixture = false
 
     // 输入行
     var text = ""
@@ -143,6 +145,9 @@ final class NoteViewModel {
         scrollToken += 1
         scrollRequest = ScrollRequest(id: id, anchor: anchor, animated: animated, token: scrollToken)
     }
+
+    /// 外部（设置账本、指令中心）写了新条后，重投影今天。
+    func refreshToday() { store.refresh(days: [now]) }
 
     func jumpToLatest() {
         Task {
@@ -600,7 +605,7 @@ final class NoteViewModel {
 
     /// 优先读 WP4 的 CommandCenter；未接入时从流里推导（待批 > QUEUED），便于单独验收与截图。
     var pending: [PendingItem] {
-        if let hub = model.commandCenter { return hub.pending }
+        if !isFixture, let hub = model.commandCenter { return hub.pending }
         var items: [PendingItem] = []
         for e in store.entries {
             guard case .slip(let s) = e else { continue }
