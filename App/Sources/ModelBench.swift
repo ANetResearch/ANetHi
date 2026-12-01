@@ -6,13 +6,23 @@ import Foundation
 /// 测加载时间、首次推理、稳态平均延迟和内存占用。输出以 "BENCH" 开头。
 enum ModelBench {
     static var requested: Bool { ProcessInfo.processInfo.arguments.contains("--bench") }
+    /// `--bench-model <子串>`、`--bench-units ane|gpu|cpu`
+    static func arg(_ name: String) -> String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+    static var filter: String? { arg("--bench-model") }
+    static var unitFilter: String? { arg("--bench-units") }
 
     static func run() async {
         let dir = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("bench")
         let models = ((try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? [])
             .filter { $0.pathExtension == "mlmodelc" }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+            .filter { u in filter.map { u.lastPathComponent.contains($0) } ?? true }
         print("BENCH BEGIN models=\(models.map(\.lastPathComponent)) footprint=\(footprintMB())MB")
-        let units: [(String, MLComputeUnits)] = [("ane", .cpuAndNeuralEngine), ("gpu", .cpuAndGPU), ("cpu", .cpuOnly)]
+        let all: [(String, MLComputeUnits)] = [("ane", .cpuAndNeuralEngine), ("gpu", .cpuAndGPU), ("cpu", .cpuOnly)]
+        let units = all.filter { u in unitFilter.map { $0 == u.0 } ?? true }
         for url in models {
             for (uname, u) in units {
                 let cfg = MLModelConfiguration()

@@ -102,7 +102,7 @@ case "${1:-}" in
   bench)   # 真机 Core ML 基准：编译 ~/work/anethi-coreml 下的变体 → 拷入 App Documents/bench → 带 --bench 启动
     remote "mkdir -p /tmp/bench && cd ~/work/anethi-coreml && for v in ${2:-pruned_128-256-512_int8 pruned_128-256-512_int4b32}; do [ -d /tmp/bench/\$v.mlmodelc ] || xcrun coremlcompiler compile \$v.mlpackage /tmp/bench >/dev/null; done
       xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/bench --destination Documents/bench 2>&1 | tail -1
-      timeout ${3:-900} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --bench 2>&1 | grep -E 'BENCH'" || true ;;
+      timeout ${3:-900} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --bench ${ANETHI_BENCH_ARGS:-} 2>&1 | grep --line-buffered -E 'BENCH'" || true ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
