@@ -10,14 +10,14 @@ public enum Titler {
         }
         if let t = firstLine(item.contentText) { return t }
         switch item.kind {
-        case .voice: return "语音"
-        case .screenshot: return "截屏"
-        case .screenNarration: return "录屏讲解"
-        case .photo: return "照片"
-        case .file: return item.assets.first.map { ($0.path as NSString).lastPathComponent } ?? "文件"
-        case .link: return "链接"
-        case .text: return "文字"
-        case .agentResult: return "Agent 结果"
+        case .voice: return String(localized: "Voice", bundle: .module, comment: "Default title of a voice memory")
+        case .screenshot: return String(localized: "Screenshot", bundle: .module, comment: "Default title of a screenshot memory")
+        case .screenNarration: return String(localized: "Screen narration", bundle: .module, comment: "Default title of a screen recording with narration")
+        case .photo: return String(localized: "Photo", bundle: .module, comment: "Default title of a photo memory")
+        case .file: return item.assets.first.map { ($0.path as NSString).lastPathComponent } ?? String(localized: "File", bundle: .module, comment: "Default title of a file memory")
+        case .link: return String(localized: "Link", bundle: .module, comment: "Default title of a link memory")
+        case .text: return String(localized: "Text", bundle: .module, comment: "Default title of a text memory")
+        case .agentResult: return String(localized: "Agent result", bundle: .module, comment: "Default title of a result returned by an Agent")
         }
     }
 

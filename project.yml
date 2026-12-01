@@ -3,7 +3,7 @@ options:
   bundleIdPrefix: chat.anet
   deploymentTarget:
     iOS: "26.0"
-  developmentLanguage: zh-Hans
+  developmentLanguage: en
   createIntermediateGroups: true
 configFiles:
   Debug: Config/Base.xcconfig
@@ -58,6 +58,8 @@ targets:
       path: App/Info.plist
       properties:
         CFBundleDisplayName: ANet Hi
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         UILaunchScreen: {}
@@ -65,11 +67,11 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
         UIBackgroundModes: [audio, screen-capture]
-        NSMicrophoneUsageDescription: ANet Hi 用麦克风录下你说的话，转写后存为你的记忆。录音只保存在这台手机上。
-        NSSpeechRecognitionUsageDescription: ANet Hi 在手机上把你的录音转成文字，方便日后检索。
-        NSPhotoLibraryUsageDescription: ANet Hi 读取你新截的屏幕截图，自动存为记忆。截图只保存在这台手机上。
-        NSCameraUsageDescription: ANet Hi 用相机拍下文档、白板、设备等，存为记忆。
-        NSScreenCaptureUsageDescription: Show & Tell：录下你正在看的屏幕和你说的话，帮你把意图交给 Agent。
+        NSMicrophoneUsageDescription: ANet Hi uses the microphone to record what you say, transcribe it, and save it as your memory. Recordings stay on this phone.
+        NSSpeechRecognitionUsageDescription: ANet Hi turns your recordings into text on this phone so you can find them later.
+        NSPhotoLibraryUsageDescription: ANet Hi reads your new screenshots and saves them as memories. Screenshots stay on this phone.
+        NSCameraUsageDescription: ANet Hi uses the camera to capture documents, whiteboards, devices and more, and saves them as memories.
+        NSScreenCaptureUsageDescription: "Show & Tell: records the screen you're viewing and what you say, to hand your intent to the Agent."
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi
@@ -95,6 +97,8 @@ targets:
       path: Extensions/Share/Info.plist
       properties:
         CFBundleDisplayName: ANet Hi
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
@@ -132,6 +136,8 @@ targets:
       path: Extensions/Widgets/Info.plist
       properties:
         CFBundleDisplayName: ANet Hi
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
         CFBundleShortVersionString: $(MARKETING_VERSION)
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:

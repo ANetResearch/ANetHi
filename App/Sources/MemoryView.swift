@@ -12,7 +12,7 @@ struct MemoryView: View {
     @FocusState private var searchFocus: Bool
 
     var body: some View {
-        ShScreen("Memory", trailing: { ShCountBadge(model.items.count).padding(.trailing, 12) }) {
+        ShScreen(String(localized: "Memory", comment: "Memory tab title"), trailing: { ShCountBadge(model.items.count).padding(.trailing, 12) }) {
             VStack(spacing: 0) {
                 searchField.padding(.horizontal, 16).padding(.vertical, 12)
                 list
@@ -43,7 +43,7 @@ struct MemoryView: View {
                 }
             if !query.isEmpty {
                 Button { query = "" } label: { Icon(.x, size: 14) }
-                    .buttonStyle(.sh(.ghost, size: .iconSm)).accessibilityLabel("清除")
+                    .buttonStyle(.sh(.ghost, size: .iconSm)).accessibilityLabel(String(localized: "Clear", comment: "Accessibility label for the clear-search button"))
                     .transition(.opacity)
             }
         }
@@ -54,7 +54,7 @@ struct MemoryView: View {
     private var list: some View {
         List {
             if let results {
-                Section { ForEach(results) { row($0) } } header: { ShSectionLabel("搜索结果 · \(results.count)") }
+                Section { ForEach(results) { row($0) } } header: { ShSectionLabel(String(localized: "Search results · \(results.count)", comment: "Section header above search results; the number is the result count")) }
             } else {
                 ForEach(grouped, id: \.0) { day, items in
                     Section { ForEach(items) { row($0) } } header: { ShSectionLabel(day) }
@@ -64,7 +64,7 @@ struct MemoryView: View {
         .shList()
         .overlay {
             if results == nil && model.items.isEmpty {
-                ShEmpty(icon: .sparkles, title: "还没有记忆", message: "在首页说一句、分享一个链接、或者截个屏，都会出现在这里。")
+                ShEmpty(icon: .sparkles, title: String(localized: "No memories yet", comment: "Empty state title in Memory"), message: String(localized: "Say something to Hi, share a link, or take a screenshot. It will show up here.", comment: "Empty state message in Memory"))
             }
         }
         .motion(Motion.smoothOut(Motion.base), value: model.items.map(\.id))
@@ -76,16 +76,18 @@ struct MemoryView: View {
             .buttonStyle(RowPressStyle())
             .shListRow()
             .transition(.blurFade(blur: Motion.blurSm, dy: 8))
-            .swipeActions { Button("删除", role: .destructive) { model.delete(m) } }
+            .swipeActions { Button(String(localized: "Delete", comment: "Swipe action to delete a memory"), role: .destructive) { model.delete(m) } }
     }
 
     private var grouped: [(String, [MemoryItem])] {
         let cal = Calendar.current
-        let f = DateFormatter(); f.dateFormat = "M月d日 EEEE"; f.locale = Locale(identifier: "zh_CN")
+        let dayStyle = Date.FormatStyle().month(.wide).day().weekday(.wide)
         var order: [String] = []
         var map: [String: [MemoryItem]] = [:]
         for m in model.items {
-            let key = cal.isDateInToday(m.capturedAt) ? "今天" : cal.isDateInYesterday(m.capturedAt) ? "昨天" : f.string(from: m.capturedAt)
+            let key = cal.isDateInToday(m.capturedAt) ? String(localized: "Today", comment: "Timeline day header")
+                : cal.isDateInYesterday(m.capturedAt) ? String(localized: "Yesterday", comment: "Timeline day header")
+                : m.capturedAt.formatted(dayStyle)
             if map[key] == nil { order.append(key) }
             map[key, default: []].append(m)
         }
@@ -133,14 +135,14 @@ extension MemoryItem.Kind {
 
     var label: String {
         switch self {
-        case .text: "文字"
-        case .voice: "语音"
-        case .screenshot: "截屏"
-        case .screenNarration: "Show & Tell"
-        case .photo: "照片"
-        case .link: "网页"
-        case .file: "文件"
-        case .agentResult: "Agent 结果"
+        case .text: String(localized: "Text", comment: "Memory kind")
+        case .voice: String(localized: "Voice", comment: "Memory kind")
+        case .screenshot: String(localized: "Screenshot", comment: "Memory kind")
+        case .screenNarration: String(localized: "Show & Tell", comment: "Memory kind; product term, do not translate")
+        case .photo: String(localized: "Photo", comment: "Memory kind")
+        case .link: String(localized: "Web page", comment: "Memory kind for a saved link")
+        case .file: String(localized: "File", comment: "Memory kind")
+        case .agentResult: String(localized: "Agent result", comment: "Memory kind")
         }
     }
 }
@@ -156,12 +158,12 @@ struct AskSheet: View {
 
     var body: some View {
         NavigationStack {
-            ShScreen("Ask Memory", showsBack: false) {
+            ShScreen(String(localized: "Ask Memory", comment: "Title of the question-answering sheet"), showsBack: false) {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 16) {
                         Text(question).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
                         VStack(alignment: .leading, spacing: 8) {
-                            ShSectionLabel("回答")
+                            ShSectionLabel(String(localized: "Answer", comment: "Section label above the generated answer"))
                             if answer.isEmpty && error == nil {
                                 VStack(alignment: .leading, spacing: 8) {
                                     ShSkeleton(height: 14); ShSkeleton(height: 14); ShSkeleton(width: 180, height: 14)
@@ -169,11 +171,11 @@ struct AskSheet: View {
                                 .transition(.opacity)
                             }
                             if !answer.isEmpty { Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).font(.sh(.sm)).lineSpacing(4).textSelection(.enabled).foregroundStyle(Color.sh.foreground) }
-                            if let error { ShAlert("检索提示", message: error, icon: .circleAlert, destructive: false) }
+                            if let error { ShAlert(String(localized: "Search note", comment: "Alert title in Ask Memory"), message: error, icon: .circleAlert, destructive: false) }
                         }
                         if !citations.isEmpty {
                             VStack(alignment: .leading, spacing: 4) {
-                                ShSectionLabel("引用")
+                                ShSectionLabel(String(localized: "Sources", comment: "Section label above cited memories"))
                                 ForEach(Array(citations.enumerated()), id: \.element.id) { i, m in
                                     Button { detail = m } label: {
                                         HStack(spacing: 8) {
@@ -201,7 +203,7 @@ struct AskSheet: View {
     private func run() async {
         guard let brain = model.brain else {
             citations = (try? model.vault.search(question)) ?? []
-            error = "回答模型未配置，只显示检索结果。"
+            error = String(localized: "The answer model isn’t set up, so only search results are shown.", comment: "Shown in Ask Memory when no model is configured")
             return
         }
         do {

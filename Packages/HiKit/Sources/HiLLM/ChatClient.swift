@@ -37,9 +37,9 @@ public enum LLMError: Error, CustomStringConvertible {
     case notConfigured, http(Int, String), decode(String)
     public var description: String {
         switch self {
-        case .notConfigured: "模型未配置"
-        case .http(let c, let b): "HTTP \(c): \(b.prefix(200))"
-        case .decode(let s): "解析失败: \(s.prefix(200))"
+        case .notConfigured: String(localized: "Model not configured", bundle: .module, comment: "Error: no LLM API key/config set")
+        case .http(let c, let b): String(localized: "HTTP \(c): \(String(b.prefix(200)))", bundle: .module, comment: "Error: model server returned an HTTP error. First argument is the status code, second is the response body excerpt.")
+        case .decode(let s): String(localized: "Parse failed: \(String(s.prefix(200)))", bundle: .module, comment: "Error: could not parse the model response. Argument is a response excerpt.")
         }
     }
 }

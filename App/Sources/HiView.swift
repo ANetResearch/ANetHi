@@ -82,18 +82,18 @@ struct HiView: View {
                 .accessibilityLabel("ANet")
                 .padding(.bottom, 4)
             Text("Hi.").font(.sh(.xl4, .bold)).tracking(-1.5).foregroundStyle(Color.sh.foreground)
-            Text("What's on your mind?").font(.sh(.xl)).foregroundStyle(Color.sh.mutedForeground)
+            Text("What’s on your mind?").font(.sh(.xl)).foregroundStyle(Color.sh.mutedForeground)
         }
     }
 
     private var input: some View {
         VStack(alignment: .leading, spacing: 12) {
-            ShInput("Tell me anything…", text: $text, axis: .vertical, lines: 1...8, invalid: shakes > 0 && model.lastError != nil, focus: $focused)
+            ShInput(String(localized: "Tell me anything…", comment: "Placeholder of the main input on Home"), text: $text, axis: .vertical, lines: 1...8, invalid: shakes > 0 && model.lastError != nil, focus: $focused)
                 .submitLabel(.send)
                 .onSubmit(send)
                 .shake(trigger: shakes)
             HStack(spacing: 12) {
-                ShTabs(selection: $mode, items: AppModel.Mode.allCases.map { .init($0, $0.rawValue) })
+                ShTabs(selection: $mode, items: AppModel.Mode.allCases.map { .init($0, $0.title) })
                     .frame(maxWidth: 280)
                 Spacer(minLength: 0)
                 Button(action: send) {
@@ -101,14 +101,14 @@ struct HiView: View {
                 }
                 .buttonStyle(.sh(.default, size: .icon))
                 .disabled(!canSend && !busy)
-                .accessibilityLabel("发送")
+                .accessibilityLabel("Send")
             }
         }
     }
 
     private var captureRow: some View {
         HStack(spacing: 8) {
-            CaptureTile(icon: model.voice.isRecording ? .stop : .mic, label: model.voice.isRecording ? "停止" : "录音", active: model.voice.isRecording) {
+            CaptureTile(icon: model.voice.isRecording ? .stop : .mic, label: model.voice.isRecording ? String(localized: "Stop", comment: "Capture tile: stop recording") : String(localized: "Record", comment: "Capture tile: start voice recording"), active: model.voice.isRecording) {
                 Task {
                     if model.voice.isRecording { await model.voice.stop() }
                     else {
@@ -117,14 +117,14 @@ struct HiView: View {
                     }
                 }
             }
-            CaptureTile(icon: model.showTell.isRecording ? .stop : .screenShare, label: "Show & Tell", active: model.showTell.isRecording) {
+            CaptureTile(icon: model.showTell.isRecording ? .stop : .screenShare, label: String(localized: "Show & Tell", comment: "Capture tile: screen recording with narration (brand feature)"), active: model.showTell.isRecording) {
                 if model.showTell.isRecording { model.showTell.stop() } else { model.showTell.start(vault: model.vault) }
             }
-            CaptureTile(icon: .camera, label: "拍照") { model.toaster.show(.init("拍照正在开发", kind: .info)) }
-            CaptureTile(icon: .clipboardPaste, label: "粘贴") {
-                guard let s = UIPasteboard.general.string, !s.isEmpty else { model.toaster.show(.init("剪贴板里没有文字", kind: .info)); return }
+            CaptureTile(icon: .camera, label: String(localized: "Photo", comment: "Capture tile: take a photo")) { model.toaster.show(.init(String(localized: "Photo capture is coming soon", comment: "Toast"), kind: .info)) }
+            CaptureTile(icon: .clipboardPaste, label: String(localized: "Paste", comment: "Capture tile: paste from clipboard")) {
+                guard let s = UIPasteboard.general.string, !s.isEmpty else { model.toaster.show(.init(String(localized: "No text on the clipboard", comment: "Toast"), kind: .info)); return }
                 model.remember(s, entry: .hiInput)
-                model.toaster.show(.init("已记住", detail: String(s.prefix(40)), kind: .success))
+                model.toaster.show(.init(String(localized: "Remembered", comment: "Toast after saving to memory"), detail: String(s.prefix(40)), kind: .success))
             }
         }
     }
@@ -133,11 +133,11 @@ struct HiView: View {
         HStack(spacing: 12) {
             PulseDot()
             VStack(alignment: .leading, spacing: 2) {
-                Text("正在录音").font(.sh(.sm, .medium))
+                Text("Recording").font(.sh(.sm, .medium))
                 if let s = model.voice.startedAt { Text(s, style: .timer).font(.shMono(.xs)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground) }
             }
             Spacer()
-            Button("停止") { Task { await model.voice.stop() } }.buttonStyle(.sh(.outline, size: .sm))
+            Button("Stop") { Task { await model.voice.stop() } }.buttonStyle(.sh(.outline, size: .sm))
         }
         .shCard(padding: 12)
     }
@@ -146,12 +146,12 @@ struct HiView: View {
         HStack(spacing: 12) {
             PulseDot()
             VStack(alignment: .leading, spacing: 2) {
-                Text("Show & Tell 录制中").font(.sh(.sm, .medium))
-                Text("切到任意 App，边看边说").font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                Text("Show & Tell recording").font(.sh(.sm, .medium))
+                Text("Switch to any app and talk as you look").font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground)
             }
             Spacer()
             if let s = model.showTell.startedAt { Text(s, style: .timer).font(.shMono(.xs)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground) }
-            Button("结束") { model.showTell.stop() }.buttonStyle(.sh(.outline, size: .sm))
+            Button("End") { model.showTell.stop() }.buttonStyle(.sh(.outline, size: .sm))
         }
         .shCard(padding: 12)
     }
@@ -162,16 +162,16 @@ struct HiView: View {
             VStack(alignment: .leading, spacing: 12) {
                 HStack(spacing: 8) {
                     Icon(.zap, size: 16)
-                    Text("要交给 Agent 执行吗？").font(.sh(.sm, .semibold))
+                    Text("Hand this to an Agent?").font(.sh(.sm, .semibold))
                 }
                 Text(task).font(.sh(.sm)).foregroundStyle(Color.sh.foreground)
-                Text("执行方：\(target ?? "自动选择") · 网络未配对，已先存为记忆")
+                Text("Runs on: \(target ?? String(localized: "Auto-select", comment: "Execution target when none chosen")) · Network not paired, saved to memory first")
                     .font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground)
                 HStack(spacing: 8) {
-                    Button("发送") {}.buttonStyle(.sh(.default, size: .sm)).disabled(true)
-                    Button("只记住") {
+                    Button("Send") {}.buttonStyle(.sh(.default, size: .sm)).disabled(true)
+                    Button("Just remember") {
                         Motion.animate(Motion.smoothOut(Motion.medium)) { outcome = nil }
-                        model.toaster.show(.init("已记住", detail: String(task.prefix(40)), kind: .success))
+                        model.toaster.show(.init(String(localized: "Remembered", comment: "Toast after saving to memory"), detail: String(task.prefix(40)), kind: .success))
                     }.buttonStyle(.sh(.outline, size: .sm))
                 }
             }
@@ -182,7 +182,7 @@ struct HiView: View {
 
     private var footer: some View {
         HStack(spacing: 8) {
-            ShBadge("Network not paired yet", icon: .wifiOff, variant: .outline)
+            ShBadge(String(localized: "Network not paired yet", comment: "Footer badge on Home"), icon: .wifiOff, variant: .outline)
             Spacer()
         }
         .overlay(alignment: .trailing) {
@@ -206,7 +206,7 @@ struct HiView: View {
             switch o {
             case .asking(let q): askQuestion = q
             case .remembered(let s):
-                if !s.isEmpty { model.toaster.show(.init("已记住", detail: String(s.prefix(40)), kind: .success)) }
+                if !s.isEmpty { model.toaster.show(.init(String(localized: "Remembered", comment: "Toast after saving to memory"), detail: String(s.prefix(40)), kind: .success)) }
             case .executeDraft: Motion.animate(Motion.smoothOut(Motion.medium)) { outcome = o }
             }
             text = ""

@@ -33,8 +33,8 @@ enum MemoryEntrySource: String { case control, actionButton = "action_button", s
 /// 一键录音：Action Button / 控制中心 / 锁屏 / Siri / 快捷指令。
 /// AudioRecordingIntent 要求录音期间存在 Live Activity（由录音器负责启动）。
 struct StartVoiceCaptureIntent: AudioRecordingIntent {
-    static let title: LocalizedStringResource = "Hi 录音"
-    static let description = IntentDescription("开始录音，录完自动转写并存为记忆。")
+    static let title: LocalizedStringResource = "Record with Hi"
+    static let description = IntentDescription("Start recording. When you finish, it’s transcribed and saved as a memory.")
     static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
 
     @MainActor
@@ -47,7 +47,7 @@ struct StartVoiceCaptureIntent: AudioRecordingIntent {
 }
 
 struct StopVoiceCaptureIntent: AppIntent {
-    static let title: LocalizedStringResource = "停止 Hi 录音"
+    static let title: LocalizedStringResource = "Stop Hi recording"
     static var supportedModes: IntentModes { .background }
 
     @MainActor
@@ -59,8 +59,8 @@ struct StopVoiceCaptureIntent: AppIntent {
 
 /// 打开 Hi 并聚焦输入框（快速文字）。
 struct OpenHiNoteIntent: AppIntent {
-    static let title: LocalizedStringResource = "Hi 快速文字"
-    static let description = IntentDescription("打开 ANet Hi，直接开始输入。")
+    static let title: LocalizedStringResource = "Hi quick note"
+    static let description = IntentDescription("Open ANet Hi and start typing.")
     static var supportedModes: IntentModes { .foreground(.immediate) }
 
     @MainActor
@@ -73,8 +73,8 @@ struct OpenHiNoteIntent: AppIntent {
 /// 截屏入库：配合 iOS 27 快捷指令"截屏"自动化；也可在打开 App 时手动/自动运行。
 /// 不依赖自动化传入图片：按水位线从相册"截屏"相簿取新图（design v1 §4 #2）。
 struct IngestScreenshotsIntent: AppIntent {
-    static let title: LocalizedStringResource = "Hi 收录新截屏"
-    static let description = IntentDescription("把新截的屏幕截图存为 ANet Hi 记忆。")
+    static let title: LocalizedStringResource = "Save new screenshots to Hi"
+    static let description = IntentDescription("Save your new screenshots as ANet Hi memories.")
     static var supportedModes: IntentModes { .background }
 
     @MainActor
@@ -86,10 +86,10 @@ struct IngestScreenshotsIntent: AppIntent {
 
 /// 把一段文字存为记忆（Siri / 快捷指令 / 剪贴板）。
 struct RememberTextIntent: AppIntent {
-    static let title: LocalizedStringResource = "记到 ANet Hi"
+    static let title: LocalizedStringResource = "Save to ANet Hi"
     static var supportedModes: IntentModes { .background }
 
-    @Parameter(title: "内容") var text: String
+    @Parameter(title: "Content") var text: String
 
     func perform() async throws -> some IntentResult {
         try HiPaths.spool.write(.init(kind: .text, entry: .shortcut, userText: text))
@@ -99,13 +99,13 @@ struct RememberTextIntent: AppIntent {
 
 struct HiShortcuts: AppShortcutsProvider {
     static var appShortcuts: [AppShortcut] {
-        AppShortcut(intent: StartVoiceCaptureIntent(), phrases: ["用 \(.applicationName) 录音", "\(.applicationName) 录音"],
-                    shortTitle: "Hi 录音", systemImageName: "waveform")
-        AppShortcut(intent: OpenHiNoteIntent(), phrases: ["打开 \(.applicationName) 记一下", "\(.applicationName) 记一下"],
-                    shortTitle: "快速文字", systemImageName: "square.and.pencil")
-        AppShortcut(intent: IngestScreenshotsIntent(), phrases: ["\(.applicationName) 收录截屏"],
-                    shortTitle: "收录截屏", systemImageName: "camera.viewfinder")
-        AppShortcut(intent: RememberTextIntent(), phrases: ["记到 \(.applicationName)"],
-                    shortTitle: "记一句话", systemImageName: "text.badge.plus")
+        AppShortcut(intent: StartVoiceCaptureIntent(), phrases: ["Record with \(.applicationName)", "\(.applicationName) record"],
+                    shortTitle: "Record with Hi", systemImageName: "waveform")
+        AppShortcut(intent: OpenHiNoteIntent(), phrases: ["Open \(.applicationName) to take a note", "\(.applicationName) quick note"],
+                    shortTitle: "Quick note", systemImageName: "square.and.pencil")
+        AppShortcut(intent: IngestScreenshotsIntent(), phrases: ["\(.applicationName) save screenshots"],
+                    shortTitle: "Save screenshots", systemImageName: "camera.viewfinder")
+        AppShortcut(intent: RememberTextIntent(), phrases: ["Save to \(.applicationName)"],
+                    shortTitle: "Save a note", systemImageName: "text.badge.plus")
     }
 }

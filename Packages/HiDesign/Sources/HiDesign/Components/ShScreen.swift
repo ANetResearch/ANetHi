@@ -4,12 +4,18 @@ import UIKit
 /// 页面骨架：隐藏系统导航栏，用 shadcn 风格页头（返回 ghost icon 按钮 + 标题 + 右侧操作）。
 public struct ShScreen<Trailing: View, Content: View>: View {
     @Environment(\.dismiss) private var dismiss
-    let title: String
+    let title: Text
     let showsBack: Bool
     let trailing: Trailing
     let content: Content
+    /// Literals are localized in the caller's (main app) string catalog.
+    public init(_ title: LocalizedStringKey, showsBack: Bool = true, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.title = Text(title); self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
+    }
+    /// Already-localized or dynamic string.
+    @_disfavoredOverload
     public init(_ title: String, showsBack: Bool = true, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
-        self.title = title; self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
+        self.title = Text(verbatim: title); self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
     }
     public var body: some View {
         VStack(spacing: 0) {
@@ -17,9 +23,9 @@ public struct ShScreen<Trailing: View, Content: View>: View {
                 if showsBack {
                     Button { dismiss() } label: { Icon(.chevronLeft, size: 20) }
                         .buttonStyle(.sh(.ghost, size: .icon))
-                        .accessibilityLabel("返回")
+                        .accessibilityLabel(Text("Back", bundle: .module, comment: "Accessibility label of the back button in the page header"))
                 }
-                Text(title).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
+                title.font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
                     .accessibilityAddTraits(.isHeader)
                     .padding(.leading, showsBack ? 0 : 20)
                 Spacer()
@@ -37,6 +43,10 @@ public struct ShScreen<Trailing: View, Content: View>: View {
 }
 
 public extension ShScreen where Trailing == EmptyView {
+    init(_ title: LocalizedStringKey, showsBack: Bool = true, @ViewBuilder content: () -> Content) {
+        self.init(title, showsBack: showsBack, trailing: { EmptyView() }, content: content)
+    }
+    @_disfavoredOverload
     init(_ title: String, showsBack: Bool = true, @ViewBuilder content: () -> Content) {
         self.init(title, showsBack: showsBack, trailing: { EmptyView() }, content: content)
     }
@@ -53,15 +63,17 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 
 /// 空状态（shadcn Empty）。
 public struct ShEmpty: View {
-    let icon: LucideIcon, title: String, message: String
-    public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = title; self.message = message }
+    let icon: LucideIcon, title: Text, message: Text
+    public init(icon: LucideIcon, title: LocalizedStringKey, message: LocalizedStringKey) { self.icon = icon; self.title = Text(title); self.message = Text(message) }
+    @_disfavoredOverload
+    public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = Text(verbatim: title); self.message = Text(verbatim: message) }
     public var body: some View {
         VStack(spacing: 12) {
             Icon(icon, size: 20).foregroundStyle(Color.sh.foreground)
                 .frame(width: 40, height: 40)
                 .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
-            Text(title).font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
-            Text(message).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+            title.font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
+            message.font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
         }
         .padding(32).frame(maxWidth: 320)
         .accessibilityElement(children: .combine)

@@ -39,8 +39,8 @@ struct ShareCard: View {
         .animation(Motion.smoothOut(Motion.base), value: state.phase)
         .onAppear { appear = true }
     }
-    private var label: String {
-        switch state.phase { case .saving: "正在保存到 ANet Hi…"; case .saved: "已存入 ANet Hi"; case .empty: "没有可保存的内容" }
+    private var label: LocalizedStringKey {
+        switch state.phase { case .saving: "Saving to ANet Hi…"; case .saved: "Saved to ANet Hi"; case .empty: "Nothing to save" }
     }
 }
 

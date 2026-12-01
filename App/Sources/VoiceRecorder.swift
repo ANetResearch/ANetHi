@@ -20,7 +20,11 @@ final class VoiceRecorder {
 
     enum RecError: Error, CustomStringConvertible {
         case micDenied, startFailed
-        var description: String { self == .micDenied ? "麦克风权限被拒绝" : "录音启动失败" }
+        var description: String {
+            self == .micDenied
+                ? String(localized: "Microphone access was denied", comment: "Voice recording error")
+                : String(localized: "Couldn’t start recording", comment: "Voice recording error")
+        }
     }
 
     func start(entry: MemoryItem.Entry, vault: Vault) async throws {
@@ -76,7 +80,7 @@ final class VoiceRecorder {
             let (path, bytes) = try vault.importFile(fileURL, move: false)
             var item = MemoryItem(kind: .voice, capturedAt: started, entry: entry,
                                   assets: [.init(role: .original, path: path, mime: "audio/mp4", bytes: bytes)])
-            item.title = "语音 \(Int(duration.rounded())) 秒"
+            item.title = String(localized: "Voice \(Int(duration.rounded())) sec", comment: "Default title of a voice memory; argument is duration in seconds")
             item.status = .processing
             try vault.upsert(item)
             onFinished?(item)
@@ -100,12 +104,18 @@ final class VoiceRecorder {
     }
 }
 
-/// 端侧语音转写：优先 SpeechAnalyzer（iOS 26+），中文模型按需下载。
+/// 端侧语音转写：优先 SpeechAnalyzer（iOS 26+），语言模型按需下载。
 enum Transcriber {
     static func transcribe(url: URL) async throws -> String {
-        let want = Locale(identifier: "zh-CN")
-        guard let locale = await SpeechTranscriber.supportedLocale(equivalentTo: want) else {
-            log.error("SpeechTranscriber: zh-CN unsupported")
+        // 转写语言跟随系统首选语言：中文 → zh-CN，其余 → en-US；不支持则退到另一个。
+        let preferZH = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true
+        let candidates = preferZH ? ["zh-CN", "en-US"] : ["en-US", "zh-CN"]
+        var resolved: Locale?
+        for id in candidates {
+            if let l = await SpeechTranscriber.supportedLocale(equivalentTo: Locale(identifier: id)) { resolved = l; break }
+        }
+        guard let locale = resolved else {
+            log.error("SpeechTranscriber: no supported locale (\(candidates))")
             return ""
         }
         let transcriber = SpeechTranscriber(locale: locale, preset: .transcription)

@@ -19,34 +19,34 @@ struct MemoryDetailView: View {
                         Text("\(item.capturedAt.formatted(date: .abbreviated, time: .shortened)) · \(item.kind.label)")
                             .font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground)
                     }
-                    if let u = item.userText, !u.isEmpty { block("你说的") { Text(u).textSelection(.enabled) } }
+                    if let u = item.userText, !u.isEmpty { block(String(localized: "What you said", comment: "Memory detail section label")) { Text(u).textSelection(.enabled) } }
                     if let c = item.contentText, !c.isEmpty, c != item.title || item.userText != nil {
-                        block(item.kind == .voice ? "转写" : "内容") { Text(c).textSelection(.enabled) }
+                        block(item.kind == .voice ? String(localized: "Transcript", comment: "Memory detail section label for voice") : String(localized: "Content", comment: "Memory detail section label")) { Text(c).textSelection(.enabled) }
                     }
                     if let u = item.url, let url = URL(string: u) {
-                        block("链接") { Link(destination: url) { HStack(spacing: 6) { Icon(.link, size: 14); Text(u).lineLimit(2) }.underline() } }
+                        block(String(localized: "Link", comment: "Memory detail section label")) { Link(destination: url) { HStack(spacing: 6) { Icon(.link, size: 14); Text(u).lineLimit(2) }.underline() } }
                     }
                     if !item.assets.isEmpty {
-                        block("原始文件") {
+                        block(String(localized: "Original files", comment: "Memory detail section label")) {
                             VStack(alignment: .leading, spacing: 12) { ForEach(item.assets, id: \.path) { asset($0) } }
                         }
                     }
                     ShCard(padding: 4) {
                         VStack(spacing: 0) {
-                            ShSectionLabel("Continue with this context").padding(.horizontal, 12).padding(.top, 10)
-                            ShRow(icon: .zap, title: "让 Agent 基于它做点什么", subtitle: "网络配对后可用", lines: 1).padding(.horizontal, 12).opacity(0.6)
+                            ShSectionLabel(String(localized: "Continue with this context", comment: "Memory detail section label")).padding(.horizontal, 12).padding(.top, 10)
+                            ShRow(icon: .zap, title: String(localized: "Have an Agent act on this", comment: "Memory detail action row"), subtitle: String(localized: "Available once your network is paired", comment: "Memory detail action row subtitle"), lines: 1).padding(.horizontal, 12).opacity(0.6)
                             ShSeparator().padding(.horizontal, 12)
-                            ShRow(icon: .network, title: "查找相关记忆", subtitle: "网络配对后可用", lines: 1).padding(.horizontal, 12).opacity(0.6)
+                            ShRow(icon: .network, title: String(localized: "Find related memories", comment: "Memory detail action row"), subtitle: String(localized: "Available once your network is paired", comment: "Memory detail action row subtitle"), lines: 1).padding(.horizontal, 12).opacity(0.6)
                         }
                     }
                     ShCard(padding: 4) {
                         VStack(spacing: 0) {
-                            ShSectionLabel("数据权限").padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
-                            kv("隐私等级", item.privacy.label)
+                            ShSectionLabel(String(localized: "Data permissions", comment: "Memory detail card label")).padding(.horizontal, 12).padding(.top, 10).padding(.bottom, 4)
+                            kv(String(localized: "Privacy level", comment: "Memory detail key"), item.privacy.label)
                             ShSeparator().padding(.horizontal, 12)
-                            kv("存放位置", "仅此手机")
+                            kv(String(localized: "Stored on", comment: "Memory detail key"), String(localized: "This phone only", comment: "Memory detail value"))
                             ShSeparator().padding(.horizontal, 12)
-                            kv("来源", item.entry.rawValue)
+                            kv(String(localized: "Source", comment: "Memory detail key"), item.entry.label)
                         }
                     }
                 }
@@ -86,7 +86,7 @@ struct MemoryDetailView: View {
             } label: {
                 HStack(spacing: 8) {
                     MorphIcon(playing ? .pause : .play, size: 16)
-                    Text("播放录音 · \(ByteCountFormatter.string(fromByteCount: a.bytes, countStyle: .file))")
+                    Text("Play recording · \(ByteCountFormatter.string(fromByteCount: a.bytes, countStyle: .file))")
                 }
             }
             .buttonStyle(.sh(.outline, size: .sm))
@@ -101,11 +101,29 @@ struct MemoryDetailView: View {
 extension PrivacyLevel {
     var label: String {
         switch self {
-        case .local: "L0 · 仅本机"
-        case .redacted: "L1 · 脱敏后可用"
-        case .trusted: "L2 · 可信 Agent"
-        case .shareable: "L3 · 可分享"
+        case .local: String(localized: "L0 · This device only", comment: "Privacy level; keep the L0 prefix")
+        case .redacted: String(localized: "L1 · Usable after redaction", comment: "Privacy level; keep the L1 prefix")
+        case .trusted: String(localized: "L2 · Trusted Agents", comment: "Privacy level; keep the L2 prefix")
+        case .shareable: String(localized: "L3 · Shareable", comment: "Privacy level; keep the L3 prefix")
         }
     }
     var shortLabel: String { String(label.prefix(2)) }
+}
+
+extension MemoryItem.Entry {
+    /// 展示用的来源名称（rawValue 仅用于存储）。
+    var label: String {
+        switch self {
+        case .hiInput: String(localized: "Hi input", comment: "Memory source")
+        case .shareExtension: String(localized: "Share sheet", comment: "Memory source")
+        case .control: String(localized: "Control Center", comment: "Memory source")
+        case .actionButton: String(localized: "Action Button", comment: "Memory source")
+        case .shortcut: String(localized: "Shortcut", comment: "Memory source")
+        case .screenshotAutomation: String(localized: "Screenshot automation", comment: "Memory source")
+        case .photoLibrary: String(localized: "Photo library", comment: "Memory source")
+        case .screenCapture: String(localized: "Screen capture", comment: "Memory source")
+        case .camera: String(localized: "Camera", comment: "Memory source")
+        case .agent: String(localized: "Agent", comment: "Memory source")
+        }
+    }
 }

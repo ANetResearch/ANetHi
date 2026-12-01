@@ -3,6 +3,7 @@ import PackageDescription
 
 let package = Package(
     name: "HiDesign",
+    defaultLocalization: "en",
     platforms: [.iOS(.v26)],
     products: [
         .library(name: "HiDesign", targets: ["HiDesign"]),

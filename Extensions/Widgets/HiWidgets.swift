@@ -23,11 +23,11 @@ struct VoiceControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "chat.anet.hi.control.voice") {
             ControlWidgetButton(action: StartVoiceCaptureIntent()) {
-                Label("Hi 录音", image: "lucide-audio-lines")
+                Label("Record with Hi", image: "lucide-audio-lines")
             }
         }
-        .displayName("Hi 录音")
-        .description("一键开始录音，录完自动转写存为记忆。")
+        .displayName("Record with Hi")
+        .description("Start recording in one tap. When you finish, it’s transcribed and saved as a memory.")
     }
 }
 
@@ -36,11 +36,11 @@ struct NoteControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "chat.anet.hi.control.note") {
             ControlWidgetButton(action: OpenHiNoteIntent()) {
-                Label("Hi 记一下", image: "lucide-message-circle")
+                Label("Hi quick note", image: "lucide-message-circle")
             }
         }
-        .displayName("Hi 记一下")
-        .description("打开 ANet Hi 直接输入。")
+        .displayName("Hi quick note")
+        .description("Open ANet Hi and start typing.")
     }
 }
 
@@ -52,7 +52,7 @@ struct CaptureLiveActivity: Widget {
         ActivityConfiguration(for: CaptureActivityAttributes.self) { ctx in
             HStack(spacing: 12) {
                 Icon(glyph(ctx.attributes.mode), size: 20).foregroundStyle(Color.sh.brand)
-                Text(ctx.attributes.mode == .voice ? "ANet Hi 正在录音" : "ANet Hi 正在录屏")
+                Text(ctx.attributes.mode == .voice ? LocalizedStringKey("ANet Hi is recording audio") : LocalizedStringKey("ANet Hi is recording your screen"))
                     .font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
                 Spacer()
                 Text(ctx.state.startedAt, style: .timer).font(.shMono(.sm)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
@@ -72,7 +72,7 @@ struct CaptureLiveActivity: Widget {
                 }
                 DynamicIslandExpandedRegion(.bottom) {
                     Button(intent: StopVoiceCaptureIntent()) {
-                        HStack(spacing: 8) { Icon(.stop, size: 14); Text("停止并保存") }
+                        HStack(spacing: 8) { Icon(.stop, size: 14); Text("Stop and save") }
                     }
                     .buttonStyle(.sh(.secondary, size: .sm))
                 }

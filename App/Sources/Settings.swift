@@ -91,25 +91,25 @@ struct SettingsView: View {
 
     var body: some View {
         @Bindable var s = model.settings
-        ShScreen("设置") {
+        ShScreen(String(localized: "Settings", comment: "Settings screen title")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
-                    section("模型", footer: "发给模型的内容会先在手机上脱敏，模型只看到占位符；回答回到手机后再还原。Key 只保存在这台手机的钥匙串里。") {
+                    section("Model", footer: "Content sent to the model is redacted on your phone first, so the model only sees placeholders. Answers are restored once they return. The key is stored only in this phone’s Keychain.") {
                         VStack(alignment: .leading, spacing: 16) {
-                            field("回答模型") {
-                                ShTabs(selection: $s.modelSource, items: [.init(.builtIn, "内置（DeepSeek）"), .init(.custom, "自定义")])
+                            field("Answer model") {
+                                ShTabs(selection: $s.modelSource, items: [.init(.builtIn, String(localized: "Built-in (DeepSeek)", comment: "Model source tab")), .init(.custom, String(localized: "Custom", comment: "Model source tab"))])
                             }
                             if s.modelSource == .custom {
                                 VStack(alignment: .leading, spacing: 16) {
-                                    field("接口类型") {
-                                        ShTabs(selection: $s.customFlavor, items: [.init(.openAI, "OpenAI 兼容"), .init(.anthropic, "Anthropic 兼容")])
+                                    field("API type") {
+                                        ShTabs(selection: $s.customFlavor, items: [.init(.openAI, String(localized: "OpenAI-compatible", comment: "API flavor tab")), .init(.anthropic, String(localized: "Anthropic-compatible", comment: "API flavor tab"))])
                                     }
                                     field("Endpoint") {
                                         ShInput("https://api.openai.com/v1", text: $s.customBaseURL).urlStyle()
                                     }
                                     field("API Key / Token") { ShInput("sk-…", text: $s.customAPIKey, secure: true) }
-                                    field("常用模型（必填）") { ShInput("gpt-4o-mini", text: $s.customFastModel).urlStyle() }
-                                    field("强模型（可选，难题时用）") { ShInput("gpt-4o", text: $s.customStrongModel).urlStyle() }
+                                    field("Default model (required)") { ShInput("gpt-4o-mini", text: $s.customFastModel).urlStyle() }
+                                    field("Strong model (optional, for hard questions)") { ShInput("gpt-4o", text: $s.customStrongModel).urlStyle() }
                                 }
                                 .transition(.blurFade(dy: 8))
                             }
@@ -117,7 +117,7 @@ struct SettingsView: View {
                                 Button { Task { await test() } } label: {
                                     HStack(spacing: 8) {
                                         MorphIcon(testing ? .loaderCircle : .zap, size: 16).spinning(testing)
-                                        Text("测试连接")
+                                        Text("Test connection")
                                     }
                                 }
                                 .buttonStyle(.sh(.outline, size: .sm)).disabled(testing)
@@ -134,13 +134,13 @@ struct SettingsView: View {
                         .motion(value: testResult?.text)
                     }
 
-                    section("隐私", footer: "财务、身份证件、银行卡、密钥等内容，脱敏后是否可以交给模型处理。关闭后，含这些内容的记忆只在手机上检索，不发给模型。") {
+                    section("Privacy", footer: "Whether financial details, ID documents, bank cards, keys and similar content may be handed to the model after redaction. When off, memories containing them are searched on this phone only and never sent to the model.") {
                         VStack(alignment: .leading, spacing: 12) {
-                            Toggle("敏感类别脱敏后也可发送", isOn: $s.allowSensitive)
+                            Toggle("Allow sending sensitive categories after redaction", isOn: $s.allowSensitive)
                                 .toggleStyle(.sh).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
                             ShSeparator()
                             HStack {
-                                Text("本地隐私模型").font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                                Text("On-device privacy model").font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
                                 Spacer()
                                 ShBadge(privacyStateText, variant: model.privacyState == .ready ? .default : .secondary)
                             }
@@ -149,22 +149,22 @@ struct SettingsView: View {
                         }
                     }
 
-                    section("采集入口") {
+                    section("Capture") {
                         VStack(alignment: .leading, spacing: 12) {
-                            kv("截屏自动入库", model.screenshots.authorized ? "相册已授权" : "未授权")
+                            kv("Auto-save screenshots", model.screenshots.authorized ? String(localized: "Photos access granted", comment: "Settings value") : String(localized: "Not authorized", comment: "Settings value"))
                             ShSeparator()
                             Button {
                                 Task { _ = try? await model.screenshots.ingestNew(prompt: true); model.reload() }
-                            } label: { HStack(spacing: 8) { Icon(.image, size: 16); Text("授权相册并立即收录新截屏") } }
+                            } label: { HStack(spacing: 8) { Icon(.image, size: 16); Text("Allow Photos access and import new screenshots now") } }
                                 .buttonStyle(.sh(.outline, size: .sm))
                         }
                     }
 
-                    section("存储") {
+                    section("Storage") {
                         VStack(spacing: 0) {
-                            kv("记忆条数", "\((try? model.vault.count()) ?? 0)")
+                            kv("Memories", "\((try? model.vault.count()) ?? 0)")
                             ShSeparator()
-                            kv("存放位置", "仅此手机")
+                            kv("Stored on", String(localized: "This phone only", comment: "Settings value"))
                         }
                     }
 
@@ -180,11 +180,11 @@ struct SettingsView: View {
 
     private var privacyStateText: String {
         switch model.privacyState {
-        case .ready: model.privacy.backend == .neuralEngine ? "已就绪 · 神经网络引擎" : "已就绪 · GPU"
-        case .warming: "准备中"
-        case .idle: "未加载"
-        case .missing: "未安装，仅规则脱敏"
-        case .failed: "加载失败，仅规则脱敏"
+        case .ready: model.privacy.backend == .neuralEngine ? String(localized: "Ready · Neural Engine", comment: "Privacy model state") : String(localized: "Ready · GPU", comment: "Privacy model state")
+        case .warming: String(localized: "Preparing", comment: "Privacy model state")
+        case .idle: String(localized: "Not loaded", comment: "Privacy model state")
+        case .missing: String(localized: "Not installed, rules only", comment: "Privacy model state")
+        case .failed: String(localized: "Load failed, rules only", comment: "Privacy model state")
         }
     }
 
@@ -199,21 +199,21 @@ struct SettingsView: View {
         .frame(maxWidth: .infinity).padding(.vertical, 12)
     }
 
-    private func section<C: View>(_ title: String, footer: String? = nil, @ViewBuilder _ content: () -> C) -> some View {
+    private func section<C: View>(_ title: LocalizedStringResource, footer: LocalizedStringResource? = nil, @ViewBuilder _ content: () -> C) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            ShSectionLabel(title)
+            ShSectionLabel(String(localized: title))
             content().frame(maxWidth: .infinity, alignment: .leading).shCard()
-            if let footer { Text(footer).font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground).padding(.horizontal, 4) }
+            if let footer { Text(String(localized: footer)).font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground).padding(.horizontal, 4) }
         }
     }
 
-    private func field<C: View>(_ label: String, @ViewBuilder _ content: () -> C) -> some View {
-        VStack(alignment: .leading, spacing: 8) { ShLabel(label); content() }
+    private func field<C: View>(_ label: LocalizedStringResource, @ViewBuilder _ content: () -> C) -> some View {
+        VStack(alignment: .leading, spacing: 8) { ShLabel(String(localized: label)); content() }
     }
 
-    private func kv(_ k: String, _ v: String) -> some View {
+    private func kv(_ k: LocalizedStringResource, _ v: String) -> some View {
         HStack {
-            Text(k).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+            Text(String(localized: k)).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
             Spacer()
             Text(v).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
         }
@@ -223,10 +223,10 @@ struct SettingsView: View {
     private func test() async {
         testing = true
         defer { testing = false }
-        guard let cfg = model.settings.llmConfig else { shakes += 1; testResult = (false, "配置不完整"); return }
+        guard let cfg = model.settings.llmConfig else { shakes += 1; testResult = (false, String(localized: "Incomplete configuration", comment: "Connection test error")); return }
         do {
             let r = try await ChatClient(config: cfg).ping()
-            testResult = (true, "已连通：\(r.prefix(30))")
+            testResult = (true, String(localized: "Connected: \(String(r.prefix(30)))", comment: "Connection test success; argument is the model reply excerpt"))
         } catch { shakes += 1; testResult = (false, "\(error)") }
     }
 }

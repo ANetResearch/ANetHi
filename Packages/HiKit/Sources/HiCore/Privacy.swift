@@ -160,7 +160,7 @@ public struct PrivacyFinding: Sendable, Hashable {
 
 public struct OutboundViolation: Error, CustomStringConvertible {
     public var kind: PrivacyKind
-    public var description: String { "外发复检拦截：请求中仍含未脱敏的 \(kind.rawValue)" }
+    public var description: String { String(localized: "Outbound check blocked: the request still contains unredacted \(kind.rawValue)", bundle: .module, comment: "Error shown when the pre-send privacy check finds unredacted sensitive data. The argument is a short kind code such as KEY or ID.") }
 }
 
 /// 会话级：同一原文在整个会话里映射到同一占位符（多轮对话、多条记忆一致）。复敏只在手机上做。

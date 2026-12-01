@@ -118,7 +118,18 @@ final class AppModel {
 
     // MARK: Hi 输入
 
-    enum Mode: String, CaseIterable, Identifiable { case auto = "Auto", remember = "Remember", execute = "Execute"; var id: String { rawValue } }
+    enum Mode: String, CaseIterable, Identifiable {
+        case auto = "Auto", remember = "Remember", execute = "Execute"
+        var id: String { rawValue }
+        /// 用户可见名称（rawValue 保持稳定，不随语言变化）。
+        var title: String {
+            switch self {
+            case .auto: String(localized: "Auto", comment: "Input mode tab: infer intent automatically")
+            case .remember: String(localized: "Remember", comment: "Input mode tab: save to memory")
+            case .execute: String(localized: "Execute", comment: "Input mode tab: hand task to an Agent")
+            }
+        }
+    }
 
     enum Outcome: Equatable {
         case remembered(String)
