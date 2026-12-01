@@ -1,0 +1,108 @@
+#!/usr/bin/env python3
+"""用 App Store Connect API 建开发签名所需的一切（在 Mac 上运行，仅用标准库 + openssl）。
+
+xcodebuild -allowProvisioningUpdates 配 API Key 时创建 App ID 会 "Authentication failed"，
+所以这里直接调 ASC API：确保 Bundle ID、开启能力、用全部已注册设备 + 开发证书生成描述文件并安装。
+
+App Group 标识符苹果没有提供 API，需在 developer.apple.com 手动创建并关联（见 docs/dev-setup.md）。
+
+用法：python3 asc_provision.py [--app-groups]
+环境变量：ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH
+"""
+import base64, json, os, subprocess, sys, time, urllib.request, urllib.error, uuid, plistlib
+
+KEY_ID = os.environ.get("ASC_KEY_ID", "L53J28JTMM")
+ISSUER = os.environ.get("ASC_ISSUER_ID", "725651f6-9ffd-48c9-97a1-94aba408ede6")
+KEY_PATH = os.path.expanduser(os.environ.get("ASC_KEY_PATH", f"~/.appstoreconnect/private_keys/AuthKey_{KEY_ID}.p8"))
+API = "https://api.appstoreconnect.apple.com/v1/"
+TARGETS = [("chat.anet.hi", "ANet Hi"), ("chat.anet.hi.share", "ANet Hi Share"), ("chat.anet.hi.widgets", "ANet Hi Widgets")]
+PROFILE_DIR = os.path.expanduser("~/Library/Developer/Xcode/UserData/Provisioning Profiles")
+
+
+def b64(b: bytes) -> bytes:
+    return base64.urlsafe_b64encode(b).rstrip(b"=")
+
+
+def token() -> str:
+    now = int(time.time())
+    h = b64(json.dumps({"alg": "ES256", "kid": KEY_ID, "typ": "JWT"}).encode())
+    p = b64(json.dumps({"iss": ISSUER, "iat": now, "exp": now + 1100, "aud": "appstoreconnect-v1"}).encode())
+    msg = h + b"." + p
+    der = subprocess.run(["openssl", "dgst", "-sha256", "-sign", KEY_PATH], input=msg, capture_output=True, check=True).stdout
+
+    def read_int(b, i):
+        assert b[i] == 0x02
+        n = b[i + 1]
+        return b[i + 2:i + 2 + n], i + 2 + n
+
+    i = 2 if der[1] < 0x80 else 3
+    r, i = read_int(der, i)
+    s, _ = read_int(der, i)
+    raw = r.lstrip(b"\0").rjust(32, b"\0") + s.lstrip(b"\0").rjust(32, b"\0")
+    return (msg + b"." + b64(raw)).decode()
+
+
+TOKEN = token()
+
+
+def call(method: str, path: str, body=None):
+    req = urllib.request.Request(API + path, method=method, data=json.dumps(body).encode() if body is not None else None)
+    req.add_header("Authorization", "Bearer " + TOKEN)
+    req.add_header("Content-Type", "application/json")
+    try:
+        with urllib.request.urlopen(req, timeout=60) as r:
+            data = r.read()
+            return json.loads(data) if data else {}
+    except urllib.error.HTTPError as e:
+        raise SystemExit(f"{method} {path} -> {e.code}: {e.read().decode()[:600]}")
+
+
+def ensure_bundle(identifier: str, name: str) -> str:
+    found = call("GET", f"bundleIds?filter[identifier]={identifier}&limit=5")["data"]
+    found = [b for b in found if b["attributes"]["identifier"] == identifier]
+    if found:
+        return found[0]["id"]
+    d = call("POST", "bundleIds", {"data": {"type": "bundleIds", "attributes": {"identifier": identifier, "name": name, "platform": "IOS"}}})
+    print("created bundleId", identifier)
+    return d["data"]["id"]
+
+
+def ensure_capability(bundle_id: str, cap: str):
+    caps = call("GET", f"bundleIds/{bundle_id}/bundleIdCapabilities")["data"]
+    if any(c["attributes"]["capabilityType"] == cap for c in caps):
+        return
+    call("POST", "bundleIdCapabilities", {"data": {"type": "bundleIdCapabilities", "attributes": {"capabilityType": cap},
+                                                   "relationships": {"bundleId": {"data": {"type": "bundleIds", "id": bundle_id}}}}})
+    print("enabled", cap, "on", bundle_id)
+
+
+def main():
+    app_groups = "--app-groups" in sys.argv
+    certs = [c for c in call("GET", "certificates?filter[certificateType]=DEVELOPMENT,IOS_DEVELOPMENT&limit=50")["data"]]
+    if not certs:
+        raise SystemExit("没有开发证书：先跑一次 xcodebuild -allowProvisioningUpdates（会自动创建 'Apple Development: Created via API'）")
+    devices = [d for d in call("GET", "devices?filter[platform]=IOS&filter[status]=ENABLED&limit=200")["data"]]
+    print("certs:", [c["attributes"]["name"] for c in certs], "devices:", [d["attributes"]["name"] for d in devices])
+    os.makedirs(PROFILE_DIR, exist_ok=True)
+    for identifier, name in TARGETS:
+        bid = ensure_bundle(identifier, name)
+        if app_groups:
+            ensure_capability(bid, "APP_GROUPS")
+        pname = f"ANetHi Dev {identifier}"
+        for p in call("GET", f"profiles?filter[name]={urllib.parse.quote(pname)}&limit=20")["data"]:
+            call("DELETE", f"profiles/{p['id']}")      # 设备/能力变化后重建
+        d = call("POST", "profiles", {"data": {"type": "profiles", "attributes": {"name": pname, "profileType": "IOS_APP_DEVELOPMENT"},
+                                               "relationships": {
+                                                   "bundleId": {"data": {"type": "bundleIds", "id": bid}},
+                                                   "certificates": {"data": [{"type": "certificates", "id": c["id"]} for c in certs]},
+                                                   "devices": {"data": [{"type": "devices", "id": x["id"]} for x in devices]}}}})
+        content = base64.b64decode(d["data"]["attributes"]["profileContent"])
+        uid = d["data"]["attributes"]["uuid"]
+        with open(os.path.join(PROFILE_DIR, f"{uid}.mobileprovision"), "wb") as f:
+            f.write(content)
+        print("installed profile", pname, uid)
+
+
+if __name__ == "__main__":
+    import urllib.parse
+    main()

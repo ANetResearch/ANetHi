@@ -9,6 +9,8 @@
 #   scripts/mac.sh build-device         编译真机版（自动签名）
 #   scripts/mac.sh run-device           编译+装到真机+启动
 #   scripts/mac.sh log-device [secs]    抓真机上 ANet Hi 的日志
+#   scripts/mac.sh provision [--app-groups]  用 ASC API 建 App ID/描述文件
+#   scripts/mac.sh shot-device [png]    真机截屏回传
 #   scripts/mac.sh sh '<cmd>'           在 Mac 工程目录执行任意命令
 set -euo pipefail
 HOST="${ANETHI_MAC:-mac}"
@@ -46,6 +48,16 @@ sync() {
     "$ROOT/" "$HOST:$REMOTE_DIR/"
 }
 
+# 真机签名：App Store Connect API Key（自动注册设备/生成描述文件）+ 独立钥匙串（避开 SSH 下锁住的登录钥匙串）。
+SIGN_PRE='KC=$HOME/Library/Keychains/anethi-signing.keychain-db; security unlock-keychain -p "$(cat ~/.config/anethi/keychain-pass)" $KC; security default-keychain -d user -s $KC; trap "security default-keychain -d user -s $HOME/Library/Keychains/login.keychain-db" EXIT;'
+# 描述文件由 scripts/asc_provision.py 用 ASC API 生成（新设备/新能力后重跑：scripts/mac.sh provision）。
+# App Group 在开发者网站建好并关联前，设 ANETHI_NO_APPGROUP=1（默认）去掉 entitlements。
+ASC_AUTH="OTHER_CODE_SIGN_FLAGS=--keychain=\$HOME/Library/Keychains/anethi-signing.keychain-db"
+GEN="xcodegen generate --quiet"
+if [[ "${ANETHI_NO_APPGROUP:-1}" == 1 ]]; then
+  GEN="$GEN && for f in App/ANetHi.entitlements Extensions/Share/HiShare.entitlements Extensions/Widgets/HiWidgets.entitlements; do printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict/></plist>' > \$f; done"
+fi
+
 xb() { # xcodebuild 公共参数
   echo "xcodebuild -project ANetHi.xcodeproj -scheme $SCHEME -derivedDataPath build/DD $*"
 }
@@ -67,16 +79,21 @@ case "${1:-}" in
   check-device)   # 只编译真机 SDK、不签名（验证 SCK 等真机专属代码能编过）
     sync; remote "xcodegen generate --quiet && $(xb -sdk iphoneos -destination "'generic/platform=iOS'" CODE_SIGNING_ALLOWED=NO build) 2>&1 | grep -E 'error|BUILD' | tail -40" ;;
   build-device)
-    sync; remote "xcodegen generate --quiet && $(xb -destination "'id=$DEVICE'" -allowProvisioningUpdates DEVELOPMENT_TEAM=$TEAM build) 2>&1 | grep -E 'error|BUILD|Signing|provision' | tail -40" ;;
+    sync; remote "$SIGN_PRE $GEN && $(xb -destination "'id=$DEVICE'" $ASC_AUTH DEVELOPMENT_TEAM=$TEAM build) 2>&1 | grep -E 'error|BUILD|Signing|provision|warning: .*(sign|profile)' | tail -40" ;;
   run-device)
     sync
-    remote "xcodegen generate --quiet && $(xb -destination "'id=$DEVICE'" -allowProvisioningUpdates DEVELOPMENT_TEAM=$TEAM build) 2>&1 | grep -E 'error|BUILD' | tail -30
+    remote "$SIGN_PRE $GEN && $(xb -destination "'id=$DEVICE'" $ASC_AUTH DEVELOPMENT_TEAM=$TEAM build) 2>&1 | grep -E 'error|BUILD' | tail -30
       APP=\$(ls -d build/DD/Build/Products/Debug-iphoneos/ANetHi.app)
       xcrun devicectl device install app --device $DEVICE \"\$APP\" 2>&1 | tail -3
       xcrun devicectl device process launch --device $DEVICE --terminate-existing $BUNDLE 2>&1 | tail -2" ;;
   log-device)
     secs="${2:-20}"
     remote "timeout $secs xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE 2>&1 | tail -200" || true ;;
+  provision) sync; remote "python3 scripts/asc_provision.py ${2:-}" ;;
+  shot-device)   # 真机截屏回传
+    shot="${2:-$ART/device.png}"
+    remote "xcrun devicectl device capture screenshot --device $DEVICE --destination /tmp/anethi-dev.png >/dev/null 2>&1 || xcrun devicectl device screenshot --device $DEVICE /tmp/anethi-dev.png"
+    scp -q "$HOST:/tmp/anethi-dev.png" "$shot" && echo "screenshot: $shot" ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
