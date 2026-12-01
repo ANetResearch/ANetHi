@@ -82,3 +82,51 @@ import Testing
         #expect(try brain.retrieve("工资", vault: v, limit: 5).count == 1)   // 本地检索不受影响
     }
 }
+
+@Suite struct PrivacyCoreTests {
+    @Test func checksums() {
+        #expect(RegexDetector.luhn("4111111111111111"))
+        #expect(!RegexDetector.luhn("4111111111111112"))
+        #expect(RegexDetector.validCNID("11010519491231002X"))
+        #expect(!RegexDetector.validCNID("110105194912310021"))
+    }
+
+    @Test func randomDigitsAreNotCards() {
+        let r = Redactor().redact("订单号 1234567890123456 已发货")
+        #expect(!r.findings.contains { $0.kind == .bankCard })
+        let c = Redactor().redact("卡号 6222 0202 0000 0000 006，身份证 11010519491231002X")
+        #expect(c.findings.contains { $0.kind == .idCard })
+    }
+
+    @Test func sessionPlaceholdersAreStable() async throws {
+        let s = RedactionSession()
+        let a = try await s.redact("联系 138-1234-5678")
+        let b = try await s.redact("再打 13812345678 一次")
+        #expect(a.findings.first?.placeholder == b.findings.first?.placeholder)
+        #expect(s.rehydrate("号码是 ⟦PHONE_1⟧") == "号码是 138-1234-5678")
+    }
+
+    @Test func overlapPriority() {
+        let r = Redactor().redact("密码：sk-abcdefghijklmnopqrstuv")
+        #expect(r.findings.count == 1)
+        #expect(r.findings[0].kind == .apiKey)
+    }
+
+    @Test func streamRehydratorAcrossDeltas() async throws {
+        let s = RedactionSession()
+        _ = try await s.redact("电话 13812345678 预算 480万元")
+        var rh = s.makeStreamRehydrator()
+        var out = ""
+        for d in ["他的电话是 ⟦PH", "ONE_1", "⟧，预算⟦AMO", "UNT_1⟧。", "⟦未闭合"] { out += rh.feed(d) }
+        out += rh.finish()
+        #expect(out == "他的电话是 13812345678，预算480万元。⟦未闭合")
+    }
+
+    @Test func outboundCheckBlocksLeaks() async throws {
+        let s = RedactionSession()
+        _ = try await s.redact("身份证 11010519491231002X")
+        #expect(throws: OutboundViolation.self) { try s.verifyOutbound(["请查 11010519491231002X 的信息"]) }
+        #expect(throws: OutboundViolation.self) { try s.verifyOutbound(["key sk-zzzzzzzzzzzzzzzzzzzzzzzz"]) }
+        try s.verifyOutbound(["请查 ⟦ID_1⟧ 的信息"])
+    }
+}

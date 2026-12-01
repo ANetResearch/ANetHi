@@ -19,17 +19,23 @@ public struct IntentGuess: Codable, Sendable {
 }
 
 /// 手机上的轻量"大脑"：意图识别、Ask Memory、标题生成。
-/// 所有发给模型的文字都先经过 Redactor；回答在手机上复敏（design v1 §2.3、§8）。
+/// 所有发给模型的文字都先在手机上脱敏（RedactionSession），外发前复检；回答流式复敏（docs/design/ANetHi-privacy.md）。
 public struct HiBrain: Sendable {
     public let client: ChatClient
-    public let redactor: Redactor
-    /// 含敏感类别（财务/身份/凭据）的记忆，脱敏后是否仍可发给模型。默认开（产品决策），用户可关。
+    /// 含敏感类别（财务/身份/健康）的记忆，脱敏后是否仍可发给模型。默认开（产品决策），用户可关。
     public var allowSensitive: Bool
+    /// 检测器组合：默认规则层；主 App 可加入金融模型检测器。
+    public var detectors: @Sendable () -> [any PrivacyDetector]
 
-    public init(client: ChatClient, redactor: Redactor = Redactor(), allowSensitive: Bool = true) {
+    public init(client: ChatClient, allowSensitive: Bool = true,
+                detectors: @escaping @Sendable () -> [any PrivacyDetector] = { [RegexDetector()] }) {
         self.client = client
-        self.redactor = redactor
         self.allowSensitive = allowSensitive
+        self.detectors = detectors
+    }
+
+    public func makeSession() -> RedactionSession {
+        RedactionSession(policy: .init(sendRedactedSensitive: allowSensitive), detectors: detectors())
     }
 
     // MARK: 意图
@@ -43,7 +49,9 @@ public struct HiBrain: Sendable {
     """
 
     public func guessIntent(_ text: String) async throws -> IntentGuess {
-        let red = redactor.redact(text)
+        let session = makeSession()
+        let red = try await session.redact(text)
+        try session.verifyOutbound([red.text])
         let raw = try await client.complete([.system(Self.intentPrompt), .user(red.text)], temperature: 0, json: true)
         guard var g = try? JSONDecoder().decode(IntentGuess.self, from: Data(raw.utf8)) else { throw LLMError.decode(raw) }
         g.task = g.task.map(red.rehydrate)
@@ -79,26 +87,34 @@ public struct HiBrain: Sendable {
     /// 检索 + 回答。片段先脱敏再发送；回答在本机复敏。
     public func ask(_ question: String, vault: Vault, limit: Int = 8) async throws -> AsyncThrowingStream<String, Error> {
         let hits = try retrieve(question, vault: vault, limit: limit)
+        let session = makeSession()
         var context = ""
         for (i, m) in hits.enumerated() {
             let date = ISO8601DateFormatter.string(from: m.capturedAt, timeZone: .current, formatOptions: [.withFullDate, .withTime, .withColonSeparatorInTime])
             let body = String([m.userText, m.contentText, m.url].compactMap { $0 }.joined(separator: "\n").prefix(1200))
-            if !allowSensitive, redactor.redact(body).findings.contains(where: { $0.kind.isSensitiveCategory }) {
+            // 每条记忆单独脱敏：开关关闭时，含敏感命中的整条不发（模型召回不足 100%，只删字段会漏）。
+            let r = try await session.redact("《\(m.title)》\n" + body)
+            if !allowSensitive, r.hasSensitive {
                 context += "[\(i + 1)] \(date) \(m.kind.rawValue)（含敏感信息，按用户设置未发送内容）\n\n"
                 continue
             }
-            context += "[\(i + 1)] \(date) \(m.kind.rawValue) 《\(m.title)》\n\(body)\n\n"
+            context += "[\(i + 1)] \(date) \(m.kind.rawValue) \(r.text)\n\n"
         }
-        let red = redactor.redact(context + "\n问题：" + question)
-        let upstream = client.stream([.system(Self.askPrompt), .user(red.text)])
+        let q = try await session.redact(question)
+        let prompt = context + "\n问题：" + q.text
+        try session.verifyOutbound([prompt])
+        let upstream = client.stream([.system(Self.askPrompt), .user(prompt)])
         return AsyncThrowingStream { cont in
             let t = Task {
                 do {
+                    var rehydrator = session.makeStreamRehydrator()
                     var acc = ""
                     for try await d in upstream {
-                        acc += d
-                        cont.yield(red.rehydrate(acc))
+                        acc += rehydrator.feed(d)
+                        cont.yield(acc)
                     }
+                    acc += rehydrator.finish()
+                    cont.yield(acc)
                     cont.finish()
                 } catch { cont.finish(throwing: error) }
             }
