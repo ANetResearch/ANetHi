@@ -1,5 +1,6 @@
 import Foundation
 import HiCore
+import HiDesign
 import HiLLM
 import Observation
 import OSLog
@@ -22,6 +23,10 @@ final class AppModel {
     var focusInputToken = 0     // 变化时首页输入框获得焦点
     var showMemory = false
     var showActivity = false
+    var showSettings = false
+    let toaster = Toaster()
+    var debugAsk: String?
+    var debugOpenFirst = false
 
     init() {
         do {
@@ -36,6 +41,9 @@ final class AppModel {
         installRuntime()
         rebuildBrain()
         reload()
+        #if DEBUG
+        applyDebugLaunchArguments()
+        #endif
     }
 
     /// 设置变化后重建模型客户端。

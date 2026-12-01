@@ -1,4 +1,5 @@
 import AppIntents
+import HiDesign
 import SwiftUI
 
 @main
@@ -8,7 +9,9 @@ struct ANetHiApp: App {
 
     var body: some Scene {
         WindowGroup {
-            HiView()
+            root
+                .tint(Color.sh.primary)
+                .background(Color.sh.background)
                 .environment(model)
                 .onChange(of: phase) { _, p in if p == .active { model.onActive() } }
                 .task { if SelfTest.requested { await SelfTest.run(model: model) } }
@@ -24,7 +27,19 @@ struct ANetHiApp: App {
         }
     }
 
+    @ViewBuilder private var root: some View {
+        #if DEBUG
+        if let i = ProcessInfo.processInfo.arguments.firstIndex(of: "-HiRoute"),
+           i + 1 < ProcessInfo.processInfo.arguments.count, ProcessInfo.processInfo.arguments[i + 1] == "icons" {
+            IconGalleryView()
+        } else { HiView() }
+        #else
+        HiView()
+        #endif
+    }
+
     init() {
+        HiDesign.bootstrap()
         HiShortcuts.updateAppShortcutParameters()
     }
 }

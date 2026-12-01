@@ -1,0 +1,153 @@
+import SwiftUI
+
+/// shadcn Card：rounded-xl border bg-card shadow-sm。
+public struct ShCardModifier: ViewModifier {
+    var padding: CGFloat
+    var fill: Color
+    public func body(content: Content) -> some View {
+        content
+            .padding(padding)
+            .background { RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous).fill(fill).shShadow(.sm) }   // 阴影只作用于底板，不投到文字上
+            .overlay(RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous).strokeBorder(Color.sh.border, lineWidth: 1))
+    }
+}
+
+public extension View {
+    func shCard(padding: CGFloat = ShSpace.s4, fill: Color = Color.sh.card) -> some View {
+        modifier(ShCardModifier(padding: padding, fill: fill))
+    }
+}
+
+public struct ShCard<Content: View>: View {
+    let content: Content
+    var padding: CGFloat
+    public init(padding: CGFloat = ShSpace.s4, @ViewBuilder content: () -> Content) { self.padding = padding; self.content = content() }
+    public var body: some View {
+        content.frame(maxWidth: .infinity, alignment: .leading).shCard(padding: padding)
+    }
+}
+
+public struct ShCardHeader: View {
+    let title: String
+    let description: String?
+    public init(_ title: String, description: String? = nil) { self.title = title; self.description = description }
+    public var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title).font(.sh(.base, .semibold)).foregroundStyle(Color.sh.cardForeground)
+            if let description { Text(description).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground) }
+        }
+    }
+}
+
+public struct ShSeparator: View {
+    var vertical = false
+    public init(vertical: Bool = false) { self.vertical = vertical }
+    public var body: some View {
+        Rectangle().fill(Color.sh.border)
+            .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
+            .accessibilityHidden(true)
+    }
+}
+
+/// shadcn Badge：rounded-full border px-2 py-0.5 text-xs font-medium。
+public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive, brand }
+
+public struct ShBadge: View {
+    let text: String
+    let icon: LucideIcon?
+    let variant: ShBadgeVariant
+    public init(_ text: String, icon: LucideIcon? = nil, variant: ShBadgeVariant = .default) { self.text = text; self.icon = icon; self.variant = variant }
+    public var body: some View {
+        HStack(spacing: 4) {
+            if let icon { Icon(icon, size: 12) }
+            Text(text).lineLimit(1)
+        }
+        .font(.sh(.xs, .medium))
+        .foregroundStyle(fg)
+        .padding(.horizontal, 8).padding(.vertical, 2)
+        .background(bg, in: Capsule())
+        .overlay { if variant == .outline { Capsule().strokeBorder(Color.sh.border) } }
+    }
+    private var fg: Color {
+        switch variant {
+        case .default: Color.sh.primaryForeground
+        case .secondary: Color.sh.secondaryForeground
+        case .outline: Color.sh.foreground
+        case .destructive, .brand: .white
+        }
+    }
+    private var bg: Color {
+        switch variant {
+        case .default: Color.sh.primary
+        case .secondary: Color.sh.secondary
+        case .outline: .clear
+        case .destructive: Color.sh.destructive
+        case .brand: Color.sh.brand
+        }
+    }
+}
+
+/// shadcn Skeleton：animate-pulse bg-accent rounded-md。
+public struct ShSkeleton: View {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    var width: CGFloat?
+    var height: CGFloat
+    var radius: CGFloat
+    @State private var dim = false
+    public init(width: CGFloat? = nil, height: CGFloat = 16, radius: CGFloat = ShRadius.md) { self.width = width; self.height = height; self.radius = radius }
+    public var body: some View {
+        RoundedRectangle(cornerRadius: radius, style: .continuous)
+            .fill(Color.sh.accent)
+            .frame(width: width, height: height)
+            .opacity(dim ? 0.5 : 1)
+            .onAppear { if !reduce { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true } } }
+            .accessibilityHidden(true)
+    }
+}
+
+/// shadcn Avatar：圆形，图片或 fallback 文字。
+public struct ShAvatar<Content: View>: View {
+    var size: CGFloat
+    let content: Content
+    public init(size: CGFloat = 32, @ViewBuilder content: () -> Content) { self.size = size; self.content = content() }
+    public var body: some View {
+        content.frame(width: size, height: size).background(Color.sh.muted).clipShape(Circle())
+    }
+}
+
+/// shadcn Alert：grid 图标 + 标题 + 描述。
+public struct ShAlert: View {
+    let icon: LucideIcon
+    let title: String
+    let message: String?
+    let destructive: Bool
+    public init(_ title: String, message: String? = nil, icon: LucideIcon = .info, destructive: Bool = false) {
+        self.title = title; self.message = message; self.icon = icon; self.destructive = destructive
+    }
+    public var body: some View {
+        HStack(alignment: .top, spacing: 12) {
+            Icon(icon, size: 16).padding(.top, 2)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.sh(.sm, .medium))
+                if let message { Text(message).font(.sh(.sm)).foregroundStyle(destructive ? Color.sh.destructive.opacity(0.9) : Color.sh.mutedForeground) }
+            }
+            Spacer(minLength: 0)
+        }
+        .foregroundStyle(destructive ? Color.sh.destructive : Color.sh.cardForeground)
+        .padding(.horizontal, 16).padding(.vertical, 12)
+        .background(Color.sh.card, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous).strokeBorder(Color.sh.border))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// Kbd：等宽小徽标。
+public struct ShKbd: View {
+    let text: String
+    public init(_ text: String) { self.text = text }
+    public var body: some View {
+        Text(text).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
+            .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
+            .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous))
+    }
+}

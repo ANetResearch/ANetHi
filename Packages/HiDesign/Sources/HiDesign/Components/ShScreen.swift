@@ -1,0 +1,100 @@
+import SwiftUI
+import UIKit
+
+/// 页面骨架：隐藏系统导航栏，用 shadcn 风格页头（返回 ghost icon 按钮 + 标题 + 右侧操作）。
+public struct ShScreen<Trailing: View, Content: View>: View {
+    @Environment(\.dismiss) private var dismiss
+    let title: String
+    let showsBack: Bool
+    let trailing: Trailing
+    let content: Content
+    public init(_ title: String, showsBack: Bool = true, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.title = title; self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
+    }
+    public var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 4) {
+                if showsBack {
+                    Button { dismiss() } label: { Icon(.chevronLeft, size: 20) }
+                        .buttonStyle(.sh(.ghost, size: .icon))
+                        .accessibilityLabel("返回")
+                }
+                Text(title).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
+                    .accessibilityAddTraits(.isHeader)
+                    .padding(.leading, showsBack ? 0 : 20)
+                Spacer()
+                trailing
+            }
+            .padding(.horizontal, 8).frame(minHeight: 52)
+            ShSeparator()
+            content
+        }
+        .background(Color.sh.background)
+        .navigationBarBackButtonHidden()
+        .background(SwipeBackEnabler())
+        .toolbar(.hidden, for: .navigationBar)
+    }
+}
+
+public extension ShScreen where Trailing == EmptyView {
+    init(_ title: String, showsBack: Bool = true, @ViewBuilder content: () -> Content) {
+        self.init(title, showsBack: showsBack, trailing: { EmptyView() }, content: content)
+    }
+}
+
+/// 隐藏系统导航栏后保留边缘右滑返回。
+extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
+    open override func viewDidLoad() {
+        super.viewDidLoad()
+        interactivePopGestureRecognizer?.delegate = self
+    }
+    public func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
+}
+
+/// 空状态（shadcn Empty）。
+public struct ShEmpty: View {
+    let icon: LucideIcon, title: String, message: String
+    public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = title; self.message = message }
+    public var body: some View {
+        VStack(spacing: 12) {
+            Icon(icon, size: 20).foregroundStyle(Color.sh.foreground)
+                .frame(width: 40, height: 40)
+                .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
+            Text(title).font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
+            Text(message).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+        }
+        .padding(32).frame(maxWidth: 320)
+        .accessibilityElement(children: .combine)
+    }
+}
+
+public extension View {
+    /// 持续旋转（loader）。减弱动效时静止。
+    func spinning(_ active: Bool) -> some View { modifier(Spinning(active: active)) }
+}
+
+private struct Spinning: ViewModifier {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    let active: Bool
+    @State private var angle = 0.0
+    func body(content: Content) -> some View {
+        content.rotationEffect(.degrees(angle))
+            .onChange(of: active, initial: true) { _, on in
+                if on && !reduce { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { angle = 360 } }
+                else { withAnimation(nil) { angle = 0 } }
+            }
+    }
+}
+
+/// 隐藏系统返回按钮后仍保留侧滑返回手势（规格 §9：保留系统手势）。
+private struct SwipeBackEnabler: UIViewControllerRepresentable {
+    func makeUIViewController(context: Context) -> Probe { Probe() }
+    func updateUIViewController(_ vc: Probe, context: Context) {}
+    final class Probe: UIViewController {
+        override func viewDidAppear(_ animated: Bool) {
+            super.viewDidAppear(animated)
+            navigationController?.interactivePopGestureRecognizer?.delegate = nil
+            navigationController?.interactivePopGestureRecognizer?.isEnabled = (navigationController?.viewControllers.count ?? 0) > 1
+        }
+    }
+}

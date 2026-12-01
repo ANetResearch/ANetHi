@@ -1,4 +1,5 @@
 import HiCore
+import HiDesign
 import SwiftUI
 
 /// Memory：统一时间线 + Ask your memory。
@@ -7,40 +8,74 @@ struct MemoryView: View {
     @State private var query = ""
     @State private var results: [MemoryItem]?
     @State private var asking: String?
+    @State private var detail: MemoryItem?
+    @FocusState private var searchFocus: Bool
 
     var body: some View {
+        ShScreen("Memory", trailing: { ShCountBadge(model.items.count).padding(.trailing, 12) }) {
+            VStack(spacing: 0) {
+                searchField.padding(.horizontal, 16).padding(.vertical, 12)
+                list
+            }
+        }
+        .navigationDestination(item: $detail) { MemoryDetailView(item: $0) }
+        .sheet(item: Binding(get: { asking.map { AskID(q: $0) } }, set: { asking = $0?.q })) { AskSheet(question: $0.q).shSheet() }
+        .onAppear {
+            #if DEBUG
+            if model.debugOpenFirst { model.debugOpenFirst = false; detail = model.items.first }
+            #endif
+        }
+    }
+
+    private var searchField: some View {
+        HStack(spacing: 8) {
+            Icon(.search, size: 16).foregroundStyle(Color.sh.mutedForeground)
+            TextField("", text: $query, prompt: Text("Ask your memory…").foregroundStyle(Color.sh.mutedForeground))
+                .focused($searchFocus)
+                .submitLabel(.search)
+                .onSubmit {
+                    let q = query.trimmingCharacters(in: .whitespaces)
+                    guard !q.isEmpty else { return }
+                    if q.count > 6 || q.contains("?") || q.contains("？") { asking = q } else { results = (try? model.vault.search(q)) ?? [] }
+                }
+                .onChange(of: query) { _, q in
+                    if q.isEmpty { results = nil } else { results = (try? model.vault.search(q)) ?? [] }
+                }
+            if !query.isEmpty {
+                Button { query = "" } label: { Icon(.x, size: 14) }
+                    .buttonStyle(.sh(.ghost, size: .iconSm)).accessibilityLabel("清除")
+                    .transition(.opacity)
+            }
+        }
+        .shField(focused: searchFocus)
+        .motion(Motion.smoothOut(Motion.fast), value: query.isEmpty)
+    }
+
+    private var list: some View {
         List {
             if let results {
-                Section("搜索结果 · \(results.count)") {
-                    ForEach(results) { row($0) }
-                }
+                Section { ForEach(results) { row($0) } } header: { ShSectionLabel("搜索结果 · \(results.count)") }
             } else {
                 ForEach(grouped, id: \.0) { day, items in
-                    Section(day) { ForEach(items) { row($0) } }
-                }
-                if model.items.isEmpty {
-                    ContentUnavailableView("还没有记忆", systemImage: "sparkles",
-                                           description: Text("在首页说一句、分享一个链接、或者截个屏，都会出现在这里。"))
+                    Section { ForEach(items) { row($0) } } header: { ShSectionLabel(day) }
                 }
             }
         }
-        .listStyle(.insetGrouped)
-        .navigationTitle("Memory")
-        .searchable(text: $query, prompt: "Ask your memory…")
-        .onSubmit(of: .search) {
-            let q = query.trimmingCharacters(in: .whitespaces)
-            guard !q.isEmpty else { return }
-            if q.count > 6 || q.contains("?") || q.contains("？") { asking = q } else { results = (try? model.vault.search(q)) ?? [] }
+        .shList()
+        .overlay {
+            if results == nil && model.items.isEmpty {
+                ShEmpty(icon: .sparkles, title: "还没有记忆", message: "在首页说一句、分享一个链接、或者截个屏，都会出现在这里。")
+            }
         }
-        .onChange(of: query) { _, q in
-            if q.isEmpty { results = nil } else { results = (try? model.vault.search(q)) ?? [] }
-        }
-        .sheet(item: Binding(get: { asking.map { AskID(q: $0) } }, set: { asking = $0?.q })) { AskSheet(question: $0.q) }
+        .motion(Motion.smoothOut(Motion.base), value: model.items.map(\.id))
         .refreshable { model.onActive() }
     }
 
     private func row(_ m: MemoryItem) -> some View {
-        NavigationLink { MemoryDetailView(item: m) } label: { MemoryRow(item: m) }
+        Button { detail = m } label: { MemoryRow(item: m) }
+            .buttonStyle(RowPressStyle())
+            .shListRow()
+            .transition(.blurFade(blur: Motion.blurSm, dy: 8))
             .swipeActions { Button("删除", role: .destructive) { model.delete(m) } }
     }
 
@@ -60,39 +95,39 @@ struct MemoryView: View {
 
 private struct AskID: Identifiable { let q: String; var id: String { q } }
 
+struct RowPressStyle: ButtonStyle {
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
+            .background(configuration.isPressed ? Color.sh.accent : .clear, in: RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous))
+            .motion(Motion.smoothOut(Motion.fast), value: configuration.isPressed)
+    }
+}
+
 struct MemoryRow: View {
     let item: MemoryItem
     var body: some View {
-        HStack(alignment: .top, spacing: 12) {
-            Image(systemName: item.kind.icon)
-                .frame(width: 30, height: 30)
-                .background(.quaternary.opacity(0.6), in: .rect(cornerRadius: 8))
-            VStack(alignment: .leading, spacing: 3) {
-                Text(item.title).font(.body.weight(.medium)).lineLimit(2)
-                HStack(spacing: 6) {
-                    Text(item.capturedAt, format: .dateTime.hour().minute())
-                    Text("·")
-                    Text(item.kind.label)
-                    if let h = item.url.flatMap({ URL(string: $0)?.host() }) { Text("· \(h)").lineLimit(1) }
-                }
-                .font(.caption).foregroundStyle(.secondary)
-            }
+        ShRow(icon: item.kind.glyph, title: item.title, subtitle: subtitle) {
+            Icon(.chevronRight, size: 14).foregroundStyle(Color.sh.mutedForeground)
         }
-        .padding(.vertical, 2)
+    }
+    private var subtitle: String {
+        var parts = [item.capturedAt.formatted(.dateTime.hour().minute()), item.kind.label]
+        if let h = item.url.flatMap({ URL(string: $0)?.host() }) { parts.append(h) }
+        return parts.joined(separator: " · ")
     }
 }
 
 extension MemoryItem.Kind {
-    var icon: String {
+    var glyph: LucideIcon {
         switch self {
-        case .text: "text.alignleft"
-        case .voice: "waveform"
-        case .screenshot: "camera.viewfinder"
-        case .screenNarration: "rectangle.dashed.badge.record"
-        case .photo: "camera"
-        case .link: "link"
-        case .file: "doc"
-        case .agentResult: "bolt.horizontal"
+        case .text: .fileText
+        case .voice: .audioLines
+        case .screenshot: .scanText
+        case .screenNarration: .screenShare
+        case .photo: .camera
+        case .link: .link
+        case .file: .upload
+        case .agentResult: .zap
         }
     }
 
@@ -117,28 +152,48 @@ struct AskSheet: View {
     @State private var answer = ""
     @State private var citations: [MemoryItem] = []
     @State private var error: String?
+    @State private var detail: MemoryItem?
 
     var body: some View {
         NavigationStack {
-            List {
-                Section { Text(question).font(.headline) }
-                Section("回答") {
-                    if answer.isEmpty && error == nil { ProgressView() }
-                    if !answer.isEmpty { Text(answer).textSelection(.enabled) }
-                    if let error { Text(error).foregroundStyle(.red).font(.footnote) }
-                }
-                if !citations.isEmpty {
-                    Section("引用") {
-                        ForEach(Array(citations.enumerated()), id: \.element.id) { i, m in
-                            NavigationLink { MemoryDetailView(item: m) } label: {
-                                HStack { Text("[\(i + 1)]").font(.caption.monospaced()); MemoryRow(item: m) }
+            ShScreen("Ask Memory", showsBack: false) {
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 16) {
+                        Text(question).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
+                        VStack(alignment: .leading, spacing: 8) {
+                            ShSectionLabel("回答")
+                            if answer.isEmpty && error == nil {
+                                VStack(alignment: .leading, spacing: 8) {
+                                    ShSkeleton(height: 14); ShSkeleton(height: 14); ShSkeleton(width: 180, height: 14)
+                                }
+                                .transition(.opacity)
+                            }
+                            if !answer.isEmpty { Text((try? AttributedString(markdown: answer, options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace))) ?? AttributedString(answer)).font(.sh(.sm)).lineSpacing(4).textSelection(.enabled).foregroundStyle(Color.sh.foreground) }
+                            if let error { ShAlert("检索提示", message: error, icon: .circleAlert, destructive: false) }
+                        }
+                        if !citations.isEmpty {
+                            VStack(alignment: .leading, spacing: 4) {
+                                ShSectionLabel("引用")
+                                ForEach(Array(citations.enumerated()), id: \.element.id) { i, m in
+                                    Button { detail = m } label: {
+                                        HStack(spacing: 8) {
+                                            ShKbd("\(i + 1)")
+                                            MemoryRow(item: m)
+                                        }
+                                    }
+                                    .buttonStyle(RowPressStyle())
+                                    .transition(.blurFade(dy: 8))
+                                    if i < citations.count - 1 { ShSeparator() }
+                                }
                             }
                         }
                     }
+                    .padding(16)
                 }
+                .motion(value: answer.isEmpty)
+                .motion(Motion.smoothOut(Motion.medium), value: citations.count)
             }
-            .navigationTitle("Ask Memory")
-            .navigationBarTitleDisplayMode(.inline)
+            .navigationDestination(item: $detail) { MemoryDetailView(item: $0) }
         }
         .task { await run() }
     }

@@ -1,41 +1,68 @@
 import HiCore
+import HiDesign
+import Observation
+import SwiftUI
 import UIKit
 import UniformTypeIdentifiers
 
 /// Hi Share：默认直接保存，不要标题、不要文件夹、不要确认页（R1）。
 /// 只写 App Group spool，不联网、不开数据库；主 App 下次前台时入库（R8）。
+/// 反馈卡用 HiDesign（shadcn Card + Lucide 图标 + 成功对勾绘制）。
+@Observable
+final class ShareState {
+    enum Phase { case saving, saved, empty }
+    var phase: Phase = .saving
+}
+
+struct ShareCard: View {
+    let state: ShareState
+    @State private var appear = false
+    var body: some View {
+        VStack(spacing: 12) {
+            ZStack {
+                switch state.phase {
+                case .saving: Icon(.loaderCircle, size: 28).spinning(true).foregroundStyle(Color.sh.mutedForeground)
+                case .saved: AnimatedCheck(size: 28)
+                case .empty: Icon(.circleAlert, size: 28).foregroundStyle(Color.sh.mutedForeground)
+                }
+            }
+            .frame(height: 28)
+            Text(label).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground)
+                .id(state.phase).transition(.blurFade(dy: 4))
+        }
+        .frame(width: 240, height: 120)
+        .background(Color.sh.card, in: RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous))
+        .overlay(RoundedRectangle(cornerRadius: ShRadius.xl, style: .continuous).strokeBorder(Color.sh.border))
+        .shShadow(.lg)
+        .scaleEffect(appear ? 1 : 0.96).opacity(appear ? 1 : 0)
+        .animation(Motion.smoothOut(Motion.base), value: appear)
+        .animation(Motion.smoothOut(Motion.base), value: state.phase)
+        .onAppear { appear = true }
+    }
+    private var label: String {
+        switch state.phase { case .saving: "正在保存到 ANet Hi…"; case .saved: "已存入 ANet Hi"; case .empty: "没有可保存的内容" }
+    }
+}
+
 final class ShareViewController: UIViewController {
-    private let label = UILabel()
-    private let icon = UIImageView(image: UIImage(systemName: "checkmark.circle.fill"))
+    private let state = ShareState()
 
     override func viewDidLoad() {
         super.viewDidLoad()
+        HiDesign.bootstrap()
         view.backgroundColor = .clear
-        let card = UIView()
-        card.backgroundColor = .secondarySystemBackground
-        card.layer.cornerRadius = 22
-        card.translatesAutoresizingMaskIntoConstraints = false
-        icon.tintColor = .systemGreen
-        icon.translatesAutoresizingMaskIntoConstraints = false
-        icon.alpha = 0
-        label.text = "正在保存到 ANet Hi…"
-        label.font = .preferredFont(forTextStyle: .headline)
-        label.translatesAutoresizingMaskIntoConstraints = false
-        view.addSubview(card)
-        card.addSubview(icon)
-        card.addSubview(label)
+        let host = UIHostingController(rootView: ShareCard(state: state))
+        host.view.backgroundColor = .clear
+        addChild(host)
+        host.view.translatesAutoresizingMaskIntoConstraints = false
+        view.addSubview(host.view)
         NSLayoutConstraint.activate([
-            card.centerXAnchor.constraint(equalTo: view.centerXAnchor),
-            card.centerYAnchor.constraint(equalTo: view.centerYAnchor),
-            card.widthAnchor.constraint(equalToConstant: 240),
-            card.heightAnchor.constraint(equalToConstant: 120),
-            icon.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-            icon.topAnchor.constraint(equalTo: card.topAnchor, constant: 22),
-            icon.widthAnchor.constraint(equalToConstant: 36),
-            icon.heightAnchor.constraint(equalToConstant: 36),
-            label.centerXAnchor.constraint(equalTo: card.centerXAnchor),
-            label.topAnchor.constraint(equalTo: icon.bottomAnchor, constant: 12),
+            host.view.centerXAnchor.constraint(equalTo: view.centerXAnchor),
+            host.view.centerYAnchor.constraint(equalTo: view.centerYAnchor),
+            host.view.widthAnchor.constraint(equalToConstant: 260),
+            host.view.heightAnchor.constraint(equalToConstant: 150),
         ])
+        host.didMove(toParent: self)
     }
 
     override func viewDidAppear(_ animated: Bool) {
@@ -51,9 +78,8 @@ final class ShareViewController: UIViewController {
         } catch {
             NSLog("HiShare failed: \(error)")
         }
-        label.text = ok ? "已存入 ANet Hi" : "没有可保存的内容"
-        UIView.animate(withDuration: 0.2) { self.icon.alpha = ok ? 1 : 0 }
-        try? await Task.sleep(for: .milliseconds(ok ? 650 : 1200))
+        state.phase = ok ? .saved : .empty
+        try? await Task.sleep(for: .milliseconds(ok ? 800 : 1200))
         extensionContext?.completeRequest(returningItems: nil)
     }
 }

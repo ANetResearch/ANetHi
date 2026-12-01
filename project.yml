@@ -22,6 +22,8 @@ settings:
 packages:
   HiKit:
     path: Packages/HiKit
+  HiDesign:
+    path: Packages/HiDesign
 targets:
   ANetHi:
     type: application
@@ -31,11 +33,13 @@ targets:
       - Shared
       - path: App/Resources
         optional: true
+      - Assets/Icons.xcassets
     dependencies:
       - package: HiKit
         product: HiCore
       - package: HiKit
         product: HiLLM
+      - package: HiDesign
       - target: HiShare
       - target: HiWidgets
     entitlements:
@@ -76,6 +80,7 @@ targets:
     dependencies:
       - package: HiKit
         product: HiCore
+      - package: HiDesign
     entitlements:
       path: Extensions/Share/HiShare.entitlements
       properties:
@@ -108,9 +113,11 @@ targets:
     sources:
       - Extensions/Widgets
       - Shared
+      - Assets/Icons.xcassets
     dependencies:
       - package: HiKit
         product: HiCore
+      - package: HiDesign
     entitlements:
       path: Extensions/Widgets/HiWidgets.entitlements
       properties:
