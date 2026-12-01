@@ -11,6 +11,7 @@
 #   scripts/mac.sh log-device [secs]    抓真机上 ANet Hi 的日志
 #   scripts/mac.sh provision [--app-groups]  用 ASC API 建 App ID/描述文件
 #   scripts/mac.sh shot-device [png]    真机截屏回传
+#   scripts/mac.sh selftest [secs]      真机自检（记忆库/App Group/LLM/中文转写/OCR/SCK…）
 #   scripts/mac.sh sh '<cmd>'           在 Mac 工程目录执行任意命令
 set -euo pipefail
 HOST="${ANETHI_MAC:-mac}"
@@ -51,10 +52,10 @@ sync() {
 # 真机签名：App Store Connect API Key（自动注册设备/生成描述文件）+ 独立钥匙串（避开 SSH 下锁住的登录钥匙串）。
 SIGN_PRE='KC=$HOME/Library/Keychains/anethi-signing.keychain-db; security unlock-keychain -p "$(cat ~/.config/anethi/keychain-pass)" $KC; security default-keychain -d user -s $KC; trap "security default-keychain -d user -s $HOME/Library/Keychains/login.keychain-db" EXIT;'
 # 描述文件由 scripts/asc_provision.py 用 ASC API 生成（新设备/新能力后重跑：scripts/mac.sh provision）。
-# App Group 在开发者网站建好并关联前，设 ANETHI_NO_APPGROUP=1（默认）去掉 entitlements。
+# 若 App Group 不可用（新团队/新环境），设 ANETHI_NO_APPGROUP=1 去掉 entitlements。
 ASC_AUTH="OTHER_CODE_SIGN_FLAGS=--keychain=\$HOME/Library/Keychains/anethi-signing.keychain-db"
 GEN="xcodegen generate --quiet"
-if [[ "${ANETHI_NO_APPGROUP:-1}" == 1 ]]; then
+if [[ "${ANETHI_NO_APPGROUP:-0}" == 1 ]]; then
   GEN="$GEN && for f in App/ANetHi.entitlements Extensions/Share/HiShare.entitlements Extensions/Widgets/HiWidgets.entitlements; do printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict/></plist>' > \$f; done"
 fi
 
@@ -94,6 +95,10 @@ case "${1:-}" in
     shot="${2:-$ART/device.png}"
     remote "xcrun devicectl device capture screenshot --device $DEVICE --destination /tmp/anethi-dev.png >/dev/null 2>&1 || xcrun devicectl device screenshot --device $DEVICE /tmp/anethi-dev.png"
     scp -q "$HOST:/tmp/anethi-dev.png" "$shot" && echo "screenshot: $shot" ;;
+  selftest)   # 真机自检：推送测试素材 → 带 --selftest 启动 → 读控制台
+    remote "mkdir -p /tmp/st && cd /tmp/st && { [ -f selftest-zh.m4a ] || { say -v Tingting -o zh.aiff '明天下午三点和 AutoDL 讨论抢占式推理的 KV Cache 共享方案，然后让办公室的 Agent 把代码拉下来测一下。' && afconvert -f m4af -d aac zh.aiff selftest-zh.m4a; }; }
+      for f in selftest-zh.m4a selftest-ocr.png; do [ -f \$f ] && xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source \$f --destination Documents/\$f >/dev/null 2>&1; done
+      timeout ${2:-120} xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE --selftest 2>&1 | grep -E 'SELFTEST' " || true ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
