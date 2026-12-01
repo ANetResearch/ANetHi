@@ -36,6 +36,8 @@ struct ANetHiApp: App {
             IconGalleryView()
         } else if route == "note-gallery" {
             NoteGalleryView()
+        } else if CommandGalleryRoute.requested {      // WP4 画廊（App/Sources/Command/CommandGallery.swift）
+            CommandGalleryView()
         } else { HiView() }
         #else
         HiView()
