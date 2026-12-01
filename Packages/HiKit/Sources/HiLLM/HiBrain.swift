@@ -90,7 +90,55 @@ public struct HiBrain: Sendable {
     用与用户问题相同的语言回答（中文问题用中文，英文问题用英文），简洁。占位符（形如 ⟦PHONE_1⟧）原样保留。
     """
 
-    /// 检索 + 回答。片段先脱敏再发送；回答在本机复敏。
+    /// Ask 事件流（§9.4）：`citations` → `text` 增量 → `privacy` → 结束；失败 `failed`。
+    /// 占位符映射只在本函数内存里，事件里只有计数。
+    public func askEvents(_ question: String, vault: Vault, range: ClosedRange<Date>? = nil, limit: Int = 8) -> AsyncStream<AskEvent> {
+        AsyncStream { cont in
+            let t = Task {
+                do {
+                    let hits = try retrieve(question, vault: vault, limit: limit, range: range)
+                    cont.yield(.citations(hits.map(\.id)))
+                    let session = makeSession()
+                    var context = ""
+                    var used = 0, blocked = 0
+                    for (i, m) in hits.enumerated() {
+                        let date = ISO8601DateFormatter.string(from: m.capturedAt, timeZone: .current, formatOptions: [.withFullDate, .withTime, .withColonSeparatorInTime])
+                        let body = String([m.userText, m.contentText, m.url].compactMap { $0 }.joined(separator: "\n").prefix(1200))
+                        let r = try await session.redact("《\(m.title)》\n" + body)
+                        if !allowSensitive, r.hasSensitive {
+                            blocked += 1
+                            context += "[\(i + 1)] \(date) \(m.kind.rawValue)（含敏感信息，按用户设置未发送内容）\n\n"
+                            continue
+                        }
+                        used += 1
+                        context += "[\(i + 1)] \(date) \(m.kind.rawValue) \(r.text)\n\n"
+                    }
+                    let q = try await session.redact(question)
+                    let prompt = context + "\n问题：" + q.text
+                    try session.verifyOutbound([prompt])
+                    var rehydrator = session.makeStreamRehydrator()
+                    for try await d in client.stream([.system(Self.askPrompt), .user(prompt)]) {
+                        let chunk = rehydrator.feed(d)
+                        if !chunk.isEmpty { cont.yield(.text(chunk)) }
+                    }
+                    let tail = rehydrator.finish()
+                    if !tail.isEmpty { cont.yield(.text(tail)) }
+                    cont.yield(.privacy(used: used, redacted: session.findings.count, blocked: blocked, model: client.config.fastModel))
+                } catch is CancellationError {
+                } catch is OutboundViolation {
+                    cont.yield(.failed(.blocked))
+                } catch let e as URLError {
+                    cont.yield(.failed([.notConnectedToInternet, .networkConnectionLost, .timedOut].contains(e.code) ? .offline : .other))
+                } catch {
+                    cont.yield(.failed(.other))
+                }
+                cont.finish()
+            }
+            cont.onTermination = { _ in t.cancel() }
+        }
+    }
+
+    /// 检索 + 回答（旧 API，累计文本）。片段先脱敏再发送；回答在本机复敏。
     public func ask(_ question: String, vault: Vault, limit: Int = 8) async throws -> AsyncThrowingStream<String, Error> {
         let hits = try retrieve(question, vault: vault, limit: limit)
         let session = makeSession()
@@ -129,7 +177,7 @@ public struct HiBrain: Sendable {
     }
 
     /// 检索：整句 + 关键词，合并去重。
-    public func retrieve(_ question: String, vault: Vault, limit: Int) throws -> [MemoryItem] {
+    public func retrieve(_ question: String, vault: Vault, limit: Int, range: ClosedRange<Date>? = nil) throws -> [MemoryItem] {
         var seen = Set<String>()
         var out: [MemoryItem] = []
         let stop: Set<String> = ["我们", "之前", "是不是", "什么", "时候", "一下", "那个", "这个", "怎么", "当时",
@@ -137,10 +185,10 @@ public struct HiBrain: Sendable {
         var terms = [question]
         terms += question.components(separatedBy: CharacterSet(charactersIn: " ，。？！,.?!、的了吗呢")).filter { $0.count >= 2 && !stop.contains($0) }
         for t in terms {
-            for m in (try? vault.search(t, limit: limit)) ?? [] where seen.insert(m.id).inserted { out.append(m) }
+            for m in (try? vault.search(t, limit: limit, range: range)) ?? [] where seen.insert(m.id).inserted { out.append(m) }
             if out.count >= limit { break }
         }
-        if out.isEmpty { out = Array(try vault.recent(limit: limit)) }
+        if out.isEmpty, range == nil { out = Array(try vault.recent(limit: limit)) }
         return Array(out.prefix(limit))
     }
 }

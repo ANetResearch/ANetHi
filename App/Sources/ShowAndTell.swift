@@ -12,6 +12,10 @@ final class ShowAndTell {
     private(set) var startedAt: Date?
     var onFinished: ((MemoryItem) -> Void)?
     var onError: ((String) -> Void)?
+    /// 非错误的提示（批注文案）：取消 `已取消 · 没有录屏`、不支持 `这台设备不能录屏`。UI 据此让条淡出/消失。
+    var onNotice: ((String) -> Void)?
+    /// 被系统打断后仍保存了已录部分：(记忆 id, 批注文案)。
+    var onAnnotate: ((String, String) -> Void)?
 
     #if os(iOS) && !targetEnvironment(simulator)
     private var engine: AnyObject?
@@ -26,12 +30,20 @@ final class ShowAndTell {
 
     func start(vault: Vault) {
         #if os(iOS) && !targetEnvironment(simulator)
-        guard #available(iOS 27, *) else { onError?(String(localized: "Show & Tell requires iOS 27", comment: "Error")); return }
+        guard #available(iOS 27, *) else { onNotice?(String(localized: "This device can’t record the screen", table: "Core", comment: "Annotation when Show & Tell is unsupported (simulator or old OS)")); return }
         let e = SCKEngine(vault: vault)
         e.onStarted = { [weak self] in self?.isRecording = true; self?.startedAt = Date() }
-        e.onFinished = { [weak self] item in
+        e.onFinished = { [weak self] item, interruptedAfter in
             self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
             self?.onFinished?(item)
+            if let t = interruptedAfter {
+                self?.onAnnotate?(item.id, String(localized: "Interrupted · saved first \(VoiceRecorder.clock(t))", table: "Core", comment: "Annotation on a slip cut short by a call or the system; argument is a mm:ss duration"))
+            }
+        }
+        e.onSaved = { [weak self] item in self?.onFinished?(item) }
+        e.onCancelled = { [weak self] in
+            self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
+            self?.onNotice?(String(localized: "Cancelled · nothing recorded", table: "Core", comment: "Annotation when the system screen-recording picker was cancelled"))
         }
         e.onError = { [weak self] msg in
             self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
@@ -40,7 +52,7 @@ final class ShowAndTell {
         engine = e
         e.presentPicker()
         #else
-        onError?(String(localized: "Show & Tell only works on a real device running iOS 27", comment: "Error"))
+        onNotice?(String(localized: "This device can’t record the screen", table: "Core", comment: "Annotation when Show & Tell is unsupported (simulator or old OS)"))
         #endif
     }
 
@@ -60,8 +72,14 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
 
     let vault: Vault
     var onStarted: (@MainActor () -> Void)?
-    var onFinished: (@MainActor (MemoryItem) -> Void)?
+    var onFinished: (@MainActor (MemoryItem, TimeInterval?) -> Void)?
     var onError: (@MainActor (String) -> Void)?
+    var onCancelled: (@MainActor () -> Void)?
+    /// 视频与关键帧已落盘（理解之前）。
+    var onSaved: (@MainActor (MemoryItem) -> Void)?
+    /// 录制被系统结束（来电等），非用户点停止。
+    private var userStopped = false
+    private var interrupted = false
 
     private var stream: SCStream?
     private var recording: SCRecordingOutput?
@@ -86,6 +104,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
     }
 
     func stop() {
+        userStopped = true
         stream?.stopCapture { [weak self] err in
             if let err { NSLog("HiShowTell stopCapture: \(err)") }
             _ = self
@@ -96,7 +115,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
 
     func contentSharingPicker(_ picker: SCContentSharingPicker, didCancelFor stream: SCStream?) {
         cleanupPicker()
-        Task { @MainActor in self.onError?(String(localized: "Cancelled", comment: "Screen recording cancelled")) }
+        Task { @MainActor in self.onCancelled?() }
     }
 
     func contentSharingPickerStartDidFailWithError(_ error: any Error) {
@@ -145,6 +164,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
 
     func stream(_ stream: SCStream, didStopWithError error: any Error) {
         NSLog("HiShowTell stopped with error: \(error)")
+        if !userStopped { interrupted = true }
         // 录制文件仍会由 recordingOutputDidFinishRecording 收尾。
     }
 
@@ -193,7 +213,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
         Task { @MainActor in
             do {
                 let item = try await self.finish(frames: frames, duration: duration)
-                self.onFinished?(item)
+                self.onFinished?(item, self.interrupted ? duration : nil)
             } catch {
                 self.onError?(String(localized: "Couldn’t save: \(error.localizedDescription)", comment: "Error; argument is system error text"))
             }
@@ -208,18 +228,22 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
         let (vpath, vbytes) = try vault.importFile(outputURL, preferredName: "\(id).mp4", move: false)
         assets.append(.init(role: .original, path: vpath, mime: "video/mp4", bytes: vbytes))
 
-        var ocrParts: [String] = []
         for (i, f) in frames.prefix(40).enumerated() {
             let (p, b) = try vault.importFile(f.url, preferredName: "\(id)-kf\(i).jpg")
             assets.append(.init(role: .keyframe, path: p, mime: "image/jpeg", bytes: b))
-            if let data = try? Data(contentsOf: vault.url(for: assets.last!)), let text = await ScreenshotIngestor.ocr(data) {
-                ocrParts.append("[\(Int(f.t))s] " + text)
-            }
         }
         var item = MemoryItem(id: id, kind: .screenNarration, capturedAt: startedAt, entry: .screenCapture, assets: assets)
-        item.contentText = ocrParts.isEmpty ? nil : ocrParts.joined(separator: "\n\n")    // 屏幕上的东西：第三方内容
         item.title = String(localized: "Show & Tell \(Int(duration.rounded())) sec", comment: "Default title of a Show & Tell memory; argument is duration in seconds")
         item.status = .processing
+        try vault.upsert(item)         // 先落盘：视频与关键帧已在 Vault，理解（OCR/转写）在其后
+        try? vault.setDuration(duration, for: id)
+        onSaved?(item)
+
+        var ocrParts: [String] = []
+        for (f, a) in zip(frames.prefix(40), assets.dropFirst()) {
+            if let data = try? Data(contentsOf: vault.url(for: a)), let text = await ScreenshotIngestor.ocr(data) { ocrParts.append("[\(Int(f.t))s] " + text) }
+        }
+        item.contentText = ocrParts.isEmpty ? nil : ocrParts.joined(separator: "\n\n")    // 屏幕上的东西：第三方内容
         try vault.upsert(item)
 
         // 口述转写：从 mp4 抽音轨再转写。用户说的话才是意图（userText）。
