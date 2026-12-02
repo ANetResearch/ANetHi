@@ -6,6 +6,9 @@ import WidgetKit
 // 控制中心 / 锁屏控件。图标是 Lucide 转出的自定义 SF Symbol（Symbols.xcassets，design ux-v2 D1：
 // 只有 ControlWidget 因系统要求用 symbol 格式；其余界面一律 Lucide 矢量）。无红色：控件用系统着色。
 
+/// 控制中心标签：按 App 内语言查表（§10.4；系统只在重载控件时重新取）。
+func hl(_ key: String) -> String { Bundle.main.hi.localizedString(forKey: key, value: nil, table: nil) }
+
 struct RecordingValue: ControlValueProvider {
     var previewValue: Bool { false }
     func currentValue() async throws -> Bool { HiShared.recordingSince != nil }
@@ -16,9 +19,9 @@ struct RecordControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: HiShared.recordKind, provider: RecordingValue()) { recording in
             ControlWidgetToggle(isOn: recording, action: ToggleRecordingIntent()) {
-                Label("Record", image: recording ? "hi.stop" : "hi.mic")
+                Label(hl("Record"), image: recording ? "hi.stop" : "hi.mic")
             } valueLabel: { on in
-                Text(on ? "Recording" : "Ready")
+                Text(verbatim: hl(on ? "Recording" : "Ready"))
             }
         }
         .displayName("Record with Hi")
@@ -31,7 +34,7 @@ struct TellControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "chat.anet.hi.control.tell") {
             ControlWidgetButton(action: TellHiIntent()) {
-                Label("Tell Hi", image: "hi.monitor-play")
+                Label(hl("Tell Hi"), image: "hi.monitor-play")
             }
         }
         .displayName("Tell Hi")
@@ -44,7 +47,7 @@ struct NoteControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: "chat.anet.hi.control.note") {
             ControlWidgetButton(action: OpenHiNoteIntent()) {
-                Label("Quick note", image: "hi.pen-line")
+                Label(hl("Quick note"), image: "hi.pen-line")
             }
         }
         .displayName("Hi quick note")
@@ -62,9 +65,9 @@ struct LockControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: HiShared.lockKind, provider: LockValue()) { locked in
             ControlWidgetToggle(isOn: locked, action: ToggleLockIntent()) {
-                Label("Lock Hi", image: locked ? "hi.lock" : "hi.lock-open")
+                Label(hl("Lock Hi"), image: locked ? "hi.lock" : "hi.lock-open")
             } valueLabel: { on in
-                Text(on ? "Locked" : "Open")
+                Text(verbatim: hl(on ? "Locked" : "Open"))
             }
         }
         .displayName("Lock Hi")

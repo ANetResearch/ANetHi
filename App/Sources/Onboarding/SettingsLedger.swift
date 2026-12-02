@@ -5,6 +5,8 @@ import Observation
 /// 可经 SETTING 条改写 / 撤销的设置（design ux-v2 §5.17）。raw value 与 `setting_events.key` 一致（夹具用 `cloudAsk`）。
 enum SettingKey: String, CaseIterable {
     case cloudAsk, sensitive, enterKey, launch, marginPlus
+    // UX v3 §6.7（WP3）：语言类 / 字幕 / 问候
+    case language, speech, liveCaptions, smartFix, quietGreeting
 
     var title: String {
         switch self {
@@ -13,6 +15,11 @@ enum SettingKey: String, CaseIterable {
         case .enterKey: L("Return key")
         case .launch: L("On launch")
         case .marginPlus: L("Margin text +1")
+        case .language: V3.strip("set.language")
+        case .speech: V3.strip("set.speech")
+        case .liveCaptions: V3.strip("set.live")
+        case .smartFix: V3.strip("set.smart")
+        case .quietGreeting: V3.strip("set.quiet")
         }
     }
 
@@ -23,6 +30,10 @@ enum SettingKey: String, CaseIterable {
         case .sensitive, .marginPlus: ["on", "off"]
         case .enterKey: ["save", "newline"]
         case .launch: ["record", "keyboard"]
+        case .language: ["en", "zh-Hans"]
+        case .speech: ["auto", "zh", "en"]
+        case .liveCaptions: ["on", "off"]
+        case .smartFix, .quietGreeting: ["off", "on"]
         }
     }
 
@@ -35,6 +46,13 @@ enum SettingKey: String, CaseIterable {
         case (.enterKey, "newline"): L("New line")
         case (.launch, "record"): L("Ready to record")
         case (.launch, "keyboard"): L("Keyboard")
+        case (.language, "en"): V3.strip("lang.en")
+        case (.language, "zh-Hans"): V3.strip("lang.zh")
+        case (.speech, "auto"): V3.strip("val.auto")
+        case (.speech, "zh"): V3.strip("speech.zh")
+        case (.speech, "en"): V3.strip("speech.en")
+        case (.liveCaptions, "on"), (.smartFix, "on"), (.quietGreeting, "on"): V3.strip("val.on")
+        case (.liveCaptions, "off"), (.smartFix, "off"), (.quietGreeting, "off"): V3.strip("val.off")
         default: v
         }
     }
@@ -65,8 +83,17 @@ final class SettingsLedger {
     weak var model: AppModel?
 
     func current(_ key: SettingKey) -> String {
+        switch key {
+        case .language: return LanguageStore.current.rawValue
+        case .speech: return SpeechLanguage.choice.rawValue
+        case .liveCaptions: return StripPrefs.liveCaptions ? "on" : "off"
+        case .smartFix: return StripPrefs.smartFix ? "on" : "off"
+        case .quietGreeting: return HiSharedDefaults.store.bool(forKey: "ui.quietGreeting") ? "on" : "off"
+        default: break
+        }
         guard let s = model?.settings else { return key.values[0] }
         switch key {
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting: return key.values[0]
         case .cloudAsk: switch s.modelSource { case .builtIn: return "on"; case .custom: return "own"; case .local: return "off" }
         case .sensitive: return s.allowSensitive ? "on" : "off"
         case .enterKey: return s.enterKeySaves ? "save" : "newline"
@@ -77,6 +104,14 @@ final class SettingsLedger {
 
     /// 只写值，不留痕（撤销用）。
     private func apply(_ key: SettingKey, _ value: String) {
+        switch key {
+        case .language: LanguageModel.shared.set(AppLanguage(rawValue: value) ?? .en); return
+        case .speech: SpeechLanguage.apply(SpeechLanguage.Choice(rawValue: value) ?? .auto); return
+        case .liveCaptions: StripPrefs.liveCaptions = value == "on"; return
+        case .smartFix: StripPrefs.smartFix = value == "on"; return
+        case .quietGreeting: HiSharedDefaults.store.set(value == "on", forKey: "ui.quietGreeting"); return
+        default: break
+        }
         guard let model else { return }
         let s = model.settings
         switch key {
@@ -85,30 +120,44 @@ final class SettingsLedger {
         case .enterKey: s.enterKeySaves = value == "save"
         case .launch: s.launchToKeyboard = value == "keyboard"
         case .marginPlus: s.marginPlus = value == "on"
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting: break
         }
         if key == .cloudAsk || key == .sensitive { model.rebuildBrain() }
     }
 
     /// 改一个设置并在页内留 SETTING 条。值没变则不留。返回事件 id。
     @discardableResult
-    func change(_ key: SettingKey, to value: String) -> String? {
+    func change(_ key: SettingKey, to value: String, in store: NoteStore? = nil) -> String? {
         guard let model, key.values.contains(value) else { return nil }
         let from = current(key)
         guard from != value else { return nil }
         apply(key, value)
-        return model.noteStore.recordSetting(key: key.rawValue, from: from, to: value)
+        return (store ?? model.noteStore).recordSetting(key: key.rawValue, from: from, to: value)
     }
 
     /// 撤销一条 SETTING：当前值仍是该条写入的值才反向写回（之后又被改过则不动）。
-    func undo(eventID: String, key rawKey: String, from: String, to: String) {
+    func undo(eventID: String, key rawKey: String, from: String, to: String, in store: NoteStore? = nil) {
         guard let model, let key = SettingKey(rawValue: rawKey), current(key) == to else { return }
         apply(key, from)
-        model.noteStore.markSettingUndone(eventID)
+        (store ?? model.noteStore).markSettingUndone(eventID)
     }
 
     /// 该条是否还能撤销。
     func canUndo(key rawKey: String, to: String, undone: Bool) -> Bool {
         guard !undone, let key = SettingKey(rawValue: rawKey) else { return false }
         return current(key) == to
+    }
+}
+
+/// WP3 的设置存取（App Group）。`liveCaptions` / `smartFix` 的真实实现属于 WP2（`HiSettings`）；
+/// 合并时让 WP2 的 getter 读写这两个键即可（`ui.liveCaptions` 缺省开，`ui.smartFix` 缺省关）。
+enum StripPrefs {
+    static var liveCaptions: Bool {
+        get { HiSharedDefaults.store.object(forKey: "ui.liveCaptions") as? Bool ?? true }
+        set { HiSharedDefaults.store.set(newValue, forKey: "ui.liveCaptions") }
+    }
+    static var smartFix: Bool {
+        get { HiSharedDefaults.store.bool(forKey: "ui.smartFix") }
+        set { HiSharedDefaults.store.set(newValue, forKey: "ui.smartFix") }
     }
 }

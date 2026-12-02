@@ -1,3 +1,4 @@
+import HiCore
 import HiDesign
 import Observation
 import SwiftUI
@@ -23,7 +24,7 @@ struct ShareSlip: View {
     @State private var landed = false
 
     var body: some View {
-        HiLiveSlipView(.share(preview: model.preview.isEmpty ? String(localized: "Saving…", comment: "Share slip preview while collecting") : model.preview,
+        HiLiveSlipView(.share(preview: model.preview.isEmpty ? Bundle.main.hi.localizedString(forKey: "Saving…", value: nil, table: nil) : model.preview,
                               state: shareState)) { trailing }
             .background { RoundedRectangle(cornerRadius: HiNote.slipRadius).fill(Color.sh.background).shShadow(.md) }
             .padding(.horizontal, 16).padding(.bottom, 12)

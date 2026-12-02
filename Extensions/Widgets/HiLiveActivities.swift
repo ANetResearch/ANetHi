@@ -8,7 +8,7 @@ import WidgetKit
 struct CaptureLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: CaptureActivityAttributes.self) { ctx in
-            RecordingLockView(state: ctx.state)
+            RecordingLockView(state: ctx.state).hiLanguage()
                 .activityBackgroundTint(Color.sh.background)
                 .activitySystemActionForegroundColor(Color.sh.foreground)
         } dynamicIsland: { ctx in
@@ -33,7 +33,7 @@ struct CaptureLiveActivity: Widget {
 struct AgentLiveActivity: Widget {
     var body: some WidgetConfiguration {
         ActivityConfiguration(for: AgentActivityAttributes.self) { ctx in
-            AgentLockView(attrs: ctx.attributes, state: ctx.state)
+            AgentLockView(attrs: ctx.attributes, state: ctx.state).hiLanguage()
                 .activityBackgroundTint(Color.sh.background)
                 .activitySystemActionForegroundColor(Color.sh.foreground)
         } dynamicIsland: { ctx in

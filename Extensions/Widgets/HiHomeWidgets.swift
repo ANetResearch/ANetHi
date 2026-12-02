@@ -23,7 +23,7 @@ struct HiSnapshotProvider: TimelineProvider {
 struct HiMicWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "chat.anet.hi.widget.mic", provider: HiSnapshotProvider()) { _ in
-            MicWidgetView()
+            MicWidgetView().hiLanguage()
             .containerBackground(Color.sh.background, for: .widget)
         }
         .configurationDisplayName("Record")
@@ -35,7 +35,7 @@ struct HiMicWidget: Widget {
 struct HiRecentWidget: Widget {
     var body: some WidgetConfiguration {
         StaticConfiguration(kind: "chat.anet.hi.widget", provider: HiSnapshotProvider()) { e in
-            RecentView(snapshot: e.snapshot)
+            RecentView(snapshot: e.snapshot).hiLanguage()
                 .containerBackground(Color.sh.background, for: .widget)
         }
         .configurationDisplayName("Recent")

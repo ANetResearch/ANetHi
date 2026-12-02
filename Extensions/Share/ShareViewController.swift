@@ -17,7 +17,7 @@ final class ShareViewController: UIViewController {
         let root = ShareSlip(model: model, retry: { [weak self] in self?.start() },
                              cancel: { [weak self] in self?.extensionContext?.cancelRequest(withError: CocoaError(.userCancelled)) },
                              done: { [weak self] in self?.extensionContext?.completeRequest(returningItems: nil) })
-        let host = UIHostingController(rootView: root.frame(maxHeight: .infinity, alignment: .bottom))
+        let host = UIHostingController(rootView: root.frame(maxHeight: .infinity, alignment: .bottom).hiLanguage())
         host.view.backgroundColor = .clear
         addChild(host)
         host.view.translatesAutoresizingMaskIntoConstraints = false
