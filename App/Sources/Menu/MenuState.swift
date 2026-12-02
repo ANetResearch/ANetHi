@@ -10,6 +10,10 @@ enum MenuDrawer: Equatable {
     case calendar
     case search(String)
     case pair
+    /// Harness surfaces (spec 5.1, 5.2): the node, its hub address, the Background explanation.
+    case node
+    case hub
+    case bg
     case task(String)
     case agent(String)
     case licences
@@ -19,8 +23,10 @@ enum MenuDrawer: Equatable {
     var detents: ShDrawerDetents {
         switch self {
         case .search: .large
-        case .calendar, .pair: .medium
-        case .task, .agent, .licences, .peek: .mediumLarge
+        case .calendar: .medium
+        case .pair: .mediumLarge
+        case .task, .agent, .licences, .peek, .node, .bg: .mediumLarge
+        case .hub: .medium
         }
     }
 }

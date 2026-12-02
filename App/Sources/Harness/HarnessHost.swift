@@ -1,13 +1,16 @@
 import Foundation
 import HiCore
+import HiAgent
+import HiLLM
 import UIKit
 
-/// What the runtime is built from: the node and the kernel. C1 fills it with fakes (DEBUG only); C3 replaces `assembly`
-/// with `ANetHiBridge.makeNode` and `HarnessKernel`. Release builds with no real assembly have no runtime at all, so
-/// `CommandBootstrap` keeps `UnpairedANetClient` and nothing is registered or scheduled.
+/// What the runtime is built from: the node and the kernel (`RealAssembly`: `ANetHiBridge.makeNode` and `HarnessKernel`). DEBUG
+/// `-HiHarnessFake` still selects the scripted fakes. With `harness.enabled` false nothing is built, registered or scheduled.
 nonisolated struct HarnessParts: @unchecked Sendable {
     var node: any ANetNodeControl
     var engine: any HarnessEngine
+    /// The client side of a real node (outbound tasks, their events). nil for the fakes.
+    var outbound: (any ANetClient)? = nil
 }
 
 /// Owns the one runtime of the process and everything that must exist before the UI does (spec 4.1a item 7):
@@ -18,10 +21,9 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     /// Replaced in C3. DEBUG: scripted fakes. Release: none.
     nonisolated(unsafe) static var assembly: @Sendable () -> HarnessParts? = {
         #if DEBUG
-        return DebugHarnessParts.make()
-        #else
-        return nil
+        if HarnessSettings.launchArgument("-HiHarnessFake") != nil { return DebugHarnessParts.make() }
         #endif
+        return RealAssembly.make()
     }
 
     let settings: HarnessSettings
@@ -68,12 +70,87 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     func makeClient() -> any ANetClient {
         guard let rt = runtime(), let parts = self.parts else { return UnpairedANetClient() }
         Task { await rt.start() }
-        return NodeBackedANetClient(node: parts.node, events: rt.bridge.events, settings: settings)
+        return NodeBackedANetClient(node: parts.node, events: rt.bridge.events, outbound: parts.outbound, settings: settings)
+    }
+
+    // MARK: Shared pieces for the real kernel
+
+    private let stateLock = NSLock()      // vault and hub; separate from `lock`, which `runtime()` holds while the assembly runs
+    private var _vault: Vault?
+    private var _hub: CommandHub?
+    nonisolated(unsafe) static var llmConfigProvider: @Sendable () async -> LLMConfig? = { nil }
+
+    /// The vault of the app (`CommandBootstrap` sets it); a background launch with no UI opens its own handle on the same directory.
+    func configure(vault: Vault) { stateLock.withLock { _vault = vault } }
+    func vault() throws -> Vault {
+        try stateLock.withLock {
+            if let _vault { return _vault }
+            let v = try Vault(directory: try HiPaths.vaultDirectory()); _vault = v; return v
+        }
+    }
+
+    /// The hub the kernel uses as its host. The UI's hub when it exists; otherwise a headless one that the UI adopts later.
+    @MainActor func kernelHub() -> CommandHub {
+        if let h = stateLock.withLock({ _hub }) { return h }
+        let v = (try? vault()) ?? { fatalError("vault") }()
+        let h = CommandHub(vault: v, client: makeClient(), texts: CommandStrings.texts)
+        stateLock.withLock { _hub = h }
+        return h
+    }
+
+    /// `CommandBootstrap`: the one hub of the process (reuses the headless one when a background launch made it).
+    @MainActor func adoptHub(_ make: () -> CommandHub) -> CommandHub {
+        if let h = stateLock.withLock({ _hub }) { return h }
+        let h = make(); stateLock.withLock { _hub = h }; return h
+    }
+
+    static let gatewayAuth: GatewayAuth = {
+        guard let c = await llmConfigProvider() else { throw ANetError.unavailable }
+        return c
+    }
+
+    static var kernelConfiguration: HiKernelFactory.Configuration { HiKernelFactory.Configuration() }
+
+    static var modelTransport: HTTPTransport {
+        #if DEBUG
+        if HarnessSettings.launchArgument("-HiHarnessFaux") != nil { return FauxModelTransport.make() }
+        #endif
+        return DeepSeekProvider.urlSessionTransport()
+    }
+
+    // MARK: Switch (Settings > Network, Pair drawer)
+
+    /// The owner turns the node on. The runtime and the client exist at once; BackgroundTasks handlers only register at launch,
+    /// so background checks begin after the next launch (`node.enable.d` says so).
+    @MainActor func enable(hub: CommandHub?) {
+        settings.enabled = true
+        NodeModel.shared.enabled = true
+        guard let rt = runtime(), let parts else { return }
+        Task { await rt.start() }
+        if let hub {
+            hub.setClient(makeClient())
+            attach(hub: hub)
+        } else { attachModel(parts: parts, runtime: rt) }
+        HarnessLifecycle.shared.appLaunched()
+    }
+
+    @MainActor func disable(hub: CommandHub?) {
+        settings.enabled = false
+        NodeModel.shared.enabled = false
+        NodeModel.shared.detach()
+        hub?.setClient(UnpairedANetClient())
+    }
+
+    /// The UI reads the node through `NodeModel`.
+    @MainActor func attachModel(parts: HarnessParts, runtime rt: HarnessRuntime) {
+        NodeModel.shared.attach(node: parts.node, residency: rt.residencyUpdates,
+                                check: { _ = await rt.wake(reason: .foreground, deadline: .after(20)) })
     }
 
     /// The hub exists now: replay what the mirror buffered while there was none, and observe approvals.
     @MainActor func attach(hub: CommandHub) {
         if let engine = parts?.engine { hub.setApprovalObserver(EngineApprovalObserver(engine: engine)) }
+        if settings.enabled, let parts, let rt = runtime() { attachModel(parts: parts, runtime: rt) }
         Task { await mirror.attach(hub) }
     }
 
@@ -100,6 +177,8 @@ nonisolated final class HarnessHost: @unchecked Sendable {
             backgroundRefreshAvailable: { await MainActor.run { UIApplication.shared.backgroundRefreshStatus == .available } },
             now: { Date() })
     }
+
+    static var notifier: LocalNotifier { LocalNotifier(texts: notifierTexts) }
 
     static var notifierTexts: LocalNotifier.Texts {
         LocalNotifier.Texts(waitingOne: { V4.node("bg.notify.one") }, waitingMany: { V4.node("bg.notify.many", $0) },

@@ -1,5 +1,6 @@
 #if DEBUG
 import Foundation
+import HiAgent
 import HiCore
 
 // DEBUG-only doubles shared by `harness-selftest`, `-HiSimulateWake` and `ANetHiTests/HarnessRuntimeTests`.
@@ -107,6 +108,24 @@ nonisolated enum DebugHarnessParts {
                                    peers: peers(paired: paired))
         for t in sampleInbound(inbound) { node.enqueueInbound(t) }
         return HarnessParts(node: node, engine: FakeHarnessEngine())
+    }
+}
+#endif
+
+#if DEBUG
+/// A model that needs no network or key: every request is answered with one short text message (`-HiHarnessFaux 1`).
+/// Used by the end-to-end run against the local rig and by `harness-selftest` on the real kernel.
+nonisolated enum FauxModelTransport {
+    static let reply = "Faux model: done."
+    static func make() -> HTTPTransport {
+        { _ in
+            let chunk1 = #"data: {"id":"faux","object":"chat.completion.chunk","created":1,"model":"deepseek-flash","choices":[{"index":0,"delta":{"role":"assistant","content":"\#(reply)"},"finish_reason":null}],"usage":null}"#
+            let chunk2 = #"data: {"id":"faux","object":"chat.completion.chunk","created":1,"model":"deepseek-flash","choices":[{"index":0,"delta":{},"finish_reason":"stop"}],"usage":{"prompt_tokens":10,"completion_tokens":5,"total_tokens":15}}"#
+            return HTTPExchange(status: 200, lines: AsyncThrowingStream { c in
+                for l in [chunk1, "", chunk2, "", "data: [DONE]", ""] { c.yield(l) }
+                c.finish()
+            })
+        }
     }
 }
 #endif

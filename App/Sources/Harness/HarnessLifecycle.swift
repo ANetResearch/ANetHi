@@ -49,6 +49,7 @@ final class HarnessLifecycle {
     func debugRuns() async {
         if HarnessSelfTest.requested { await HarnessSelfTest.run() }
         await HarnessSimulation.runIfRequested(controller: continued)
+        if HarnessE2E.requested { await HarnessE2E.run() }
     }
     #endif
 }

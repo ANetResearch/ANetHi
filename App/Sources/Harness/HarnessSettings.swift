@@ -15,6 +15,7 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         static let remind = "harness.remind"
         static let emptyDrains = "harness.emptyDrains"
         static let pairedCache = "harness.paired"
+        static let activeCache = "harness.active"
         static let lastDrainAt = "harness.lastDrainAt"
     }
 
@@ -49,6 +50,13 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
     var pairedCache: Bool {
         get { defaults.bool(forKey: Key.pairedCache) }
         nonmutating set { defaults.set(newValue, forKey: Key.pairedCache) }
+    }
+
+    /// Cached "a computer has accepted this phone" (hello answered or a message arrived). This is what `ANetClient.isPaired` means:
+    /// tasks are only handed over once it holds, before that they stay queued (P9).
+    var activeCache: Bool {
+        get { defaults.bool(forKey: Key.activeCache) }
+        nonmutating set { defaults.set(newValue, forKey: Key.activeCache) }
     }
 
     var lastDrainAt: Date? {

@@ -146,68 +146,267 @@ struct SearchDrawer: View {
     }
 }
 
-// MARK: - Pair Drawer（`ShDrawer(.6)` + `ShInputOTP`；错误抖动 + `ShFieldError`）
+// MARK: - Pair Drawer（规格 3.4：粘贴 / 扫描邀请 -> 一次确认 -> 等电脑；替换 DEBUG 的 123456）
 
-/// 配对。真正的握手（ANet 网络）还不存在，所以：Release 里提交只会诚实地说「配对还没开放，任务先留在这台手机上」；
-/// DEBUG 里 `123456` 走演示客户端，别的码走「无效」分支（抖动 + 错误文案），供截图与测试。
+/// 配对。一次只做一件事：第 1 步粘贴或扫描邀请，第 2 步一次确认（名字、地址、Hub、是否核对过），第 3 步等电脑（手机的名片、两条命令、握手探测状态）。
+/// 打开 `anethi://` 链接只会预填这里，从不自动配对（规格 3.2a 第 2 条）。
 struct PairDrawer: View {
     let session: NoteSession
-    @State private var code = ""
+    @State private var model = NodeModel.shared
+    @State private var step: Step = .invite
+    @State private var text = ""
     @State private var invalid = false
-    @State private var soon = false
+    @State private var invite: PairInvite?
     @State private var busy = false
+    @State private var failed = false
+    @State private var scanDenied = false
+    @State private var card: OwnCard?
+    @State private var watching: Task<Void, Never>?
+    @FocusState private var focused: Bool
 
-    static let length = 6
+    enum Step { case invite, scan, confirm, waiting }
+    private static var swap: AnyTransition { .blurFade(blur: Motion.td.blur2, dy: Motion.td.d4) }
 
     init(session: NoteSession) {
         self.session = session
         #if DEBUG
-        if DebugScenes.launch.scene == "pair-error-shake" { _code = State(initialValue: "000000"); _invalid = State(initialValue: true) }
+        if ["pair-drawer", "pair-error-shake"].contains(DebugScenes.launch.scene) { V4NodeScenes.ensureFakeNode() }
+        if DebugScenes.launch.scene == "pair-error-shake" { _text = State(initialValue: "anethi://pair?v=1&aid=x&chk=bad"); _invalid = State(initialValue: true) }
         #endif
     }
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        VStack(spacing: 0) {
-            ShDrawerHeader {
-                ShDrawerTitle(V4.pages("pair.title"))
-                ShDrawerDescription(V4.pages("pair.desc"))
-            }
-            VStack(alignment: .leading, spacing: 12) {
-                ShInputOTP(value: $code, length: Self.length, isInvalid: invalid)
-                    .onChange(of: code) { _, _ in invalid = false; soon = false }
-                if invalid { ShFieldError(V4.pages("pair.invalid")) }
-                if soon {
-                    ShAlert(V4.pages("pair.soon.t"), message: V4.pages("pair.soon.d"), icon: .info)
+        Group {
+            if !model.isAvailable { off }
+            else {
+                switch step {
+                case .invite: inviteStep.transition(Self.swap)
+                case .scan: scanStep.transition(Self.swap)
+                case .confirm: confirmStep.transition(Self.swap)
+                case .waiting: waitingStep.transition(Self.swap)
                 }
             }
-            .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
+        }
+        .onAppear { debugStart() }
+        .onDisappear { watching?.cancel() }
+    }
+
+    private func go(_ s: Step) { Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { step = s } }
+
+    // MARK: 0. 节点没开
+
+    private var off: some View {
+        VStack(spacing: 0) {
+            ShDrawerHeader { ShDrawerTitle(V4.node("pair.title")); ShDrawerDescription(V4.node("pair.desc")) }
+            ShAlert(V4.node("pair.off.t"), message: V4.node("pair.off.d"), icon: .info)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
             Spacer(minLength: 0)
             ShDrawerFooter {
-                ShButton(V4.menu("pair"), variant: .default, loading: busy) { submit() }
-                    .disabled(code.count < Self.length)
+                ShButton(V4.node("pair.off.go"), variant: .default, fill: true) { HarnessHost.shared.enable(hub: session.hub) }
             }
         }
     }
 
-    private func submit() {
-        guard code.count == Self.length, !busy else { return }
-        #if DEBUG
-        if code == "123456" {
-            busy = true
-            Task {
-                if let hub = session.hub { hub.setClient(DemoANetClient(vault: session.store.vault, script: CommandStrings.demoScript)) }
-                session.debugPaired = true
-                busy = false
-                session.menu.dismissDrawer()
-                session.model.toaster.show(V4.pages("pair.ok", "Mac mini"), kind: .success)
+    // MARK: 1. 粘贴或扫描
+
+    private var inviteStep: some View {
+        VStack(spacing: 0) {
+            ShDrawerHeader { ShDrawerTitle(V4.node("pair.title")); ShDrawerDescription(V4.node("pair.desc")) }
+            VStack(alignment: .leading, spacing: 12) {
+                ShInput(V4.node("pair.paste"), text: $text, invalid: invalid, focus: $focused)
+                    .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
+                    .onChange(of: text) { _, _ in invalid = false }
+                    .onSubmit { read() }
+                if invalid { ShFieldError(V4.node("pair.invalid")) }
+                ShButton(V4.node("pair.scan"), icon: .scan, variant: .outline) { scanDenied = false; go(.scan) }
             }
-            return
+            .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
+            Spacer(minLength: 0)
+            ShDrawerFooter {
+                ShButton(V4.node("pair.next"), variant: .default, fill: true) { read() }
+                    .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+            }
         }
-        invalid = true
+    }
+
+    private var scanStep: some View {
+        VStack(spacing: 0) {
+            ShDrawerHeader { ShDrawerTitle(V4.node("pair.scan")); ShDrawerDescription(V4.node("pair.desc")) }
+            Group {
+                if scanDenied {
+                    ShAlert(V4.node("pair.scan.denied"), icon: .info)
+                } else {
+                    QRScannerView(onCode: { code in text = code; read(); if invite == nil { go(.invite) } }, onUnavailable: { scanDenied = true })
+                        .frame(maxWidth: .infinity).frame(height: 280)
+                        .clipShape(.rect(cornerRadius: ShRadius.xl))
+                }
+            }
+            .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
+            Spacer(minLength: 0)
+            ShDrawerFooter { ShButton(V4.node("pair.back"), variant: .outline, fill: true) { go(.invite) } }
+        }
+    }
+
+    private func read() {
+        let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard let inv = try? PairInvite.parse(raw, hub: model.status.hubURL, hubAID: model.status.hubAID) else { invalid = true; Haptics.error(); return }
+        invite = inv; invalid = false
+        focused = false
+        go(.confirm)
+    }
+
+    // MARK: 2. 一次确认
+
+    private var confirmStep: some View {
+        let inv = invite
+        let name = inv?.name ?? V4.node("pair.computer")
+        let first = model.owner == nil
+        return VStack(spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(first ? V4.node("pair.confirm", name) : V4.node("pair.confirm.trust", name))
+                ShDrawerDescription(V4.node("pair.compare"))
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let inv {
+                        ShField(V4.node("node.address")) { AddressText(aid: inv.peerAID, copyLabel: V4.node("node.copy")) }
+                        ShField(V4.node("pair.hub")) {
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(inv.hubURL.host() ?? inv.hubURL.absoluteString).font(.sh(.sm13)).foregroundStyle(Color.sh.foreground)
+                                Text(inv.hubAID == nil ? V4.node("pair.unverified") : V4.node("pair.pinned"))
+                                    .font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                    }
+                    Text(V4.node("pair.probe.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                    if failed { ShFieldError(V4.node("pair.error")) }
+                }
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            ShDrawerFooter {
+                ShButton(V4.menu("pair"), variant: .default, loading: busy, fill: true) { confirm() }
+                ShButton(V4.node("pair.back"), variant: .ghost, fill: true) { go(.invite) }.disabled(busy)
+            }
+        }
+    }
+
+    private func confirm() {
+        guard let inv = invite, !busy else { return }
+        busy = true; failed = false
+        let needsAuth = model.owner == nil
+        let reason = V4.node("pair.confirm", inv.name ?? V4.node("pair.computer"))
+        Task {
+            if needsAuth, !(await Self.authorize(reason)) { busy = false; Haptics.error(); return }
+            do {
+                _ = try await model.pair(inv)
+                await session.hub?.refreshAgents()
+                busy = false
+                go(.waiting)
+                watch(inv)
+            } catch {
+                busy = false; failed = true; Haptics.error()
+            }
+        }
+    }
+
+    /// Spec 3.2a item 3: adding the first peer needs the device owner, same path as approvals. The simulator has no enrolled passcode.
+    private static func authorize(_ reason: String) async -> Bool {
+        #if DEBUG && targetEnvironment(simulator)
+        return true
         #else
-        soon = true
-        Haptics.tap()
+        guard DeviceAuth.isAvailable else { return false }
+        return await DeviceAuth.system(reason)
+        #endif
+    }
+
+    // MARK: 3. 等电脑
+
+    private var peer: PeerInfo? { invite.flatMap { model.peer(aid: $0.peerAID) } }
+
+    private var waitingStep: some View {
+        let p = peer
+        let notYet = p?.pairing == .awaitingTrust || p?.pairing == .refused
+        return VStack(spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(V4.node("pair.wait"))
+                ShDrawerDescription(model.stateSentence)
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if notYet {
+                        ShAlert(V4.node("pair.notyet"), icon: .circleAlert)
+                    } else {
+                        HStack(spacing: 8) {
+                            ShSpinner()
+                            Text(V4.node("bg.checking")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                        }
+                    }
+                    if let card {
+                        CommandRow(caption: V4.node("pair.cmd.trust"), command: card.trustCommand)
+                        CommandRow(caption: V4.node("pair.cmd.admit"), command: card.admitCommand)
+                        Text(V4.node("pair.noresp")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                        VStack(alignment: .leading, spacing: 8) {
+                            PageLabel(V4.node("node.card"))
+                            HStack(alignment: .top, spacing: 12) {
+                                QRCodeView(text: card.uri, side: 132)
+                                Spacer(minLength: 0)
+                                CopyButton(text: card.uri, label: V4.node("node.copy"))
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            ShDrawerFooter {
+                if notYet { ShButton(V4.node("pair.retry"), variant: .default, loading: busy, fill: true) { retry() } }
+                ShButton(V4.node("pair.skip"), variant: notYet ? .ghost : .outline, fill: true) { finish(toast: false) }
+            }
+        }
+        .task { card = await model.ownCard() }
+    }
+
+    private func retry() {
+        guard let inv = invite, !busy else { return }
+        busy = true
+        Task { _ = try? await model.recheck(inv); busy = false }
+    }
+
+    /// Follows the hello probe: drain every few seconds until the computer accepts. Stops when the drawer goes away.
+    private func watch(_ inv: PairInvite) {
+        watching?.cancel()
+        watching = Task { @MainActor in
+            while !Task.isCancelled {
+                try? await Task.sleep(for: .seconds(3))
+                guard !Task.isCancelled else { return }
+                await model.checkNow()
+                if model.peer(aid: inv.peerAID)?.pairing == .active { finish(toast: true); return }
+            }
+        }
+    }
+
+    private func finish(toast: Bool) {
+        watching?.cancel()
+        let name = peer?.name ?? invite?.name ?? V4.node("pair.computer")
+        session.menu.dismissDrawer()
+        Task { await session.hub?.refreshAgents() }
+        if toast { Haptics.success(); session.model.toaster.show(V4.node("pair.ok", name), kind: .success) }
+    }
+
+    private func debugStart() {
+        #if DEBUG
+        let l = DebugScenes.launch
+        guard model.isAvailable, let sc = l.scene else { return }
+        func demoInvite() -> PairInvite? {
+            PairInvite(peerAID: DebugHarnessParts.ownerAID, hubURL: URL(string: "https://hub.example.org")!, hubAID: sc == "pair-confirm-unverified" ? nil : "b" + String(repeating: "h", count: 58), name: "Office computer")
+        }
+        switch sc {
+        case "pair-confirm", "pair-confirm-unverified": invite = demoInvite(); step = .confirm
+        case "pair-waiting", "pair-notyet": invite = demoInvite(); step = .waiting
+        default: break
+        }
         #endif
     }
 }

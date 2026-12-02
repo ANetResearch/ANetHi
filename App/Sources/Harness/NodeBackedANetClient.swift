@@ -12,12 +12,20 @@ nonisolated final class NodeBackedANetClient: ANetClient, @unchecked Sendable {
     private let node: any ANetNodeControl
     private let stream: AsyncStream<ANetEvent>
     private let settings: HarnessSettings
+    private let outbound: (any ANetClient)?
 
-    init(node: any ANetNodeControl, events: AsyncStream<ANetEvent>, settings: HarnessSettings = .shared) {
-        self.node = node; self.stream = events; self.settings = settings
+    /// `outbound` is the real node's client (`NodeANetClient`): it sends tasks and reports their delivery and results. The two
+    /// event streams are merged; `.inbound` comes from `events` only (the runtime routes it), so the outbound copy is dropped.
+    init(node: any ANetNodeControl, events: AsyncStream<ANetEvent>, outbound: (any ANetClient)? = nil, settings: HarnessSettings = .shared) {
+        self.node = node; self.outbound = outbound; self.settings = settings
+        guard let outbound else { stream = events; return }
+        let (merged, cont) = AsyncStream<ANetEvent>.makeStream(bufferingPolicy: .unbounded)
+        stream = merged
+        Task { for await e in events { cont.yield(e) } }
+        Task { for await e in outbound.events { if case .inbound = e { continue }; cont.yield(e) } }
     }
 
-    var isPaired: Bool { settings.pairedCache }
+    var isPaired: Bool { settings.activeCache }
 
     func agents() async throws -> [AgentInfo] {
         await node.peers().filter { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) }
@@ -26,10 +34,15 @@ nonisolated final class NodeBackedANetClient: ANetClient, @unchecked Sendable {
 
     func submit(_ task: TaskSubmission) async throws -> RemoteTaskID {
         guard isPaired else { throw ANetError.notPaired }
-        throw ANetError.unavailable
+        guard let outbound else { throw ANetError.unavailable }
+        return try await outbound.submit(task)
     }
 
-    func cancel(_ id: RemoteTaskID) async throws { throw isPaired ? ANetError.unavailable : ANetError.notPaired }
+    func cancel(_ id: RemoteTaskID) async throws {
+        guard isPaired else { throw ANetError.notPaired }
+        guard let outbound else { throw ANetError.unavailable }
+        try await outbound.cancel(id)
+    }
     func decide(_ approval: ApprovalID, _ decision: ApprovalDecision) async throws {}
     var events: AsyncStream<ANetEvent> { stream }
 }

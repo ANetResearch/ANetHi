@@ -21,11 +21,11 @@ nonisolated final class InboundTaskRouter: InboundTaskSink, @unchecked Sendable 
         self.engine = engine; self.mirror = mirror; self.ownerTrustCap = min(max(ownerTrustCap, 0), 3)
     }
 
-    /// Mapping of spec 3.5. `trustCap` is a ceiling on what the kernel may do, `tainted` marks peer text as untrusted.
+    /// Mapping of spec 3.5 (non-owner peers: cap 0 = ask every step, per WP-B R-B3; read tools stay available). `trustCap` is a ceiling on what the kernel may do, `tainted` marks peer text as untrusted.
     static func input(for t: InboundTask, ownerTrustCap: Int) -> HarnessInput {
         let owner = t.role == .owner
         return HarnessInput(requestID: requestID(for: t.id), origin: .peer(aid: t.fromAID, role: t.role), text: t.text,
-                            trustCap: owner ? min(1, ownerTrustCap) : 1, tainted: !owner)
+                            trustCap: owner ? min(1, ownerTrustCap) : 0, tainted: !owner)
     }
 
     func accept(_ task: InboundTask) async throws {

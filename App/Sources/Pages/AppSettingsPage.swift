@@ -24,6 +24,7 @@ struct AppSettingsPage: View {
     @State private var testing = false
     @State private var deletedOpen = false
     @State private var purging: MemoryItem?
+    @State private var node = NodeModel.shared
     @Environment(\.dynamicTypeSize) private var dts
 
     private var perms: PermissionCoordinator { .shared }
@@ -34,12 +35,13 @@ struct AppSettingsPage: View {
         let _ = LanguageModel.shared.current
         let _ = rev
         PageScaffold(session: session, title: V4.menu("settings")) {
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
                     general
                     capture
                     privacy
-                    network
+                    network.id("settings-network")
                     storageGroup
                     about
                     #if DEBUG
@@ -49,6 +51,14 @@ struct AppSettingsPage: View {
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 56)
             }
             .scrollIndicators(.hidden)
+            #if DEBUG
+            .task {
+                guard DebugScenes.launch.scene?.hasPrefix("settings-network") == true else { return }
+                try? await Task.sleep(for: .milliseconds(500))
+                proxy.scrollTo("settings-network", anchor: .top)
+            }
+            #endif
+            }
         }
         .task {
             ledger.model = session.model
@@ -252,6 +262,32 @@ struct AppSettingsPage: View {
                 }
                 ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
             }
+            if node.isAvailable {
+                ShSeparator()
+                ShItem(variant: .default, size: .xs, action: { session.menu.present(.hub) }) {
+                    ShItemContent {
+                        ShItemTitle(V4.node("node.hub.address"))
+                        ShItemDescription(node.hubHost ?? V4.node("node.state.none"))
+                    }
+                    ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                }
+                ShSeparator()
+                SettingsSwitch(label: V4.node("node.policy.ask"), description: nil,
+                               isOn: Binding(get: { node.asksAboutNewSenders }, set: { on in Task { await node.setAsksAboutNewSenders(on) } }))
+                ShSeparator()
+                ShItem(variant: .default, size: .xs, action: { session.menu.present(.bg) }) {
+                    ShItemContent {
+                        ShItemTitle(V4.node("bg.title"))
+                        ShItemDescription(node.backgroundLine(now: session.now))
+                    }
+                    ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                }
+            }
+            ShSeparator()
+            SettingsSwitch(label: V4.node("node.enable"), description: V4.node("node.enable.d"),
+                           isOn: Binding(get: { node.enabled }, set: { on in
+                               if on { HarnessHost.shared.enable(hub: session.hub) } else { HarnessHost.shared.disable(hub: session.hub) }
+                           }))
         }
     }
 

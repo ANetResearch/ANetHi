@@ -95,12 +95,14 @@ struct MenuSidebar: View {
     private var pairingRow: some View {
         let paired = session.isPaired
         let agent = session.hub?.agents.first?.name
-        let label = paired ? (agent.map { V4.menu("paired", $0) } ?? V4.menu("paired.plain")) : V4.menu("unpaired")
+        // A computer was added but has not accepted this phone yet: say so instead of "Not paired" (spec 3.3 step 4, harness on only).
+        let waiting = !paired && NodeModel.shared.computers.contains { $0.pairing != .refused }
+        let label = paired ? (agent.map { V4.menu("paired", $0) } ?? V4.menu("paired.plain")) : (waiting ? V4.node("pair.wait") : V4.menu("unpaired"))
         return HStack(spacing: 8) {
             Icon(paired ? .wifi : .wifiOff, size: 16).foregroundStyle(Color.sh.mutedForeground)
             Text(label).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             Spacer(minLength: 0)
-            if !paired { ShButton(V4.menu("pair"), variant: .outline, size: .sm) { pair() } }
+            if !paired && !waiting { ShButton(V4.menu("pair"), variant: .outline, size: .sm) { pair() } }
         }
         .padding(.horizontal, 8).frame(minHeight: 40)
         .accessibilityElement(children: .contain)

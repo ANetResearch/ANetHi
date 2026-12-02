@@ -105,6 +105,8 @@ actor HarnessRuntime {
         }
         let paired = await isPaired()
         if paired != settings.pairedCache { settings.pairedCache = paired }
+        let active = await node.peers().contains { $0.pairing == .active && ($0.role == .owner || $0.role == .trust) }
+        if active != settings.activeCache { settings.activeCache = active }
         guard paired else { s.skip = .unpaired; residency.phase = .suspended; publish(); return s }
 
         residency.phase = Self.phase(for: mode); publish()

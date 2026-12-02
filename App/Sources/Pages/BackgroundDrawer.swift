@@ -1,0 +1,72 @@
+import HiCore
+import HiDesign
+import SwiftUI
+
+/// Background (spec 5.2, 4.4): what iOS lets this phone do while the app is closed, said plainly. Copy order is section order.
+/// No boxes inside (lesson F12 of Doc15): a status line, one switch, one button, then paragraphs.
+struct BackgroundDrawer: View {
+    let session: NoteSession
+    @State private var model = NodeModel.shared
+    @State private var remind = HarnessSettings.shared.remind
+    @State private var systemOff = false
+    @State private var lowPower = false
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        let off = systemOff || !model.residency.backgroundRefreshAvailable
+        VStack(spacing: 0) {
+            ShDrawerHeader { ShDrawerTitle(V4.node("bg.title")) }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    para(V4.node("bg.body"), foreground: true)
+                    HStack(spacing: 8) {
+                        Icon(off ? .circleAlert : .clock, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                        Text(statusLine(off: off)).font(.sh(.sm13, .medium)).foregroundStyle(Color.sh.foreground)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .accessibilityElement(children: .combine)
+                    ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
+                    if off || lowPower {
+                        if lowPower { para(V4.node("bg.lowpower")) }
+                        ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
+                    }
+                    para(V4.node("bg.unlock"))
+                    para(V4.node("bg.shortcut"))
+                    para(V4.node("bg.giveup"))
+                    para(V4.node("bg.offline"))
+                    para(V4.node("bg.quiet"))
+                }
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .onAppear {
+            systemOff = BackgroundEnvironment.refreshStatusOff
+            lowPower = BackgroundEnvironment.lowPower
+            #if DEBUG
+            if DebugScenes.launch.scene == "bg-drawer-off" { systemOff = true }
+            #endif
+        }
+    }
+
+    private func statusLine(off: Bool) -> String {
+        if off { return V4.node("bg.off") }
+        return model.backgroundLine(now: session.now)
+    }
+
+    private func para(_ s: String, foreground: Bool = false) -> some View {
+        Text(s).font(.sh(.sm13)).foregroundStyle(foreground ? Color.sh.foreground : Color.sh.mutedForeground)
+            .fixedSize(horizontal: false, vertical: true)
+    }
+
+    /// The permission is asked only now, when the switch goes on (spec 4.1a item 5).
+    private func setRemind(_ on: Bool) {
+        remind = on
+        HarnessSettings.shared.remind = on
+        guard on else { return }
+        Task {
+            let ok = await HarnessHost.notifier.requestAuthorization()
+            if !ok { remind = false; HarnessSettings.shared.remind = false }
+        }
+    }
+}

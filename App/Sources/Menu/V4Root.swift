@@ -83,6 +83,9 @@ struct V4Root: View {
         case .calendar: CalendarDrawer(session: session)
         case .search(let q): SearchDrawer(session: session, initialQuery: q)
         case .pair: PairDrawer(session: session)
+        case .node: NodeDrawer(session: session)
+        case .hub: HubDrawer(session: session)
+        case .bg: BackgroundDrawer(session: session)
         case .task(let id): TaskDrawer(session: session, taskID: id)
         case .agent(let name): AgentDrawer(session: session, name: name)
         case .licences: LicencesDrawer()
@@ -131,7 +134,7 @@ struct V4Root: View {
 
     private func refreshCounts() async {
         let vault = session.store.vault
-        let n = await Task.detached { ((try? vault.tasks(states: [.draft, .queued, .sent, .running])) ?? []).count }.value
+        let n = await Task.detached { ((try? vault.tasks(states: [.draft, .queued, .sent, .running])) ?? []).filter { !$0.isHarnessInternal }.count }.value
         if session.menu.activeTasks != n { session.menu.activeTasks = n }
     }
 
@@ -159,6 +162,9 @@ struct V4Root: View {
             case "search": menu.drawer = .search(dr.arg ?? "")
             case "calendar": menu.drawer = .calendar
             case "pair": menu.drawer = .pair
+            case "node": menu.drawer = .node
+            case "hub": menu.drawer = .hub
+            case "bg": menu.drawer = .bg
             case "task": menu.drawer = .task(dr.arg ?? "")
             case "agent": menu.drawer = .agent(dr.arg ?? "")
             case "licences": menu.drawer = .licences

@@ -18,6 +18,23 @@
         }
       }
     },
+    "approval.newSender.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ wants to send this phone a task."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 想给这台手机发一个任务。"
+          }
+        }
+      }
+    },
     "bg.body" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -150,6 +167,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "重启后等待第一次解锁"
+          }
+        }
+      }
+    },
+    "bg.lowpower" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low Power Mode is on. iOS may check less often."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低电量模式已开启，iOS 可能更少检查。"
           }
         }
       }
@@ -460,6 +494,40 @@
         }
       }
     },
+    "node.card" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone's card"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机的名片"
+          }
+        }
+      }
+    },
+    "node.card.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Your computer can scan or paste this to add the phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑可以扫描或粘贴它来添加这台手机。"
+          }
+        }
+      }
+    },
     "node.checkNow" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -477,6 +545,125 @@
         }
       }
     },
+    "node.computers" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired computers"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配对的电脑"
+          }
+        }
+      }
+    },
+    "node.copied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copied"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已复制"
+          }
+        }
+      }
+    },
+    "node.copy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Copy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "复制"
+          }
+        }
+      }
+    },
+    "node.enable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reach this phone from my computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让电脑联系这台手机"
+          }
+        }
+      }
+    },
+    "node.enable.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts the ANet node on this phone. Background checks begin after you reopen the app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台手机上启动 ANet 节点。重新打开 App 后，后台检查才会开始。"
+          }
+        }
+      }
+    },
+    "node.forget.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The phone keeps its address and keys. It stops checking this hub until you set one again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机保留自己的地址和密钥，在重新设置之前不再检查这个 Hub。"
+          }
+        }
+      }
+    },
+    "node.forget.q" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Forget this hub?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "忘掉这个 Hub？"
+          }
+        }
+      }
+    },
     "node.forgetHub" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -490,6 +677,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "忘记 Hub"
+          }
+        }
+      }
+    },
+    "node.held" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Waiting for your decision"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "等你决定"
           }
         }
       }
@@ -528,6 +732,23 @@
         }
       }
     },
+    "node.hub.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Where this phone looks for messages. It has to be an https address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "手机去哪里收消息，必须是 https 地址。"
+          }
+        }
+      }
+    },
     "node.hub.invalid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -541,6 +762,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这个 Hub 地址无法使用。"
+          }
+        }
+      }
+    },
+    "node.hub.save" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Save address"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "保存地址"
           }
         }
       }
@@ -613,6 +851,23 @@
         }
       }
     },
+    "node.lastChecked" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Last checked"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "上次检查"
+          }
+        }
+      }
+    },
     "node.policy.ask" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -660,6 +915,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台手机的时钟相差 %lld 分钟"
+          }
+        }
+      }
+    },
+    "node.state.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Something went wrong (%@)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "出了点问题（%@）"
           }
         }
       }
@@ -749,6 +1021,74 @@
         }
       }
     },
+    "node.unpair" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消与 %@ 的配对"
+          }
+        }
+      }
+    },
+    "node.unpair.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone forgets it. To finish, run anet peers untrust on the computer with this phone's address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机会忘掉它。要彻底取消，请在电脑上用这台手机的地址运行 anet peers untrust。"
+          }
+        }
+      }
+    },
+    "node.unpair.q" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Unpair %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "取消与 %@ 的配对？"
+          }
+        }
+      }
+    },
+    "pair.back" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Back"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "返回"
+          }
+        }
+      }
+    },
     "pair.cmd.admit" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -800,6 +1140,23 @@
         }
       }
     },
+    "pair.computer" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑"
+          }
+        }
+      }
+    },
     "pair.confirm" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -813,6 +1170,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "让 %@ 成为你的控制端？"
+          }
+        }
+      }
+    },
+    "pair.confirm.trust" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Let %@ send this phone tasks?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "让 %@ 给这台手机发任务？"
           }
         }
       }
@@ -834,6 +1208,40 @@
         }
       }
     },
+    "pair.error" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't pair. Check the invite and the hub address."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有配对成功，请检查邀请和 Hub 地址。"
+          }
+        }
+      }
+    },
+    "pair.hub" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hub"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hub"
+          }
+        }
+      }
+    },
     "pair.invalid" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -851,6 +1259,40 @@
         }
       }
     },
+    "pair.next" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Continue"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续"
+          }
+        }
+      }
+    },
+    "pair.noresp" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "If your computer stops waiting for this phone after 15 minutes, set no_response_after to 0 or 24h in its config.json."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "如果电脑在 15 分钟后就不再等这台手机，请在它的 config.json 里把 no_response_after 设为 0 或 24h。"
+          }
+        }
+      }
+    },
     "pair.notyet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -864,6 +1306,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "电脑还没有接受这台手机。"
+          }
+        }
+      }
+    },
+    "pair.off.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turning it on lets your computer send this phone tasks. Background checks begin after you reopen the app."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开后，电脑就可以给这台手机发任务。重新打开 App 后，后台检查才会开始。"
+          }
+        }
+      }
+    },
+    "pair.off.go" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Turn on"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
+    "pair.off.t" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone is not set up as a node yet."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机还没有设置为节点。"
           }
         }
       }
@@ -898,6 +1391,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "粘贴邀请"
+          }
+        }
+      }
+    },
+    "pair.pinned" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The hub's identity was checked."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已核对 Hub 的身份。"
           }
         }
       }
@@ -949,6 +1459,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "扫描"
+          }
+        }
+      }
+    },
+    "pair.scan.denied" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera access is off. Paste the invite instead."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机权限已关闭，请改用粘贴邀请。"
           }
         }
       }
@@ -1068,6 +1595,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "已交给网络"
+          }
+        }
+      }
+    },
+    "task.inbound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "From your computer"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自你的电脑"
+          }
+        }
+      }
+    },
+    "task.unverified" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sender could not be verified"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法验证发送者"
           }
         }
       }

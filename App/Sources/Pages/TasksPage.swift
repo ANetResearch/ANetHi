@@ -38,7 +38,7 @@ extension TaskRecord {
     /// `For Mac mini · 2 of 4 steps`
     var v4Detail: String {
         var parts: [String] = []
-        if let a = agent, !a.isEmpty { parts.append(V4.pages("task.for", a)) }
+        if let a = agent, !a.isEmpty { parts.append(isInbound ? V4.node("task.from", a) : V4.pages("task.for", a)) }
         if !steps.isEmpty { parts.append(V4.pages("task.progress", doneStepCount, steps.count)) }
         if parts.isEmpty { parts.append(V4.pages(v4StateKey)) }
         return parts.joined(separator: " · ")
@@ -94,7 +94,7 @@ struct TasksPage: View {
     // MARK: 列表
 
     @ViewBuilder private var list: some View {
-        let rows = tab == .active ? model.active : model.done
+        let rows = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal }      // hrun_ pseudo tasks only carry approvals (D6)
         if model.loaded && rows.isEmpty {
             ShEmpty {
                 ShEmptyHeader {
@@ -184,7 +184,7 @@ struct TaskDrawer: View {
     }
 
     private func statusLine(_ t: TaskRecord) -> String {
-        [t.agent.flatMap { $0.isEmpty ? nil : V4.pages("task.for", $0) }, V4.pages(t.v4StateKey)].compactMap { $0 }.joined(separator: " · ")
+        [t.agent.flatMap { $0.isEmpty ? nil : (t.isInbound ? V4.node("task.from", $0) : V4.pages("task.for", $0)) }, V4.pages(t.v4StateKey)].compactMap { $0 }.joined(separator: " · ")
     }
 
     // T1：Tick Gauge F11

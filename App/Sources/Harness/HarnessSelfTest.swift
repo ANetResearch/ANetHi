@@ -1,6 +1,8 @@
 #if DEBUG
 import Foundation
+import HiAgent
 import HiCore
+import HiLLM
 
 /// Debug scene `harness-selftest` (spec 7.4): `wake(.refresh)` against `FakeNodeControl` with 3 inbound tasks and a scripted
 /// faux kernel. Prints greppable lines like the IME self-test: `HARNESSTEST PASS <name>` / `HARNESSTEST FAIL <name>: why`,
@@ -76,6 +78,32 @@ nonisolated enum HarnessSelfTest {
         let permitted = Bundle.main.infoDictionary?["BGTaskSchedulerPermittedIdentifiers"] as? [String] ?? []
         let m = BackgroundTaskCoordinator.identifiersMatchPlist(permitted)
         check("plist.identifiers", m.ok, "missing=\(m.missing) permitted=\(permitted)")
+
+        // --- 5. the REAL kernel (HarnessKernel over SQLite) with the faux model, driven by the real runtime (spec 8.4 C3) ---
+        let tmp = FileManager.default.temporaryDirectory.appendingPathComponent("anethi-harness-selftest-\(UUID().uuidString.prefix(8))", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: tmp) }
+        do {
+            try FileManager.default.createDirectory(at: tmp.appendingPathComponent("h"), withIntermediateDirectories: true)
+            let vault = try Vault(directory: tmp.appendingPathComponent("vault", isDirectory: true))
+            let hub = await MainActor.run { CommandHub(vault: vault, client: UnpairedANetClient(), texts: CommandTexts.english) }
+            let kernel = try HiKernelFactory.make(directory: tmp.appendingPathComponent("h"), vault: vault, host: CommandHubHost(hub: hub),
+                                                  auth: { LLMConfig.deepSeek(apiKey: "faux-not-a-real-key") }, transport: FauxModelTransport.make())
+            let node5 = FakeNodeControl(status: NodeStatus(aid: DebugHarnessParts.ownerAID, state: .ready), peers: DebugHarnessParts.peers(paired: true))
+            let rt5 = HarnessRuntime(node: node5, engine: kernel, scheduler: RecordingScheduler(), notifier: RecordingNotifier(), settings: settings)
+            await rt5.start()
+            for t in DebugHarnessParts.sampleInbound(2) { node5.enqueueInbound(t) }
+            let s5 = await rt5.wake(reason: .refresh, deadline: .after(30))
+            for _ in 0..<80 where node5.responded.count < 2 { try? await Task.sleep(for: .milliseconds(250)); _ = await rt5.wake(reason: .foreground, deadline: .after(10)) }
+            check("kernel.real.received2", s5.drain?.tasksReceived == 2, "report=\(String(describing: s5.drain))")
+            check("kernel.real.respondedAll", node5.responded.count == 2, "responded=\(node5.responded.count)")
+            check("kernel.real.fauxAnswer", node5.responded.allSatisfy { if case .done(let t) = $0.result { t.contains("Faux model") } else { false } },
+                  "\(node5.responded.map(\.result))")
+            let again = try? await kernel.submit(HarnessInput(requestID: "ix:in1", origin: .peer(aid: DebugHarnessParts.ownerAID, role: .owner), text: "again", trustCap: 1, tainted: false))
+            check("kernel.real.idempotentSubmit", again != nil && node5.responded.count == 2, "again=\(String(describing: again))")
+            check("kernel.real.outcome", await kernel.outcome(for: "ix:in1") != nil)
+        } catch {
+            check("kernel.real.setup", false, "\(error)")
+        }
 
         defaults.removePersistentDomain(forName: suite)
         let ok = checks.allSatisfy(\.ok)

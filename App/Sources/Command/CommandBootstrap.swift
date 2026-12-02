@@ -4,7 +4,9 @@ import SwiftUI
 /// 指令中心的创建：`CommandHub` + ANet 客户端 + 本地化的落库批注文字。v3 的线程把它的状态画成句子（`Thread/SlipContent.swift`）。
 enum CommandBootstrap {
     @MainActor static func start(model: AppModel) {
-        let hub = CommandHub(vault: model.vault, client: makeClient(vault: model.vault), texts: CommandStrings.texts)
+        HarnessHost.shared.configure(vault: model.vault)
+        HarnessHost.llmConfigProvider = { [weak model] in await MainActor.run { model?.settings.llmConfig } }
+        let hub = HarnessHost.shared.adoptHub { CommandHub(vault: model.vault, client: makeClient(vault: model.vault), texts: CommandStrings.texts) }
         hub.onChange = { [weak model] days in
             guard let model else { return }
             model.noteStore.refresh(days: days)
@@ -37,6 +39,9 @@ enum CommandStrings {
         t.queuedNote = cL("Not on ANet yet · queued, will send once paired")
         t.resultNote = { agent in cL("From \(agent) Agent · saved to memory") }
         t.suggestAlways = cL("You always allow this kind of request · allow it for this task?")
+        t.handedNote = V4.node("task.handed")
+        t.deliveredNote = V4.node("task.delivered")
+        t.notAcceptingNote = V4.node("pair.notyet")
         t.failedNote = cL("Didn't finish · retry or hand it to another agent")
         t.authReason = cL("Confirm autopilot for this task")
         return t

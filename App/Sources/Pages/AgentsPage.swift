@@ -16,6 +16,7 @@ struct AgentsPage: View {
     let session: NoteSession
     @State private var model = PageAgentsModel()
     @State private var asTable = false
+    @State private var node = NodeModel.shared
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -24,6 +25,7 @@ struct AgentsPage: View {
         PageScaffold(session: session, title: V4.menu("agents")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if node.isAvailable { thisPhone }
                     if model.loaded && agents.isEmpty {
                         ShEmpty {
                             ShEmptyHeader {
@@ -48,6 +50,23 @@ struct AgentsPage: View {
             .scrollIndicators(.hidden)
         }
         .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)") { await model.load(session) }
+    }
+
+    /// "This phone" (spec 5.1). Only exists while the node does; with the harness off the page is exactly as before.
+    private var thisPhone: some View {
+        ShItem(variant: .outline, size: .sm, action: { session.menu.present(.node) }) {
+            ShItemMedia(.icon(.smartphone))
+            ShItemContent {
+                ShItemTitle(V4.node("node.title"))
+                ShItemDescription("\(node.stateSentence) · \(node.backgroundLine(now: session.now))", lines: 2)
+            }
+            ShItemActions {
+                if node.isReady { ShDot(size: 8).accessibilityLabel(V4.node("node.state.ready")) }      // brand only for ready; neutral = no dot
+                Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .task { await node.refresh() }
     }
 
     private func status(_ a: PageAgentsModel.Agent, paired: Bool) -> String {
