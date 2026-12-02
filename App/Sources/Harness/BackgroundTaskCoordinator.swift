@@ -103,15 +103,25 @@ nonisolated final class BackgroundTaskCoordinator: WakeScheduling, @unchecked Se
 
     /// One bounded drain (plain async function, spec 7.4). Returns whether the wake finished cleanly.
     func performRefresh(deadline: Deadline) async -> Bool {
-        guard let rt = runtime() else { return false }
+        guard let rt = runtime() else { await keepChainAlive(); return false }
         let s = await rt.wake(reason: .refresh, deadline: deadline)
         return Self.succeeded(s)
     }
 
     func performProcessing(deadline: Deadline) async -> Bool {
-        guard let rt = runtime() else { return false }
+        guard let rt = runtime() else { await keepChainAlive(); return false }
         let s = await rt.wake(reason: .processing, deadline: deadline)
         return Self.succeeded(s)
+    }
+
+    /// How long after a wake that found no runtime (assembly failed, protected data locked) the next refresh may begin.
+    static let noRuntimeRetry: TimeInterval = 15 * 60
+
+    /// A wake whose runtime could not be built would otherwise end the refresh chain until the owner opens the app: the runtime is what
+    /// normally schedules the next wake. Only while the harness is enabled (a disabled harness has no chain to keep).
+    func keepChainAlive(settings: HarnessSettings = .shared, now: Date = Date()) async {
+        guard settings.enabled else { return }
+        await scheduleRefresh(earliest: now.addingTimeInterval(Self.noRuntimeRetry))
     }
 
     static func succeeded(_ s: WakeSummary) -> Bool {

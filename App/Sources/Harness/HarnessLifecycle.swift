@@ -32,6 +32,12 @@ final class HarnessLifecycle {
         h.scenePhaseChanged(.active)
     }
 
+    /// The owner turned the node off: stop polling and forget the launch, so turning it on again starts the poll from scratch.
+    func harnessDisabled() {
+        launched = false
+        host?.stopForDisable()
+    }
+
     func scenePhaseChanged(_ p: ScenePhase) {
         guard launched, let h = ensureHost() else { return }
         switch p {

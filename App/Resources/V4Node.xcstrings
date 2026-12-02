@@ -1208,6 +1208,23 @@
         }
       }
     },
+    "pair.auth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it's you. Set a passcode on this phone, or try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认是你本人。请先在这台手机上设置锁屏密码，或再试一次。"
+          }
+        }
+      }
+    },
     "pair.error" : {
       "extractionState" : "manual",
       "localizations" : {

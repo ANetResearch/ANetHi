@@ -159,6 +159,7 @@ struct PairDrawer: View {
     @State private var invite: PairInvite?
     @State private var busy = false
     @State private var failed = false
+    @State private var authDenied = false
     @State private var scanDenied = false
     @State private var card: OwnCard?
     @State private var watching: Task<Void, Never>?
@@ -280,7 +281,7 @@ struct PairDrawer: View {
                         }
                     }
                     Text(V4.node("pair.probe.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                    if failed { ShFieldError(V4.node("pair.error")) }
+                    if failed { ShFieldError(V4.node(authDenied ? "pair.auth" : "pair.error")) }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
             }
@@ -294,11 +295,11 @@ struct PairDrawer: View {
 
     private func confirm() {
         guard let inv = invite, !busy else { return }
-        busy = true; failed = false
+        busy = true; failed = false; authDenied = false
         let needsAuth = model.owner == nil
         let reason = V4.node("pair.confirm", inv.name ?? V4.node("pair.computer"))
         Task {
-            if needsAuth, !(await Self.authorize(reason)) { busy = false; Haptics.error(); return }
+            if needsAuth, !(await Self.authorize(reason)) { busy = false; failed = true; authDenied = true; Haptics.error(); return }
             do {
                 _ = try await model.pair(inv)
                 await session.hub?.refreshAgents()
@@ -335,6 +336,7 @@ struct PairDrawer: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
+                    if failed { ShFieldError(V4.node("pair.error")) }
                     if notYet {
                         ShAlert(V4.node("pair.notyet"), icon: .circleAlert)
                     } else {
@@ -370,8 +372,11 @@ struct PairDrawer: View {
 
     private func retry() {
         guard let inv = invite, !busy else { return }
-        busy = true
-        Task { _ = try? await model.recheck(inv); busy = false }
+        busy = true; failed = false; authDenied = false
+        Task {
+            do { _ = try await model.recheck(inv) } catch { failed = true }
+            busy = false
+        }
     }
 
     /// Follows the hello probe: drain every few seconds until the computer accepts. Stops when the drawer goes away.

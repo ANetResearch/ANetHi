@@ -67,6 +67,15 @@ final class WakeHost {
         }
     }
 
+    /// The harness was switched off: end any grace period, stop the poll and forget the phase so a later enable starts it again.
+    func stopForDisable() {
+        graceRun?.cancel()
+        endGrace()
+        phase = nil
+        let p = poll
+        Task { await p.stop() }
+    }
+
     private func beginGrace() -> Task<Void, Never>? {
         guard graceTask == nil else { return nil }
         let rt = runtime

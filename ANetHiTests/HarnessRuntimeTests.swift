@@ -248,6 +248,15 @@ private struct Rig {
         #expect(h.completed == [true])
     }
 
+    @Test func aWakeWithoutARuntimeStillFinishesTheTaskOnce() async {
+        let bg = BackgroundTaskCoordinator(runtime: { nil })
+        let h = RecordingTaskHandle(identifier: BackgroundTaskCoordinator.refreshID)
+        bg.handleRefresh(h)
+        for _ in 0..<100 where h.completed.isEmpty { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(h.completed == [false])
+        await bg.keepChainAlive(settings: makeSettings(enabled: false))                  // disabled: nothing to keep alive, nothing thrown
+    }
+
     @Test func performRefreshIsAPlainAsyncFunction() async {
         let r = Rig(); await r.runtime.start(); r.inbound(3)
         let bg = BackgroundTaskCoordinator(runtime: { r.runtime })
@@ -460,4 +469,28 @@ private struct Rig {
         }
         #expect(t.waitingMany(2).contains("2"))
     }
+}
+
+
+@Suite(.serialized) @MainActor struct HarnessHostAssemblyTests {
+    @Test func aFailedAssemblyIsRetriedByALaterWake() {
+        let saved = HarnessHost.assembly, savedInterval = HarnessHost.assemblyRetryInterval
+        defer { HarnessHost.assembly = saved; HarnessHost.assemblyRetryInterval = savedInterval }
+        let calls = LockedCounter()
+        HarnessHost.assembly = { calls.bump(); return nil }
+        HarnessHost.assemblyRetryInterval = 0
+        let host = HarnessHost(settings: makeSettings())
+        #expect(host.runtime() == nil)
+        #expect(host.runtime() == nil)
+        #expect(calls.value == 2, "the second wake tried again")
+        HarnessHost.assemblyRetryInterval = 3600
+        #expect(host.runtime() == nil)
+        #expect(calls.value == 2, "but not on every call")
+    }
+}
+
+private final class LockedCounter: @unchecked Sendable {
+    private let lock = NSLock(); private var n = 0
+    func bump() { lock.withLock { n += 1 } }
+    var value: Int { lock.withLock { n } }
 }

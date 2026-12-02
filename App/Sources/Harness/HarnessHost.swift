@@ -31,7 +31,9 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     private let lock = NSLock()
     private var built: HarnessRuntime?
     private var builtParts: HarnessParts?
-    private var attempted = false
+    private var attemptedAt: Date?
+    /// A failed assembly is retried by a later wake after this long (a background launch with locked protected data may fail once and work later).
+    nonisolated(unsafe) static var assemblyRetryInterval: TimeInterval = 60
 
     init(settings: HarnessSettings = .shared) {
         self.settings = settings
@@ -52,8 +54,8 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         guard settings.enabled else { return nil }
         lock.lock(); defer { lock.unlock() }
         if let built { return built }
-        guard !attempted else { return nil }
-        attempted = true
+        if let t = attemptedAt, Date().timeIntervalSince(t) < Self.assemblyRetryInterval { return nil }
+        attemptedAt = Date()
         guard let parts = Self.assembly() else { return nil }
         let rt = HarnessRuntime(node: parts.node, engine: parts.engine, mirror: mirror, scheduler: backgroundTasks,
                                 notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings)
@@ -143,6 +145,10 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         NodeModel.shared.enabled = false
         NodeModel.shared.detach()
         hub?.setClient(UnpairedANetClient())
+        // Nothing may wake the app for a node the owner turned off: pending refresh/processing requests, the poll loop, the notification floor.
+        backgroundTasks.cancelAll()
+        HarnessLifecycle.shared.harnessDisabled()
+        Task { await Self.notifier.clearFloor() }
     }
 
     /// The UI reads the node through `NodeModel`.

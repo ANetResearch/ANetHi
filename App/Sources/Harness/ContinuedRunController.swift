@@ -41,6 +41,15 @@ final class ContinuedRunController {
 
     init(runtime: @escaping () -> HarnessRuntime?) { self.runtime = runtime }
 
+    /// Process-wide: `BGTaskScheduler.register` may be called once per identifier.
+    nonisolated final class IDSet: @unchecked Sendable {
+        private let lock = NSLock(); private var ids = Set<String>()
+        /// true when `id` was not claimed before.
+        func claim(_ id: String) -> Bool { lock.withLock { ids.insert(id).inserted } }
+        func release(_ id: String) { lock.withLock { _ = ids.remove(id) } }
+    }
+    nonisolated static let registeredIDs = IDSet()
+
     static func identifier(for runID: String) -> String { BackgroundTaskCoordinator.continuedPrefix + runID }
 
     /// Time we ask for; the system decides, and may stop earlier. Minutes, not hours.
@@ -54,12 +63,13 @@ final class ContinuedRunController {
     func start(runID: String, title: String, subtitle: String, settings: HarnessSettings = .shared) -> Bool {
         guard settings.enabled, state == .idle || isTerminal else { return false }
         let id = Self.identifier(for: runID)
-        let ok = BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] t in
+        // Registering one identifier twice raises: a paused run that is started again reuses the handler it registered the first time.
+        let ok = Self.registeredIDs.claim(id) ? BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] t in
             guard let t = t as? BGContinuedProcessingTask else { return }
             let h = SystemContinuedHandle(t)
             Task { @MainActor in self?.begin(runID: runID, handle: h) }
-        }
-        guard ok else { supported = false; return false }
+        } : true
+        guard ok else { Self.registeredIDs.release(id); supported = false; return false }
         let req = BGContinuedProcessingTaskRequest(identifier: id, title: title, subtitle: subtitle)
         req.strategy = .queue
         do { try BGTaskScheduler.shared.submit(req); state = .running(runID: runID); return true }
