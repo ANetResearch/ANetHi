@@ -19,7 +19,7 @@ public struct StripTabRow: View {
                 Text(title)
                     .conversationText(.hi, ink: selected ? 1.0 : 0.62)
                     .lineLimit(1)
-                    .minimumScaleFactor(0.8)
+                    .minimumScaleFactor(0.6)
                 if let count, count > 0 {
                     HStack(spacing: 6) {
                         Text("\(count)").conversationText(.caption)
@@ -27,6 +27,7 @@ public struct StripTabRow: View {
                     }
                 }
             }
+            .padding(.trailing, 16)
             .frame(maxWidth: .infinity, minHeight: 64, alignment: .leading)
             .contentShape(Rectangle())
         }

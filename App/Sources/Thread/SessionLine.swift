@@ -8,6 +8,7 @@ import UIKit
 struct SessionLine: View {
     let session: NoteSession
     @Environment(\.dynamicTypeSize) private var dts
+    @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -23,8 +24,10 @@ struct SessionLine: View {
             }
         }
         .transition(.opacity)
-        .animation(.linear(duration: 0.18), value: session.notice)
-        .animation(.linear(duration: 0.18), value: session.voiceUndo)
+        .animation(reduceMotion ? nil : Motion.smoothOut(Motion.fast), value: session.notice)
+        .animation(reduceMotion ? nil : Motion.smoothOut(Motion.fast), value: session.voiceUndo)
+        .onChange(of: session.notice) { _, n in if let n { UIAccessibility.post(notification: .announcement, argument: text(n)) } }
+        .onChange(of: session.voiceUndo?.id) { _, id in if id != nil { UIAccessibility.post(notification: .announcement, argument: V3.thread("kept.voice.undo")) } }
         .padding(.horizontal, ConversationTokens.sideMargin(dts))
     }
 

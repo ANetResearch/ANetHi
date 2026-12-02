@@ -35,7 +35,7 @@ public enum ConversationTokens {
     public static let stripButtonHit: CGFloat = 44
     public static let stripButtonHitAX: CGFloat = 52
     public static let stripButtonIcon: CGFloat = 20
-    public static let stripWidth: CGFloat = 120
+    public static let stripWidth: CGFloat = 140
     public static let stripWidthAXFraction: CGFloat = 0.96
     public static let logoSize: CGFloat = 20
     public static let attachRowHeight: CGFloat = 56

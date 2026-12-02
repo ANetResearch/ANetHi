@@ -2,7 +2,7 @@ import Foundation
 
 /// UX v3 §6.1 抽屉手势的数字与提交规则（纯函数，可单测）。UIKit 平移手势与 `StripPager` 都只调用这里。
 public enum StripTargets {
-    public static let width: CGFloat = 120
+    public static let width: CGFloat = 140
     /// 位移 >= 64 pt 提交。
     public static let commitDistance: CGFloat = 64
     /// 预测终点 >= 112 pt（速度约 500 pt/s）提交。

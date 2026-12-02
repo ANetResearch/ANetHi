@@ -68,7 +68,7 @@ struct AskSnippet: View {
         VStack(alignment: .leading, spacing: 10) {
             Text(answer).font(.shMono(.sm)).foregroundStyle(Color.sh.foreground).lineLimit(8)
             Button(intent: OpenHiAskIntent(question: question)) {
-                Text("Open in Hi", comment: "Siri snippet button").font(.sh(.sm, .medium))
+                Text(verbatim: nL("Open in Hi")).font(.sh(.sm, .medium))
             }
             .buttonStyle(.sh(.outline, size: .sm))
         }

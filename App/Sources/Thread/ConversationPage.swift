@@ -81,13 +81,13 @@ struct ConversationPage: View {
             ZStack {
                 // 一条细的边缘把手（不是侧栏图标）：2 x 22 pt 的墨线，贴右缘。
                 Rectangle()
-                    .fill(ConversationTokens.ink(ConversationTokens.Ink.stripIcon, dark: scheme == .dark, highContrast: false))
-                    .frame(width: 2, height: 22)
+                    .fill(ConversationTokens.ink(ConversationTokens.Ink.secondaryAction, dark: scheme == .dark, highContrast: false))
+                    .frame(width: 3, height: 28)
                     .frame(width: ConversationTokens.stripButtonHit, height: ConversationTokens.stripButtonHit, alignment: .trailing)
                     .padding(.trailing, -4)
             }
             .overlay(alignment: .topTrailing) {
-                if session.showsStripDot { BrandDot().padding(.top, 10).padding(.trailing, 5).transition(.scale.combined(with: .opacity)) }
+                if session.showsStripDot { BrandDot().padding(.top, 8).padding(.trailing, 14).transition(.scale.combined(with: .opacity)) }
             }
             .contentShape(Rectangle())
         }

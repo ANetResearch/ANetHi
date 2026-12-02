@@ -936,23 +936,6 @@
         }
       }
     },
-    "ask.back": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Back online. Here's your answer."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "网络恢复了。这是答案。"
-          }
-        }
-      }
-    },
     "ask.show": {
       "extractionState": "manual",
       "localizations": {
@@ -1656,13 +1639,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Do anything, and tell me after."
+            "value": "Autopilot, but I confirm each task with Face ID."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "任何事都可以做，事后告诉我。"
+            "value": "自动执行，但每个任务都要我用 Face ID 确认。"
           }
         }
       }
@@ -1673,13 +1656,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ will act without asking. High-risk actions still ask."
+            "value": "%@ can run a task on autopilot only after you confirm that task with Face ID. High-risk actions still ask."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ 将不再询问就执行操作。高风险操作仍会先问你。"
+            "value": "%@ 只有在你用 Face ID 确认某个任务后，才会自动执行该任务。高风险操作仍会先问你。"
           }
         }
       }

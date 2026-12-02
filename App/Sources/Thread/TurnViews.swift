@@ -153,7 +153,7 @@ struct HiTurn: View {
             default: lineTurn
             }
         }
-        .frame(minHeight: isHero && isLatestTurn ? viewportHeight * ConversationTokens.heroMinHeightFraction : nil, alignment: .bottomLeading)
+        .frame(minHeight: isHero && isLatestTurn && item.substantive ? viewportHeight * ConversationTokens.heroMinHeightFraction : nil, alignment: .bottomLeading)
         .landing(state.landing.contains(item.id), item.landing)
         .onAppear { if item.unread, let id = item.entryID { session.markSeen(id) } }
     }
@@ -314,7 +314,12 @@ struct AskTurn: View {
         if !ask.cites.isEmpty {
             HStack(spacing: 0) {
                 ForEach(Array(ask.cites.enumerated()), id: \.offset) { i, _ in
-                    TextAction("[\(i + 1)]") { openCite(i + 1) }.padding(.trailing, 12)
+                    Button { openCite(i + 1) } label: {
+                        Text(verbatim: "[\(i + 1)]").conversationText(.caption)
+                            .frame(minWidth: ConversationTokens.minHit, minHeight: ConversationTokens.minHit, alignment: .leading)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain)
                 }
                 Spacer(minLength: 0)
             }
@@ -323,7 +328,7 @@ struct AskTurn: View {
         PrivacyLineView(line, hidden: hidden, startsOpen: DebugOpen.privacy)
         if ask.state == .done, ask.used > 0, item.tier.age == 0 || state.tapRevealID == item.id {
             ViewThatFits(in: .horizontal) {
-                HStack(spacing: 24) { sentWords }
+                HStack(spacing: 20) { sentWords }
                 VStack(alignment: .leading, spacing: 0) { sentWords }
             }
             if let sent = session.sentVersion[ask.id] {
@@ -333,8 +338,16 @@ struct AskTurn: View {
     }
 
     @ViewBuilder private var sentWords: some View {
-        if isCloud { TextAction(V3.thread("ask.sent"), secondary: true) { actions?.perform(.toggleSent(ask.id)) } }
-        TextAction(V3.thread("ask.more"), secondary: true) { actions?.perform(.moreFromMemories(ask.id)) }
+        if isCloud { captionLink(V3.thread("ask.sent")) { actions?.perform(.toggleSent(ask.id)) } }
+        captionLink(V3.thread("ask.more")) { actions?.perform(.moreFromMemories(ask.id)) }
+    }
+
+    private func captionLink(_ title: String, _ action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(verbatim: title).conversationText(.caption, ink: ConversationTokens.Ink.secondaryAction).lineLimit(1)
+                .frame(minHeight: ConversationTokens.minHit, alignment: .leading).contentShape(Rectangle())
+        }
+        .buttonStyle(.plain)
     }
 
     private func openCite(_ n: Int) {

@@ -28,10 +28,10 @@ import Testing
 
     @Test func offsetAndRubberBand() {
         #expect(StripTargets.offset(startOpen: false, translationX: -80) == 80)
-        #expect(StripTargets.offset(startOpen: true, translationX: 60) == 60)
+        #expect(StripTargets.offset(startOpen: true, translationX: 60) == 80)
         // 拉过头：阻力 0.35，上限 36
-        #expect(abs(StripTargets.offset(startOpen: false, translationX: -200) - (120 + 80 * 0.35)) < 0.001)
-        #expect(StripTargets.offset(startOpen: false, translationX: -1000) == CGFloat(156))
+        #expect(abs(StripTargets.offset(startOpen: false, translationX: -200) - (140 + 60 * 0.35)) < 0.001)
+        #expect(StripTargets.offset(startOpen: false, translationX: -1000) == CGFloat(176))
         #expect(StripTargets.offset(startOpen: false, translationX: 1000) == CGFloat(-36))
     }
 

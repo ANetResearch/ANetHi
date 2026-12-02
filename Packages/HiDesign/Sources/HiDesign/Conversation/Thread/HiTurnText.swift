@@ -35,7 +35,7 @@ public struct HiTurnText: View {
     }
 
     public var body: some View {
-        let tokens = WordSplitter.tokens(text)
+        let tokens = Self.merged(text)
         let built = buildText(tokens)
         Group {
             if reveal, !reduce {
@@ -58,8 +58,8 @@ public struct HiTurnText: View {
         .onAppear { if reveal { start(from: 0, of: tokens.count) } }
         .onChange(of: text) { old, new in
             guard reveal else { return }
-            if new.hasPrefix(old), !old.isEmpty { start(from: WordSplitter.count(old), of: WordSplitter.count(new)) }
-            else { start(from: 0, of: WordSplitter.count(new)) }
+            if new.hasPrefix(old), !old.isEmpty { start(from: Self.merged(old).count, of: Self.merged(new).count) }
+            else { start(from: 0, of: Self.merged(new).count) }
         }
         .onChange(of: skip) { _, _ in finish() }
     }
@@ -67,6 +67,21 @@ public struct HiTurnText: View {
     private let ConversationMotion_blur: CGFloat = 3
 
     // MARK: 构造
+
+    /// 分词后把被拆开的 `[n]` 引用并回同一个词（`week[` + `1], ` -> `week[1], `），这样引用才能被识别并上样式。
+    static func merged(_ text: String) -> [String] {
+        var out: [String] = []
+        var carry = ""
+        for tok in WordSplitter.tokens(text) {
+            let cur = carry + tok
+            let open = cur.lastIndex(of: "[")
+            if let open, !cur[open...].contains("]"), cur.distance(from: open, to: cur.endIndex) <= 6 { carry = cur; continue }
+            carry = ""
+            out.append(cur)
+        }
+        if !carry.isEmpty { out.append(carry) }
+        return out
+    }
 
     private func buildText(_ tokens: [String]) -> Text {
         let hasCite = text.contains("[")
@@ -86,17 +101,18 @@ public struct HiTurnText: View {
         while let open = rest.firstIndex(of: "["), let close = rest[open...].firstIndex(of: "]"),
               let n = Int(rest[rest.index(after: open)..<close]) {
             if open > rest.startIndex { t = t + Text(verbatim: String(rest[rest.startIndex..<open])) }
-            t = t + cite(n)
+            t = t + cite(n, spaced: open > rest.startIndex)
             rest = rest[rest.index(after: close)...]
         }
         if !rest.isEmpty { t = t + Text(verbatim: String(rest)) }
         return t
     }
 
-    private func cite(_ n: Int) -> Text {
+    private func cite(_ n: Int, spaced: Bool = false) -> Text {
         let lang = LanguageModel.shared.current
         let f = ConversationTypography.uiFont(.cite, language: lang, category: dts, bold: legibility == .bold)
-        return Text(verbatim: "[\(n)]").font(Font(f as CTFont)).underline()
+        let mark = Text(verbatim: "[\(n)]").font(Font(f as CTFont)).underline(true, color: Color.sh.foreground.opacity(0.35))
+        return spaced ? Text(verbatim: "\u{2009}") + mark : mark
     }
 
     // MARK: 动画
