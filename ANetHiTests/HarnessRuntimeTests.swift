@@ -489,7 +489,7 @@ private struct Rig {
     }
 }
 
-private final class LockedCounter: @unchecked Sendable {
+private nonisolated final class LockedCounter: @unchecked Sendable {
     private let lock = NSLock(); private var n = 0
     func bump() { lock.withLock { n += 1 } }
     var value: Int { lock.withLock { n } }
