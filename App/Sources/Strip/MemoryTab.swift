@@ -166,7 +166,7 @@ struct MemoryTab: View {
             if !q.kinds.isEmpty {
                 HStack(spacing: 12) {
                     Text(verbatim: V3.format("memory.showing", .strip, q.kinds.map(StripFormat.kindName).joined(separator: ", "))).conversationText(.caption)
-                    TextAction(V3.strip("memory.clear"), secondary: true, underlined: false) { shell.memoryQuery = q.terms + (q.range == nil ? "" : "") }
+                    TextAction(V3.strip("memory.clear"), secondary: true, underlined: false) { shell.memoryQuery = q.rawWithoutKinds }
                 }
             }
             if q.isQuestion && !q.raw.isEmpty { askInstead.padding(.top, 4) }

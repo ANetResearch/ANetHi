@@ -126,7 +126,14 @@ final class ThreadModel {
         }
 
         // 3. 问候 / 临时行。
-        let greeting = currentGreeting()
+        var greeting = currentGreeting()
+        // 低风险待办已经以话轮的形式（Allow / Not now）在页面上：不再用 "One thing needs a yes" 问候 + Review 重复一遍。
+        if let g = greeting, g.action == .review, !session.waiting.contains(where: { $0.risk >= 2 }) { greeting = nil }
+        // 评审：线程是活的（最近 12 小时内有记录）时，不再在话轮下面立一个大问候；最新一轮自己当 hero。
+        if let g = greeting, g.action == .none, g.captionKey == nil, !g.isFirstRun,
+           let newest = raw.last(where: { $0.entryID != nil })?.at, now.timeIntervalSince(newest) <= 12 * 3600 {
+            greeting = nil
+        }
         var tail: [ThreadItem] = []
         if let g = greeting {
             if state.greetingAt == nil { state.greetingAt = now }
@@ -184,11 +191,17 @@ final class ThreadModel {
 
         // 5. 年龄档位（只在列表变化时重算；视图不会在滚动时改字号 / 墨色）。
         let twelveHours: TimeInterval = 12 * 3600
+        // 最后一个话轮是 Hi 的确认语（`Kept.`）时，它就是这一页的最新一句：升为 hero（评审决定，偏离 P1 的“确认语不占 hero”）。
+        let lastTurn = withDays.last { $0.isTurn }
+        let promoteLast: String? = {
+            guard let l = lastTurn, case .hi(let b) = l.content, case .line = b.kind, !l.substantive, !l.isOld, !l.pending, l.entryID != nil else { return nil }
+            return l.id
+        }()
         let inputs: [TierInput] = withDays.compactMap { it in
             switch it.content {
             case .you: return TierInput(id: it.id, speaker: .you)
             case .hi:
-                return TierInput(id: it.id, speaker: .hi, substantive: it.substantive, pending: it.pending,
+                return TierInput(id: it.id, speaker: .hi, substantive: it.substantive || it.id == promoteLast, pending: it.pending,
                                  heroEligible: !it.isOld && now.timeIntervalSince(it.at) <= twelveHours)
             default: return nil
             }

@@ -189,7 +189,8 @@ final class NoteSession {
     @discardableResult
     func send(_ override: SendIntent? = nil) async -> SendReceipt? {
         let text = draft, atts = attachments
-        let which = override ?? intent
+        // 有附件时只能 Keep（Ask / Hand over 只带文字，附件会丢）。
+        let which: SendIntent = atts.isEmpty ? (override ?? intent) : .keep
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return nil }
         clearDraft()
         isAttachMenuOpen = false
@@ -259,7 +260,7 @@ final class NoteSession {
         if text == nil { clearDraft() }
         Task {
             if let hub = model.commandCenter {
-                _ = hub.draftTask(from: nil, text: t)
+                applyDefaultTrust(hub.draftTask(from: nil, text: t))
                 store.refresh(days: [now])
             } else {
                 let id = await store.submitText(t)
@@ -268,6 +269,14 @@ final class NoteSession {
             try? await Task.sleep(for: .milliseconds(160))
             requestScroll("bottom", anchor: .bottom, animated: true)
         }
+    }
+
+    /// 代理页里设的默认信任档 -> 新草稿的 `trust`。T3（自动放行）要逐任务 Face ID + 范围 + 到期，不能当默认值，所以默认最高到 T2。
+    private func applyDefaultTrust(_ d: TaskDraft) {
+        guard let agent = d.agent, let hub = self.hub else { return }
+        let level = min(2, AgentTrust.level(for: agent))
+        guard level != TrustLevel.askEveryStep.rawValue else { return }
+        hub.setTrust(d.id, TrustLevel(clamping: level))
     }
 
     /// 把某条记忆交给代理（话轮的长按菜单 / 草稿）。
@@ -279,7 +288,7 @@ final class NoteSession {
         case .slip(let s): t = [s.title, s.body].compactMap { $0 }.joined(separator: " ")
         default: return
         }
-        if let hub = model.commandCenter { _ = hub.draftTask(from: id, text: t); store.refresh(days: [now]) }
+        if let hub = model.commandCenter { applyDefaultTrust(hub.draftTask(from: id, text: t)); store.refresh(days: [now]) }
         else { store.annotate(id, kind: .info, text: nL("Not on ANet yet · queued, will send once paired")) }
     }
 

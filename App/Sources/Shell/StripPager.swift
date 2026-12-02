@@ -166,8 +166,11 @@ private struct PagerPanInstaller: UIViewRepresentable {
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
             guard isEnabled, let p = g as? UIPanGestureRecognizer, let v = p.view else { return false }
             // sheet / 对话框在场时不翻页（§6.8）
-            if let root = v.window?.rootViewController, root.presentedViewController != nil { return false }
+            if let root = v.window?.rootViewController, Self.hasPresentation(root) { return false }
             let t = p.translation(in: v), vel = p.velocity(in: v)
+            // 触点起在正在编辑的文字框里（移动光标 / 扩选 / 放大镜）：这是文字手势，不翻页。
+            let start = CGPoint(x: p.location(in: v).x - t.x, y: p.location(in: v).y - t.y)
+            if Self.touchIsInEditingText(at: start, in: v) { return false }
             // 起手：水平占优（位移够大时用位移，否则用速度）
             let horizontal = (abs(t.x) > 0.5 || abs(t.y) > 0.5)
                 ? StripTargets.beginsHorizontally(dx: t.x, dy: t.y) || (abs(t.x) > 3 && abs(vel.x) > StripTargets.beginRatio * abs(vel.y) && abs(t.x) > 1.4 * abs(t.y))
@@ -177,6 +180,21 @@ private struct PagerPanInstaller: UIViewRepresentable {
             let dir = abs(t.x) > 0.5 ? t.x : vel.x
             if !isOpen && dir > 0 { return false }
             return true
+        }
+
+        /// 任一层（含子控制器）有 sheet / 弹层在场。
+        static func hasPresentation(_ vc: UIViewController) -> Bool {
+            if vc.presentedViewController != nil { return true }
+            return vc.children.contains { hasPresentation($0) }
+        }
+
+        static func touchIsInEditingText(at point: CGPoint, in view: UIView) -> Bool {
+            var cur: UIView? = view.hitTest(point, with: nil)
+            while let c = cur {
+                if (c is UITextView || c is UITextField), c.isFirstResponder { return true }
+                cur = c.superview
+            }
+            return false
         }
 
         func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true }

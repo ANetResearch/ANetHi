@@ -34,6 +34,7 @@ struct HiRootView: View {
         .sheet(isPresented: $shell.showPairing) { PairingSheet { shell.showPairing = false } }
         .onChange(of: phase) { _, p in session.sceneChanged(p) }
         .onChange(of: session.route) { _, r in consume(r) }
+        .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in shell.open(.settings) }
         .onChange(of: session.isListening) { _, on in if on { shell.stripOpen = false } }
         .task {
             SettingsLedger.shared.model = model

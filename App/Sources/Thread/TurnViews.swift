@@ -314,10 +314,7 @@ struct AskTurn: View {
         if !ask.cites.isEmpty {
             HStack(spacing: 0) {
                 ForEach(Array(ask.cites.enumerated()), id: \.offset) { i, _ in
-                    Button { openCite(i + 1) } label: {
-                        Text(verbatim: "[\(i + 1)]").conversationText(.cite).underline()
-                            .frame(minWidth: 44, minHeight: 44, alignment: .leading).contentShape(Rectangle())
-                    }.buttonStyle(.plain)
+                    TextAction("[\(i + 1)]") { openCite(i + 1) }.padding(.trailing, 12)
                 }
                 Spacer(minLength: 0)
             }
@@ -336,8 +333,8 @@ struct AskTurn: View {
     }
 
     @ViewBuilder private var sentWords: some View {
-        if isCloud { TextAction(V3.thread("ask.sent"), secondary: true, underlined: false) { actions?.perform(.toggleSent(ask.id)) } }
-        TextAction(V3.thread("ask.more"), secondary: true, underlined: false) { actions?.perform(.moreFromMemories(ask.id)) }
+        if isCloud { TextAction(V3.thread("ask.sent"), secondary: true) { actions?.perform(.toggleSent(ask.id)) } }
+        TextAction(V3.thread("ask.more"), secondary: true) { actions?.perform(.moreFromMemories(ask.id)) }
     }
 
     private func openCite(_ n: Int) {

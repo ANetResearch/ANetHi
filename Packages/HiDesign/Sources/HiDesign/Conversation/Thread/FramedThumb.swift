@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 容器白名单 #1（§1.4）：截图 / 照片 / 关键帧缩略图。1 pt `Color.sh.border` 描边，圆角 12，**仅此一处**允许裁切与描边。
+/// 容器白名单 #1（§1.4）：截图 / 照片 / 关键帧缩略图。圆角 12 裁切（v3 评审：不再画描边框，图片直接落在纸上），**仅此一处**允许裁切与描边。
 /// 内容由调用方给（已降采样的图，或缺素材时的中性占位）。
 public struct FramedThumb<Content: View>: View {
     let width: CGFloat
@@ -15,10 +15,6 @@ public struct FramedThumb<Content: View>: View {
         content
             .frame(width: width, height: height)
             .clipShape(RoundedRectangle(cornerRadius: ConversationTokens.thumbRadius, style: .continuous))
-            .overlay {
-                RoundedRectangle(cornerRadius: ConversationTokens.thumbRadius, style: .continuous)
-                    .strokeBorder(Color.sh.border, lineWidth: 1)
-            }
             .contentShape(RoundedRectangle(cornerRadius: ConversationTokens.thumbRadius, style: .continuous))
     }
 }

@@ -74,14 +74,17 @@ struct ConversationPage: View {
         .frame(height: ConversationTokens.topRow)
     }
 
-    private var logoVisible: Bool { (state.isNearTop || model.isEmptyPage) && !chromeHidden }
+    private var logoVisible: Bool { !state.farFromBottom && !chromeHidden }
 
     private var stripButton: some View {
         Button { session.navigate(.openStrip) } label: {
             ZStack {
-                Icon(.panelRight, size: ConversationTokens.stripButtonIcon)
-                    .foregroundStyle(ConversationTokens.ink(ConversationTokens.Ink.stripIcon, dark: scheme == .dark, highContrast: false))
-                    .frame(width: ConversationTokens.stripButtonHit, height: ConversationTokens.stripButtonHit)
+                // 一条细的边缘把手（不是侧栏图标）：2 x 22 pt 的墨线，贴右缘。
+                Rectangle()
+                    .fill(ConversationTokens.ink(ConversationTokens.Ink.stripIcon, dark: scheme == .dark, highContrast: false))
+                    .frame(width: 2, height: 22)
+                    .frame(width: ConversationTokens.stripButtonHit, height: ConversationTokens.stripButtonHit, alignment: .trailing)
+                    .padding(.trailing, -4)
             }
             .overlay(alignment: .topTrailing) {
                 if session.showsStripDot { BrandDot().padding(.top, 10).padding(.trailing, 5).transition(.scale.combined(with: .opacity)) }
@@ -181,6 +184,7 @@ struct ConversationPage: View {
 
     @ViewBuilder private var pinned: some View {
         VStack(spacing: 0) {
+            SessionLine(session: session)
             if state.reviewOpen, !model.waiting.isEmpty {
                 ReviewPanel(model: model, session: session, actions: actions)
                     .transition(ConversationMotion.transition(.waitingArrival, reduceMotion: reduceMotion))
@@ -189,7 +193,8 @@ struct ConversationPage: View {
                     withAnimation(ConversationMotion.animation(.waitingArrival, reduceMotion: reduceMotion)) { state.reviewOpen = true }
                 }
                 .transition(ConversationMotion.transition(.waitingArrival, reduceMotion: reduceMotion))
-            } else if !model.waiting.isEmpty {
+            } else if !model.waiting.isEmpty, state.farFromBottom {
+                // 低风险：待办话轮就在底部；只有滚到远处时才钉一行 Review（单一入口，不重复）。
                 WaitingLine(label: V3.format("wait.line", .thread, model.waiting.count), reviewTitle: V3.thread("wait.review")) {
                     withAnimation(ConversationMotion.animation(.waitingArrival, reduceMotion: reduceMotion)) { state.reviewOpen = true }
                 }
@@ -236,7 +241,7 @@ struct ReviewPanel: View {
                 .padding(.vertical, 20)
             }
             .scrollBounceBehavior(.basedOnSize)
-            .frame(maxHeight: UIScreen.main.bounds.height * 0.45)
+            .frame(maxHeight: max(280, session.thread.viewportHeight * 0.7))
             .fixedSize(horizontal: false, vertical: true)
         }
         .frame(maxWidth: .infinity)

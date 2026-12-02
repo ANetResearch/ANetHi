@@ -120,7 +120,7 @@ enum ThreadFixtures {
             let img = UIGraphicsImageRenderer(size: size).image { ctx in
                 let light = UITraitCollection(userInterfaceStyle: .light)
                 func c(_ color: Color) -> UIColor { UIColor(color).resolvedColor(with: light) }
-                c(Color.sh.muted).setFill(); ctx.fill(CGRect(origin: .zero, size: size))
+                c(Color.sh.background).setFill(); ctx.fill(CGRect(origin: .zero, size: size))
                 c(Color.sh.background).setFill(); ctx.fill(CGRect(x: 24, y: 24, width: size.width - 48, height: size.height - 48))
                 c(Color.sh.border).setFill()
                 let bars: [(CGFloat, CGFloat)] = [(0.55, 22), (0.8, 10), (0.7, 10), (0.4, 10)]

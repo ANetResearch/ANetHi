@@ -21,6 +21,23 @@ public struct MemoryQuery: Sendable, Equatable {
     /// 有内容可查：有关键词、日期范围或类型词。
     public var isSearch: Bool { !terms.isEmpty || range != nil || !kinds.isEmpty }
 
+    /// 只去掉类型词（voice / screenshot / link / 语音…），保留日期短语和关键词（`Clear` 用）。
+    public var rawWithoutKinds: String {
+        var rest = raw
+        for words in [["voice", "voices", "语音"], ["screenshots", "screenshot", "shots", "截图"], ["links", "link", "链接"]] {
+            for w in words {
+                let isCJK = w.unicodeScalars.contains { $0.value > 0x2E80 }
+                let esc = NSRegularExpression.escapedPattern(for: w)
+                let pat = isCJK ? esc : #"\b"# + esc + #"\b"#
+                if let re = try? NSRegularExpression(pattern: pat, options: [.caseInsensitive]),
+                   let m = re.firstMatch(in: rest, range: NSRange(location: 0, length: (rest as NSString).length)) {
+                    rest = (rest as NSString).replacingCharacters(in: m.range, with: " ")
+                }
+            }
+        }
+        return rest.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+    }
+
     public static func parse(_ text: String, now: Date, calendar cal: Calendar) -> MemoryQuery {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var rest = raw

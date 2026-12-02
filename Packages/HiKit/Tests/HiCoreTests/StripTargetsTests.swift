@@ -28,10 +28,10 @@ import Testing
 
     @Test func offsetAndRubberBand() {
         #expect(StripTargets.offset(startOpen: false, translationX: -80) == 80)
-        #expect(StripTargets.offset(startOpen: true, translationX: 60) == 100)
+        #expect(StripTargets.offset(startOpen: true, translationX: 60) == 60)
         // 拉过头：阻力 0.35，上限 36
-        #expect(abs(StripTargets.offset(startOpen: false, translationX: -200) - (160 + 40 * 0.35)) < 0.001)
-        #expect(StripTargets.offset(startOpen: false, translationX: -1000) == CGFloat(196))
+        #expect(abs(StripTargets.offset(startOpen: false, translationX: -200) - (120 + 80 * 0.35)) < 0.001)
+        #expect(StripTargets.offset(startOpen: false, translationX: -1000) == CGFloat(156))
         #expect(StripTargets.offset(startOpen: false, translationX: 1000) == CGFloat(-36))
     }
 
@@ -72,6 +72,13 @@ import Testing
         #expect(q.terms.isEmpty)
         let q2 = MemoryQuery.parse("quote Nov 12", now: now, calendar: cal)
         #expect(comps(q2.range!.lowerBound) == (2026, 11, 12) && q2.terms == "quote")
+    }
+
+    @Test func clearKeepsDateRange() {
+        let q = MemoryQuery.parse("voice last week", now: now, calendar: cal)
+        #expect(q.rawWithoutKinds == "last week")
+        let q2 = MemoryQuery.parse("quote screenshots", now: now, calendar: cal)
+        #expect(q2.rawWithoutKinds == "quote")
     }
 
     @Test func futureDateWithoutYearMeansLastYear() {

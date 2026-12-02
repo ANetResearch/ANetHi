@@ -24,16 +24,15 @@ struct StripView: View {
             Rectangle().fill(Color.sh.border).frame(width: ConversationTokens.hairline).accessibilityHidden(true)
             VStack(alignment: .leading, spacing: 0) {
                 HStack(alignment: .center, spacing: 0) {
-                    Text(verbatim: V3.strip("strip.hi")).conversationText(.hiOld).accessibilityAddTraits(.isHeader)
-                    Spacer(minLength: 0)
                     Button { onSelect(.settings) } label: {
                         Icon(.settings, size: 22).foregroundStyle(Color.sh.foreground)
                             .frame(width: 44, height: 44).contentShape(Rectangle())
                     }
                     .buttonStyle(.plain)
                     .accessibilityLabel(V3.strip("tab.settings"))
+                    Spacer(minLength: 0)
                 }
-                .padding(.leading, 20).padding(.trailing, 8)
+                .padding(.leading, 12).padding(.trailing, 8)
                 .frame(height: ConversationTokens.topRow)
 
                 Color.clear.frame(height: ax ? 24 : 56)

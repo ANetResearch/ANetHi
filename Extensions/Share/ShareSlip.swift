@@ -44,11 +44,11 @@ struct ShareSlip: View {
         switch model.phase {
         case .failed:
             HStack(spacing: 6) {
-                Button(action: cancel) { Text("Cancel").fixedSize() }.buttonStyle(.sh(.ghost, size: .sm))
-                Button(action: retry) { Text("Retry").fixedSize() }.buttonStyle(.sh(.outline, size: .sm))
+                Button(action: cancel) { Text(verbatim: Bundle.main.hi.localizedString(forKey: "Cancel", value: nil, table: nil)).fixedSize() }.buttonStyle(.sh(.ghost, size: .sm))
+                Button(action: retry) { Text(verbatim: Bundle.main.hi.localizedString(forKey: "Retry", value: nil, table: nil)).fixedSize() }.buttonStyle(.sh(.outline, size: .sm))
             }
         case .saved where model.touched:
-            Button(action: done) { Text("Done") }.buttonStyle(.sh(.outline, size: .sm))
+            Button(action: done) { Text(verbatim: Bundle.main.hi.localizedString(forKey: "Done", value: nil, table: nil)) }.buttonStyle(.sh(.outline, size: .sm))
         default: EmptyView()
         }
     }

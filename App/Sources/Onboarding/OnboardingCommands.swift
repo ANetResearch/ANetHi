@@ -5,14 +5,10 @@ enum ArchiveSection: String, CaseIterable {
     case top, thisPhone, cloud, advanced, privacy, permissions, faster, agents, display, deleted, about
 }
 
-/// 页内开 E4 的路由。WP3 的页眉监听 `.hiOpenArchive`：展示 `IndexView()` 的 sheet，并把 `HiRoutes.pendingSection` 交给它（IndexView 出现时自行消费并滚动）。
+/// 页内开设置的路由：`HiRootView` 监听 `openArchiveNotification`，打开抽屉里的 Settings 标签页（v3 没有独立的档案 sheet）。
 enum HiRoutes {
     static let openArchiveNotification = Notification.Name("chat.anet.hi.openArchive")
-    /// 待消费的目标区段（IndexView 出现时读取并清空）。
-    @MainActor static var pendingSection: ArchiveSection?
-
     @MainActor static func openArchive(section: ArchiveSection = .top) {
-        pendingSection = section
         NotificationCenter.default.post(name: openArchiveNotification, object: nil, userInfo: ["section": section.rawValue])
     }
 }

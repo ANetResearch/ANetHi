@@ -149,15 +149,17 @@ final class SettingsLedger {
     }
 }
 
-/// WP3 的设置存取（App Group）。`liveCaptions` / `smartFix` 的真实实现属于 WP2（`HiSettings`）；
-/// 合并时让 WP2 的 getter 读写这两个键即可（`ui.liveCaptions` 缺省开，`ui.smartFix` 缺省关）。
+/// Live captions / Smart fix 的存取：唯一数据源是引擎读取的 `HiSettings`（`speech.liveCaptions` / `speech.smartFix`）。
+/// 没有 `model`（预览 / 夹具）时落回同一组键，保持一致。
+@MainActor
 enum StripPrefs {
+    private static var settings: HiSettings? { SettingsLedger.shared.model?.settings }
     static var liveCaptions: Bool {
-        get { HiSharedDefaults.store.object(forKey: "ui.liveCaptions") as? Bool ?? true }
-        set { HiSharedDefaults.store.set(newValue, forKey: "ui.liveCaptions") }
+        get { settings?.liveCaptions ?? HiSharedDefaults.store.object(forKey: "speech.liveCaptions") as? Bool ?? true }
+        set { if let settings { settings.liveCaptions = newValue } else { HiSharedDefaults.store.set(newValue, forKey: "speech.liveCaptions") } }
     }
     static var smartFix: Bool {
-        get { HiSharedDefaults.store.bool(forKey: "ui.smartFix") }
-        set { HiSharedDefaults.store.set(newValue, forKey: "ui.smartFix") }
+        get { settings?.smartFix ?? HiSharedDefaults.store.bool(forKey: "speech.smartFix") }
+        set { if let settings { settings.smartFix = newValue } else { HiSharedDefaults.store.set(newValue, forKey: "speech.smartFix") } }
     }
 }

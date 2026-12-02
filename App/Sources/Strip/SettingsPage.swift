@@ -260,7 +260,7 @@ private struct AboutSettings: View {
         VStack(alignment: .leading, spacing: 16) {
             Text(verbatim: V3.format("set.about.version", .strip, Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "")).conversationText(.hi)
             Image("AgentNetworkWordmark").resizable().renderingMode(.template).scaledToFit().frame(height: 12)
-                .foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel("Agent Network")
+                .foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading).accessibilityLabel(Text(verbatim: "Agent Network"))   // 品牌名，刻意不翻译
             Text(verbatim: V3.strip("set.about.note")).conversationText(.caption).fixedSize(horizontal: false, vertical: true)
         }
     }

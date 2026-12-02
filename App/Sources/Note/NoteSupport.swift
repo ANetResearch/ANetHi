@@ -61,28 +61,6 @@ extension StampKind {
     }
 }
 
-// MARK: - 日分段
-
-/// 一日：折线 + 其下的行。`LazyVStack(pinnedViews: .sectionHeaders)` 以日为 section（§9.5）。
-struct DaySection: Identifiable {
-    var id: String
-    var day: DayBreak?
-    var rows: [StreamEntry]
-
-    static func build(_ entries: [StreamEntry]) -> [DaySection] {
-        var out: [DaySection] = []
-        for e in entries {
-            if case .dayBreak(let d) = e {
-                out.append(DaySection(id: d.id, day: d, rows: []))
-            } else {
-                if out.isEmpty { out.append(DaySection(id: "day_none", day: nil, rows: [])) }
-                out[out.count - 1].rows.append(e)
-            }
-        }
-        return out
-    }
-}
-
 // MARK: - 文案生成
 
 enum NoteFormat {

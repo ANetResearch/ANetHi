@@ -35,7 +35,7 @@ public enum ConversationTokens {
     public static let stripButtonHit: CGFloat = 44
     public static let stripButtonHitAX: CGFloat = 52
     public static let stripButtonIcon: CGFloat = 20
-    public static let stripWidth: CGFloat = 160
+    public static let stripWidth: CGFloat = 120
     public static let stripWidthAXFraction: CGFloat = 0.96
     public static let logoSize: CGFloat = 20
     public static let attachRowHeight: CGFloat = 56
@@ -62,8 +62,8 @@ public enum ConversationTokens {
         public static let hiOld: CGFloat = 0.52
         public static let youOld: CGFloat = 0.46
         public static let secondaryAction: CGFloat = 0.55
-        public static let stripIcon: CGFloat = 0.38
-        public static let dimmedPage: CGFloat = 0.40
+        public static let stripIcon: CGFloat = 0.30
+        public static let dimmedPage: CGFloat = 0.62
         /// 增强对比度下的下限（§2.8）。
         public static let highContrastFloor: CGFloat = 0.66
         public static let liveFirm: CGFloat = 0.6

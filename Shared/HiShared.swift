@@ -5,6 +5,9 @@ import HiCore
 // App 与 Widget / Share 扩展共同编译的最小公共层（design ux-v2 §10）。
 // Intent 本体在 App/Sources/Intents/（扩展目标按需引入）；这里只放数据契约与运行时钩子。
 
+/// 扩展 / Live Activity 的文案：按 App 内语言查表（§10.4），不跟系统语言。缺 key 时返回 key（= 英文）。
+nonisolated func hiL(_ key: String) -> String { Bundle.main.hi.localizedString(forKey: key, value: nil, table: nil) }
+
 /// 录音 / 录屏进行中的 Live Activity（灵动岛 + 锁屏，§10.2）。
 nonisolated struct CaptureActivityAttributes: ActivityAttributes {
     enum Mode: String, Codable, Hashable { case voice, screen }

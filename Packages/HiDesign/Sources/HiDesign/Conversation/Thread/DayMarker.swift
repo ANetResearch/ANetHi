@@ -18,7 +18,7 @@ public struct DayMarker: View {
 
     private var label: some View {
         Text(verbatim: title)
-            .conversationText(.day)
+            .conversationText(.caption)
             .frame(maxWidth: .infinity, minHeight: ConversationTokens.minHit, alignment: .leading)
             .contentShape(Rectangle())
     }

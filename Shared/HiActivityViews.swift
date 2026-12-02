@@ -20,7 +20,7 @@ struct RecordingLockView: View {
 struct StopButton: View {
     var body: some View {
         Button(intent: StopVoiceCaptureIntent()) {
-            HStack(spacing: 6) { Icon(.stop, size: 12); Text("Stop") }
+            HStack(spacing: 6) { Icon(.stop, size: 12); Text(verbatim: hiL("Stop")) }
         }
         .buttonStyle(.sh(.outline, size: .sm))
     }
@@ -46,19 +46,19 @@ struct AgentLockView: View {
         if let until = state.autopilotUntil {
             HStack(spacing: 8) {
                 Text(timerInterval: Date()...max(until, Date().addingTimeInterval(1)), countsDown: true, showsHours: false).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
-                Button(intent: RevokeAutopilotIntent(taskID: attrs.taskID)) { Text("Revoke") }.buttonStyle(.sh(.outline, size: .sm))
+                Button(intent: RevokeAutopilotIntent(taskID: attrs.taskID)) { Text(verbatim: hiL("Revoke")) }.buttonStyle(.sh(.outline, size: .sm))
             }
         }
     }
 
     @ViewBuilder private var approveButtons: some View {
         if state.risk >= 2 || state.approvalID == nil {
-            Link(destination: URL(string: "anethi://approval/\(state.approvalID ?? "")")!) { Text("Open Hi to review") }
+            Link(destination: URL(string: "anethi://approval/\(state.approvalID ?? "")")!) { Text(verbatim: hiL("Open Hi to review")) }
                 .buttonStyle(.sh(.outline, size: .sm))
         } else if let id = state.approvalID {
             HStack(spacing: 6) {
-                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text("Deny") }.buttonStyle(.sh(.outline, size: .sm))
-                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text("Allow once") }.buttonStyle(.sh(.default, size: .sm))
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text(verbatim: hiL("Deny")) }.buttonStyle(.sh(.outline, size: .sm))
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
             }
         }
     }
@@ -85,7 +85,7 @@ struct IslandExpandedBottom: View {
     let state: CaptureActivityAttributes.ContentState
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(state.transcript.isEmpty ? "Listening…" : state.transcript)
+            Text(verbatim: state.transcript.isEmpty ? hiL("Listening…") : state.transcript)
                 .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             StopButton()
         }
@@ -94,12 +94,12 @@ struct IslandExpandedBottom: View {
 }
 
 struct IslandLabel: View {
-    let text: LocalizedStringKey
+    let text: String
     let icon: LucideIcon
     var body: some View {
         HStack(spacing: 6) {
             Icon(icon, size: 14)
-            Text(text).font(.shMono(.xs)).tracking(1)
+            Text(verbatim: hiL(text)).font(.shMono(.xs)).tracking(1)
         }
     }
 }
@@ -111,7 +111,7 @@ struct MicWidgetView: View {
         Button(intent: StartVoiceCaptureIntent()) {
             VStack(spacing: 10) {
                 Icon(.mic, size: 40).foregroundStyle(Color.sh.foreground)
-                Text("Record").font(.shMono(.xs)).tracking(1).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("Record")).font(.shMono(.xs)).tracking(1).foregroundStyle(Color.sh.mutedForeground)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -124,15 +124,15 @@ struct RecentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text("HI").font(.shMono(.xs)).tracking(1.2).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("HI")).font(.shMono(.xs)).tracking(1.2).foregroundStyle(Color.sh.mutedForeground)
                 Spacer()
                 if snapshot.pending > 0 {
-                    Text("Waiting \(snapshot.pending)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: String(format: hiL("Waiting %lld"), locale: .hi, snapshot.pending)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
                 }
             }
             .padding(.bottom, 8)
             if snapshot.titles.isEmpty {
-                Text("Nothing here yet. Say or type something.").font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("Nothing here yet. Say or type something.")).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
                 Spacer(minLength: 0)
             } else {
                 VStack(alignment: .leading, spacing: 8) {

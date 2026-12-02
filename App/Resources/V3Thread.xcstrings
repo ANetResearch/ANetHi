@@ -874,13 +874,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Couldn't reach DeepSeek. Your question is saved; I'll answer when I'm back."
+            "value": "Couldn't reach DeepSeek. Your question is saved. Try again when you're back."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "连不上 DeepSeek。问题已保存，恢复后我会回答。"
+            "value": "连不上 DeepSeek。问题已保存，恢复后再试一次。"
           }
         }
       }
@@ -2768,6 +2768,57 @@
           "stringUnit": {
             "state": "translated",
             "value": "在本机完成回答。"
+          }
+        }
+      }
+    },
+    "err.nospace": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "There's no room to save that. Free up some space."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "空间不够，没能保存。请先腾出一些空间。"
+          }
+        }
+      }
+    },
+    "err.voice": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "I couldn't start listening. Try again."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "没能开始录音。请再试一次。"
+          }
+        }
+      }
+    },
+    "err.camera": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "The camera isn't available right now."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "现在无法使用相机。"
           }
         }
       }

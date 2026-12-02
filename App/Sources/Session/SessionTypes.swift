@@ -75,7 +75,10 @@ enum SessionNotice: Equatable, Sendable {
         case .saveFailed: "err.save"
         case .nothingToPaste: "nothing.paste"
         case .micDenied: "perm.mic.denied"
-        default: nil
+        case .noSpace: "err.nospace"
+        case .voiceStartFailed: "err.voice"
+        case .cameraUnavailable: "err.camera"
+        case .text: nil
         }
     }
 }
