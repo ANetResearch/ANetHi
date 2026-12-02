@@ -1,3 +1,4 @@
+import AVFoundation
 import Foundation
 import HiCore
 
@@ -25,6 +26,18 @@ struct ThreadMapper {
     init(_ ctx: Context) { self.ctx = ctx }
 
     // MARK: 工具
+
+    /// 旧版（AVAudioRecorder 时代）的语音记录没有存时长：从音频文件读一次并缓存，避免显示 0:00。
+    nonisolated(unsafe) private static var durationCache: [String: TimeInterval] = [:]  // 只在主线程的 rebuild 里访问
+    static func duration(_ p: VoicePayload, filesDirectory: URL) -> TimeInterval? {
+        if let d = p.duration, d > 0 { return d }
+        guard p.state == .ready, let path = p.assetPath else { return p.duration }
+        if let d = durationCache[path] { return d }
+        guard let f = try? AVAudioFile(forReading: filesDirectory.appendingPathComponent(path)), f.fileFormat.sampleRate > 0 else { return p.duration }
+        let d = Double(f.length) / f.fileFormat.sampleRate
+        durationCache[path] = d
+        return d
+    }
 
     static func clock(_ t: TimeInterval?) -> String {
         guard let t, t >= 0 else { return "0:00" }
@@ -119,7 +132,7 @@ struct ThreadMapper {
     }
 
     private mutating func voice(_ s: SlipModel, _ p: VoicePayload) -> [ThreadItem] {
-        let info = VoiceInfo(state: p.state, duration: p.duration, assetPath: p.assetPath)
+        let info = VoiceInfo(state: p.state, duration: Self.duration(p, filesDirectory: ctx.vault.filesDirectory), assetPath: p.assetPath)
         switch p.state {
         case .live: return []
         case .transcribing:
@@ -137,7 +150,7 @@ struct ThreadMapper {
         case .ready:
             let text = s.body ?? ""
             let you = YouBody(text: text.isEmpty ? nil : text, truncated: text.hasSuffix("…"), lineCount: text.split(separator: "\n").count, media: .voice(info))
-            var lines: [HiSentence] = [.key("kept.voice", .text(Self.clock(p.duration)))]
+            var lines: [HiSentence] = [.key("kept.voice", .text(Self.clock(info.duration)))]
             if let t = s.annotations.first(where: { $0.kind == .title }), !t.text.isEmpty {
                 let title = (s.title ?? t.text).trimmingCharacters(in: .whitespaces)
                 if !title.isEmpty { lines.append(.key("kept.title", .text(title))) }
