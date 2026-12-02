@@ -113,6 +113,9 @@ public struct BeforeToolCallContext: Sendable {
     public var toolCall: ToolCall
     public var args: JSONObject           // validated and coerced
     public var context: AgentContext
+    public init(assistantMessage: AssistantMessage, toolCall: ToolCall, args: JSONObject, context: AgentContext) {
+        self.assistantMessage = assistantMessage; self.toolCall = toolCall; self.args = args; self.context = context
+    }
 }
 public struct AfterToolCallContext: Sendable {
     public var assistantMessage: AssistantMessage

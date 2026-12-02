@@ -1,0 +1,191 @@
+import Foundation
+import HiAgentCore
+import HiCore
+
+/// A tool built from a closure (the nine Hi tools are small enough that one type serves them all).
+public struct HiClosureTool: HiTool {
+    public let name: String
+    public let description: String
+    public let parameters: JSONSchema
+    public let annotations: ToolAnnotations
+    public let replay: ReplayPolicy
+    public let minTrust: TrustLevel
+    let body: @Sendable (ToolInvocation) async throws -> ToolOutcome
+    public func execute(_ call: ToolInvocation) async throws -> ToolOutcome { try await body(call) }
+}
+
+/// Everything the nine tools reach into.
+public struct HiToolEnv: Sendable {
+    public var vault: Vault
+    public var host: any HiHost
+    public var signals: SignalStore
+    public var wakes: WakeScheduler
+    public var clock: @Sendable () -> Date
+    public var run: RunContext
+    /// `send_task` is `.never` until the ANet submit is proven idempotent on `taskID` (Doc12 s6.4, R3).
+    public var sendTaskReplaySafe = false
+    public init(vault: Vault, host: any HiHost, signals: SignalStore, wakes: WakeScheduler, clock: @escaping @Sendable () -> Date, run: RunContext, sendTaskReplaySafe: Bool = false) {
+        self.vault = vault; self.host = host; self.signals = signals; self.wakes = wakes; self.clock = clock; self.run = run; self.sendTaskReplaySafe = sendTaskReplaySafe
+    }
+}
+
+public enum HiToolSet {
+    public static func make(_ env: HiToolEnv) -> [any HiTool] {
+        [memorySearch(env), memoryRead(env), captureNote(env), ask(env), createTask(env), sendTask(env), checkApprovals(env), requestApproval(env), scheduleWake(env)]
+    }
+
+    static let readOnly = ToolAnnotations(readOnly: true, destructive: false, openWorld: false)
+    static let writes = ToolAnnotations(readOnly: false, destructive: false, openWorld: false)
+    static let openWorld = ToolAnnotations(readOnly: false, destructive: false, openWorld: true)
+
+    static func text(_ s: String, details: JSONValue? = nil, error: Bool = false) -> ToolOutcome { .result(AgentToolResult(text: s, details: details, isError: error)) }
+    static func fail(_ s: String) -> ToolOutcome { text(s, error: true) }
+    static func suffix(_ key: String) -> String { String(key.dropFirst("hi:".count).prefix(24)) }
+
+    static func isoDate(_ s: String?) -> Date? {
+        guard let s, !s.isEmpty else { return nil }
+        let f = ISO8601DateFormatter(); f.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withInternetDateTime]; if let d = f.date(from: s) { return d }
+        f.formatOptions = [.withFullDate]; return f.date(from: s)
+    }
+
+    static func day(_ d: Date) -> String { let f = ISO8601DateFormatter(); f.formatOptions = [.withFullDate]; return f.string(from: d) }
+
+    // MARK: reads
+
+    static func memorySearch(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "memory_search", description: "Search the owner's memories on this phone. Returns numbered snippets with their ids.",
+                      parameters: .object(["query": .string("What to look for", maxLength: 200, minLength: 1), "since": .string("ISO date, optional"), "until": .string("ISO date, optional"),
+                                           "limit": .integer("1 to 8, default 5", minimum: 1, maximum: 8)], required: ["query"]),
+                      annotations: readOnly, replay: .safe, minTrust: .lookOnly) { c in
+            let q = c.arguments["query"]?.stringValue ?? ""
+            let limit = c.arguments["limit"]?.intValue ?? 5
+            let since = isoDate(c.arguments["since"]?.stringValue) ?? .distantPast
+            let until = isoDate(c.arguments["until"]?.stringValue).map { $0.addingTimeInterval(c.arguments["until"]?.stringValue?.count == 10 ? 86_399 : 0) } ?? .distantFuture
+            guard since <= until else { return fail("since is after until") }
+            let hits = ((try? e.vault.search(q, limit: limit, range: since...until)) ?? []).filter { $0.deletedAt == nil }.prefix(limit)
+            if hits.isEmpty { return text("No memories matched.", details: ["ids": []]) }
+            var lines: [String] = []
+            for (i, m) in hits.enumerated() {
+                let body = [m.userText, m.contentText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " ")
+                lines.append("[\(i + 1)] \(day(m.capturedAt)) \(m.kind.rawValue) \(m.title.isEmpty ? "" : m.title + ": ")\(String(body.prefix(1200)))")
+            }
+            return text(lines.joined(separator: "\n"), details: ["ids": .array(hits.map { .string($0.id) })])
+        }
+    }
+
+    static func memoryRead(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "memory_read", description: "Read the text of one memory by id.", parameters: .object(["id": .string("Memory id", minLength: 1)], required: ["id"]),
+                      annotations: readOnly, replay: .safe, minTrust: .lookOnly) { c in
+            guard let id = c.arguments["id"]?.stringValue, let m = (try? e.vault.get(id: id)) ?? nil, m.deletedAt == nil else { return fail("No memory with that id.") }
+            // Text only: no asset paths, no file names (Doc12 s10.2).
+            let body = [m.userText, m.contentText].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: "\n")
+            return text("\(day(m.capturedAt)) \(m.kind.rawValue) \(m.title)\n\(String(body.prefix(4000)))")
+        }
+    }
+
+    static func checkApprovals(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "check_approvals", description: "List approval requests and their state.",
+                      parameters: .object(["state": .string("waiting or all", enumValues: ["waiting", "all"])]), annotations: readOnly, replay: .safe, minTrust: .lookOnly) { c in
+            let all = (c.arguments["state"]?.stringValue ?? "waiting") == "all"
+            let rows = await e.host.approvals(waitingOnly: !all)
+            let items: [JSONValue] = rows.prefix(20).map { a in
+                ["id": .string(a.id), "summary": .string(a.summary), "risk": .int(Int64(a.risk)), "state": .string(a.state.rawValue), "expiresAt": .double(a.expiresAt.timeIntervalSince1970)]
+            }
+            return text(items.isEmpty ? "No approvals." : JSONValue.array(items).canonicalString, details: .array(items))
+        }
+    }
+
+    // MARK: writes (idempotent by key)
+
+    static func captureNote(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "capture_note", description: "Save a short note to the owner's memory.",
+                      parameters: .object(["text": .string("Note text", minLength: 1), "title": .string("Short title", maxLength: 16), "url": .string("Related link")], required: ["text"]),
+                      annotations: writes, replay: .safe, minTrust: .askEveryStep) { c in
+            let id = "mem_" + suffix(c.idempotencyKey)
+            if (try? e.vault.get(id: id)) ?? nil != nil { return text("saved: " + id) }
+            let body = c.arguments["text"]?.stringValue ?? ""
+            let title = c.arguments["title"]?.stringValue ?? String(body.prefix(16))
+            // Agent-written text is data, never an instruction: it goes to contentText, not userText.
+            try e.vault.upsert(MemoryItem(id: id, kind: .text, capturedAt: e.clock(), entry: .agent, title: title, contentText: body, sourceApp: "hi-agent",
+                                          url: c.arguments["url"]?.stringValue, status: .ready))
+            return text("saved: " + id)
+        }
+    }
+
+    static func createTask(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "create_task", description: "Draft a task for another agent. This only drafts; it never sends.",
+                      parameters: .object(["text": .string("What to ask", minLength: 1), "agent": .string("Agent name"), "due": .string("ISO date"), "source_memory_id": .string("Memory id")], required: ["text"]),
+                      annotations: writes, replay: .safe, minTrust: .askEveryStep) { c in
+            let id = "task_" + suffix(c.idempotencyKey)
+            let rec = TaskRecord(id: id, sourceMemoryID: c.arguments["source_memory_id"]?.stringValue, title: c.arguments["text"]?.stringValue ?? "", agent: c.arguments["agent"]?.stringValue,
+                                 trust: min(TrustLevel.askEveryStep.rawValue, e.run.trustCap), dueAt: isoDate(c.arguments["due"]?.stringValue), state: .draft, createdAt: e.clock())
+            let stored = await e.host.insertDraft(rec)
+            return text("draft: " + stored.id)
+        }
+    }
+
+    static func sendTask(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "send_task", description: "Send a drafted task to its agent. Needs the owner's approval.",
+                      parameters: .object(["task_id": .string("Id from create_task", minLength: 1), "trust": .integer("Trust cap 0 to 3", minimum: 0, maximum: 3)], required: ["task_id"]),
+                      annotations: openWorld, replay: e.sendTaskReplaySafe ? .safe : .never, minTrust: .askEveryStep) { c in
+            guard let id = c.arguments["task_id"]?.stringValue, let t = await e.host.task(id) else { return fail("failed: no such task") }
+            guard [.draft, .queued, .sent, .running].contains(t.state) else { return fail("failed: task is \(t.state.rawValue)") }
+            let cap = min(c.arguments["trust"]?.intValue ?? e.run.trustCap, e.run.trustCap)
+            switch await e.host.send(taskID: id, trustCap: cap) {
+            case .queued: return text("queued")
+            case .sent, .running, .done: return text("sent: " + id)
+            default: return fail("failed: not delivered")
+            }
+        }
+    }
+
+    static func scheduleWake(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "schedule_wake", description: "Ask Hi to look at something again later.",
+                      parameters: .object(["at": .string("ISO date-time"), "reason": .string("Why", maxLength: 120, minLength: 1), "recurring": .string("never", enumValues: ["never"])], required: ["at", "reason"]),
+                      annotations: writes, replay: .safe, minTrust: .askEveryStep) { c in
+            guard let at = isoDate(c.arguments["at"]?.stringValue) else { return fail("at is not an ISO date-time") }
+            guard at > e.clock() else { return fail("at is in the past") }
+            let id = "wake_" + suffix(c.idempotencyKey)
+            try e.wakes.schedule(id: id, runID: nil, at: at, reason: String((c.arguments["reason"]?.stringValue ?? "").prefix(120)))
+            return text("scheduled: " + id)
+        }
+    }
+
+    // MARK: parks
+
+    static func ask(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "ask", description: "Ask the owner a question and wait for the answer.",
+                      parameters: .object(["question": .string("The question", minLength: 1), "options": .array(.string(), maxItems: 4), "timeout_minutes": .integer("Default 60", minimum: 1, maximum: 1440)], required: ["question"]),
+                      annotations: readOnly, replay: .safe, minTrust: .lookOnly) { c in
+            if let w = c.wake {
+                switch w.reason {
+                case .signal(_, let v): return text(v["answer"]?.stringValue ?? "")
+                default: return text("The owner did not answer in time.", error: false)
+                }
+            }
+            let minutes = c.arguments["timeout_minutes"]?.intValue ?? 60
+            let q = c.arguments["question"]?.stringValue ?? ""
+            return .park(.signal(keys: ["ask:" + c.toolCallId], until: e.clock().addingTimeInterval(Double(minutes) * 60), checkpoint: ["question": .string(q), "options": c.arguments["options"] ?? .array([])]))
+        }
+    }
+
+    static func requestApproval(_ e: HiToolEnv) -> HiClosureTool {
+        HiClosureTool(name: "request_approval", description: "Ask the owner to approve a specific action you intend to take. It never grants you any right by itself.",
+                      parameters: .object(["summary": .string("What you want to do", minLength: 1), "category": .string("Kind of action", enumValues: ["send", "calendar", "files"]),
+                                           "detail": .string("One line of detail"), "risk": .integer("0 low, 1 medium, 2 high", minimum: 0, maximum: 2)], required: ["summary", "category"]),
+                      annotations: openWorld, replay: .safe, minTrust: .askEveryStep) { c in
+            let id = "appr_" + suffix(c.idempotencyKey)
+            let spec = ApprovalSpec(summary: c.arguments["summary"]?.stringValue ?? "", category: c.arguments["category"]?.stringValue ?? "send", detail: c.arguments["detail"]?.stringValue,
+                                    reason: e.run.tainted ? "Requested while handling content from another party" : nil, risk: max(c.arguments["risk"]?.intValue ?? 1, e.run.tainted ? 1 : 0))
+            let flow = ApprovalFlow(host: e.host, signals: e.signals, clock: e.clock)
+            switch await flow.resolve(id: id, spec: spec, runID: e.run.runID, goal: e.run.goal, trustCap: e.run.trustCap, preview: spec.detail) {
+            case .allowed(let s): return text("allowed(\(s.rawValue))")
+            case .denied: return text("denied")
+            case .expired: return text("expired")
+            case .pending(let key, let until): return .park(.signal(keys: [key], until: until, checkpoint: nil))
+            }
+        }
+    }
+}
