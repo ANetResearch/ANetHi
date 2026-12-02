@@ -41,4 +41,23 @@ import HiCore
         #expect(slept.value)
         #expect(await rig.kernel.nextWake == nil)
     }
+
+    @Test func aServedRetryRowDoesNotMakeALaterParkLookDue() async throws {
+        let calls = Box(0)
+        let rig = try Rig(tools: [TestTool(name: "ask_owner") { _ in .park(.signal(keys: ["approval:appr_x"], until: nil, checkpoint: nil)) }], responder: { ctx in
+            let n = calls.with { $0 += 1; return $0 }
+            if n == 1 { return .error("offline") }
+            let hasResult = ctx.messages.contains { if case .toolResult = $0 { true } else { false } }
+            return hasResult ? .text("done") : .toolCall("ask_owner")
+        })
+        _ = try await rig.submit()
+        _ = await rig.kernel.wake(.foreground, deadline: .none)
+        #expect(rig.run().state == .parked)
+        rig.clock.advance(61)
+        _ = await rig.kernel.wake(.foreground, deadline: .none)          // retry served; the run now parks on the approval
+        #expect(rig.run().state == .parked)
+        #expect(try rig.kernel.journal.toolCall(run: rig.run().id, id: "retry") == nil)
+        rig.clock.advance(3600)
+        #expect(rig.kernel.runnableRuns().isEmpty, "a run waiting for the owner is not runnable by the clock")
+    }
 }

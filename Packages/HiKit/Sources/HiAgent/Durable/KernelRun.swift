@@ -10,6 +10,8 @@ extension HarnessKernel {
         let ctx = context(of: run)
         let session = SessionHandle(id: run.sessionID)
         let flags = DriveFlags()
+        // The provider-retry park (`retry/provider`) is served by this drive. Left behind it would make every later park of the run look due.
+        try? journal.deleteToolCall(run: run.id, id: "retry")
         do { try journal.update(run: run.id, state: .running, quiesced: false) } catch { return result }
 
         let trust = await services.effectiveTrust(ctx)

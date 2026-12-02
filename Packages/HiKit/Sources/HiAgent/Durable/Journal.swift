@@ -121,6 +121,11 @@ public final class Journal: @unchecked Sendable {
         if let restarts { try db.run("UPDATE h_tool_call SET restarts=? WHERE run_id=? AND tool_call_id=?", [.int(Int64(restarts)), .text(run), .text(id)]) }
     }
 
+    /// Removes a pseudo row (the provider-retry park) once it has been served.
+    public func deleteToolCall(run: String, id: String) throws {
+        try db.run("DELETE FROM h_tool_call WHERE run_id=? AND tool_call_id=? AND result_entry_id IS NULL", [.text(run), .text(id)])
+    }
+
     /// Runs inside the transaction that appends the toolResult entry (`SessionStore.append(also:)`).
     public static func settle(_ db: SQLiteDB, run: String, toolCallID: String, name: String, resultEntryID: String) throws {
         try db.run("""
