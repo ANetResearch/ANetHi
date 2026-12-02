@@ -156,7 +156,10 @@ extension ANetNode {
         } catch let e as HubError {
             report.finishedCleanly = false
             report.errors.append("hub:\(e.status):\(e.reason)")
-            if e.status == 401 && e.reason == "unauthorized" {
+            let skewed = abs((await hub?.dateOffsetMS) ?? 0) > 120_000
+            if skewed && (e.reason == "ts_stale" || e.reason == "unauthorized") {
+                await checkClock()                                  // the hub's Date says our clock is off: not a lost registration (spec 2.6, I7)
+            } else if e.status == 401 && e.reason == "unauthorized" {
                 // the hub does not know us (data lost, or never registered): join again at the next foreground drain
                 try? store.kvDelete("registered_hub")
                 setState(.joining(.register))

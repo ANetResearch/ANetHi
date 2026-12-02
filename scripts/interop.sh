@@ -161,10 +161,10 @@ I6() {
   join_phone i6 || return
   $RIG allow b "$PHONE_AID"
   set_peer i6 "$B_AID" nodeB owner || { bad I6 peer; return; }
-  ph submit i6 ANET_TASK_ID=dup1 ANET_PEER_AID="$B_AID" ANET_TEXT="interop I6 once" ANET_TWICE=1 || { bad I6 submit; return; }
+  ph submit i6 ANET_TASK_ID=dup1 ANET_PEER_AID="$B_AID" ANET_TEXT="interop I6 once $RUN" ANET_TWICE=1 || { bad I6 submit; return; }
   [ "$(data outbox_rows)" = "1" ] && ok I6 "one outbox row for the same taskID submitted twice" || bad I6 "outbox rows $(data outbox_rows)"
   sleep 4
-  local c; c="$($RIG inbox b | grep -c "interop I6 once")"
+  local c; c="$($RIG inbox b | grep -c "interop I6 once $RUN")"
   [ "$c" = "1" ] && ok I6 "one Go inbox entry" || bad I6 "go inbox count $c"
   join_phone i6b || return
   $RIG allow a "$PHONE_AID"; set_peer i6b "$A_AID" nodeA owner
@@ -246,13 +246,14 @@ I12() {
   say "    rotating A's signing key on the Go side"
   if ANET_HOME="$ANET_RIG_DIR/node-a" "$ANET_RIG_DIR/bin/anet" identity rotate >>"$LOG" 2>&1 </dev/null; then say "    rotated"; else say "    note: anet identity rotate refused without a terminal; Allow is re-verified against the KEL the hub serves"; fi
   ph decide i12 ANET_DECIDE=allow && ok I12 "Allow re-verifies the delegate against the current KEL and processes it" || bad I12 "allow after rotation"
-  $RIG send a "$PHONE_AID" "interop I12 expire" >/dev/null
+  local ix2; ix2="$($RIG send a "$PHONE_AID" "interop I12 expire")"
   ph remove-peer i12 ANET_PEER_AID="$A_AID" >/dev/null
   ph drain i12 ANET_EXPECT_HELD=1 >/dev/null
   ph expire-held i12 && ok I12 "72 h simulated by backdating the hold: expired" || { bad I12 expire; return; }
-  sleep 5
-  local ix2; ix2="$($RIG inbox a 2>&1 | grep -m1 "I12 expire" | awk '{print $1}')"
-  $RIG inbox a 2>&1 | tee -a "$LOG" | grep -q "pending_expired\|rejected" && ok I12 "sender sees rejected pending_expired" || say "    note: could not read pending_expired on the sender inbox (ix=$ix2)"
+  local k seen=""
+  for k in $(seq 18); do ph drain i12 >/dev/null; sleep 5; seen="$($RIG thread a "$ix2" 2>&1)"; echo "$seen" | grep -q '"state": "rejected"' && break; done
+  echo "$seen" >>"$LOG"
+  echo "$seen" | grep -q '"state": "rejected"' && ok I12 "sender sees the task rejected after the simulated 72 h" || bad I12 "sender state not rejected"
 }
 
 # --- driver --------------------------------------------------------------------------------------------------------------------------
