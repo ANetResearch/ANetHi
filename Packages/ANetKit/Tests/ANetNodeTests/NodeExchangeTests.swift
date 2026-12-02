@@ -170,4 +170,14 @@ import Testing
         #expect(await a.log.wait { if case .pairing(bAID, .active) = $0 { true } else { false } })
         #expect(await a.node.peers().first?.pairing == .active)
     }
+
+    /// I10 shape: the sender cancels while the phone is away; the delegate row must still drain, and the kernel never sees the task.
+    @Test func aDelegateCancelledBeforeHandoffStillDrains() async throws {
+        let p = try await Self.pair()
+        _ = try await p.a.node.submit(taskID: "c1", to: p.bAID, text: "gone before you woke")
+        try await p.a.node.cancel(taskID: "c1")
+        let rb = await drain(p.b.node)
+        #expect(p.b.sink.items.isEmpty, "\(rb)")
+        #expect(await p.hub.mailboxCount(p.bAID) == 0)
+    }
 }

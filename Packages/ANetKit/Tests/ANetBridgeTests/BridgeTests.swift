@@ -100,4 +100,11 @@ func tmp() -> URL {
         if case .delivery("t", .refused(reason: "denied"))? = m.map(.delivery(taskID: "t", .refused(reason: "denied"))).first {} else { Issue.record("delivery") }
         if case .step("t", "working", .running)? = m.map(.taskStep(taskID: "t", title: "x", waiting: false)).first {} else { Issue.record("step") }
     }
+
+    /// Produced by scripts/anet-invite.sh; the checksum must satisfy the HiCore parser.
+    @Test func inviteFromTheScriptParses() throws {
+        let uri = "anethi://pair?v=1&aid=bafyreibk4ijajn2djgep243es3kmzkuvadaaimgxi2fwq7snbwoorojc7a&hub=http%3A%2F%2F127.0.0.1%3A18088&n=nodeA&chk=c4uu57l2"
+        let inv = try PairInvite.parse(uri)
+        #expect(inv.name == "nodeA" && inv.hubURL.port == 18088 && inv.peerAID.hasPrefix("bafyrei"))
+    }
 }

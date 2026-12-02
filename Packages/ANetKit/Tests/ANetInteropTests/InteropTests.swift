@@ -93,7 +93,10 @@ enum Phases {
             let kinds = (env("ANET_WAIT") ?? "finished").split(separator: "+").map(String.init), tid = env("ANET_TASK_ID") ?? ""
             let kind = kinds.joined(separator: "+")
             func has(_ kind: String, _ p: InteropPhone) -> Bool {
-                p.events.has { e in
+                // the dack may have been verified by an earlier process: the outbox row of the delegate keeps the fact
+                if kind == "delivered", let ix = p.ixOf(taskID: tid),
+                   ((try? p.store.db.query("SELECT 1 FROM outbox WHERE ix=? AND kind='anet.delegate/1' AND state='delivered'", [.text(ix)])) ?? []).count > 0 { return true }
+                return p.events.has { e in
                     switch (kind, e) {
                     case ("finished", .taskFinished(let t, _, let v, _)): return t == tid && (env("ANET_UNVERIFIED_OK") != nil || v)
                     case ("failed", .taskFailed(let t, let r)): return t == tid && (env("ANET_REASON").map { $0 == r } ?? true)

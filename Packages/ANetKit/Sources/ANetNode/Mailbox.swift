@@ -78,6 +78,8 @@ extension ANetNode {
 
     /// Hand every task the kernel has not yet taken to the sink; only then is its mailbox row `handed` (spec 2.6 item 1c).
     func handoffPending(_ report: inout DrainSummary) async {
+        // A delegate whose interaction was cancelled before the handoff is never offered to the kernel; its mailbox row is done (I10).
+        _ = try? store.db.exec("UPDATE inbox SET state='handed' WHERE state='decided' AND hub_id IN (SELECT hub_id FROM interaction WHERE role='provider' AND state='canceled' AND handed_at IS NULL AND hub_id IS NOT NULL)")
         let rows = (try? store.db.query("SELECT ix FROM interaction WHERE role='provider' AND kind='task' AND handed_at IS NULL AND state='received' ORDER BY created_at")) ?? []
         guard let sink else { return }
         for r in rows {
