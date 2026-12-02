@@ -34,6 +34,21 @@ public struct ShColors: Sendable {
     public let brand = Color(light: 0xF52717, dark: 0xFF3B2B)
     /// 成功态：shadcn 本身没有 success token，沿用 Tailwind green-600 / green-500（Sonner richColors 同款）。
     public let success = Color(light: 0x16A34A, dark: 0x22C55E)
+
+    // MARK: Sidebar（UX v4 规格 2.1；WP0 加入，只用既有中性色阶，不引入新色值）
+    public let sidebar = Color(light: 0xFAFAFA, dark: 0x171717)
+    public let sidebarForeground = Color(light: 0x0A0A0A, dark: 0xFAFAFA)
+    /// stock shadcn 暗色里这是蓝色：这里覆盖为 `primary`（中性）。
+    public let sidebarPrimary = Color(light: 0x171717, dark: 0xE5E5E5)
+    public let sidebarPrimaryForeground = Color(light: 0xFAFAFA, dark: 0x171717)
+    public let sidebarAccent = Color(light: 0xF5F5F5, dark: 0x262626)
+    public let sidebarAccentForeground = Color(light: 0x171717, dark: 0xFAFAFA)
+    public let sidebarBorder = Color.dynamic { t in
+        let hc = t.accessibilityContrast == .high
+        if t.userInterfaceStyle == .dark { return UIColor(white: 1, alpha: hc ? 0.22 : 0.10) }
+        return hc ? UIColor(hex: 0xA1A1A1) : UIColor(hex: 0xE5E5E5)
+    }
+    public let sidebarRing = Color(light: 0xA1A1A1, dark: 0x737373)
     public init() {}
 }
 
@@ -63,6 +78,14 @@ public enum ShRadius {
     public static let lg: CGFloat = 10
     public static let xl: CGFloat = 14
     public static let xl2: CGFloat = 18
+
+    /// 组件 API 里选半径用（`ShInputGroup(radius: .xl)`）。
+    public enum Kind: Sendable {
+        case sm, md, lg, xl, xl2
+        public var value: CGFloat {
+            switch self { case .sm: ShRadius.sm; case .md: ShRadius.md; case .lg: ShRadius.lg; case .xl: ShRadius.xl; case .xl2: ShRadius.xl2 }
+        }
+    }
 }
 
 /// Tailwind 4pt 间距。

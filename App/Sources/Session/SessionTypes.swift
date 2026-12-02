@@ -57,6 +57,21 @@ enum ShellRoute: Equatable, Sendable {
     case note(jumpTo: String)
     /// Memory 页打开到某一天（日标记点击）。
     case memory(day: Date)
+
+    // MARK: UX v4（WP0 加入，冻结）。消费者各自只清除自己处理的路由（`session.routeHandled()`）。
+    /// 左侧菜单。消费者：`V4Root`（WP3）。
+    case openMenu
+    case closeMenu
+    /// 切到某个兄弟页 / 回首页。消费者：`V4Root`（WP3）。
+    case go(MenuDestination)
+    /// 打开某条的 Peek 抽屉（Trace 点按 / Memory 行）。消费者：`HomeStage`（WP2）。
+    case peek(String)
+    /// 日历抽屉。消费者：`V4Root`（WP3）。
+    case calendar
+    /// 搜索抽屉（可带初始查询）。消费者：`V4Root`（WP3）。
+    case search(String?)
+    /// 回首页并把这句话当作 Ask 发送（搜索里的 "Ask Hi: …"）。消费者：`HomeStage`（WP2）。
+    case ask(String)
 }
 
 /// 需要给用户看一句话的瞬时状态。**用 key 而不是已渲染的字符串**，所以语言实时切换时也对。

@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# UX v3 文案 / 规则检查：hero 长度、P9「sent」规则、Locale.current 禁用、SF Symbols 禁用、emoji 禁用、catalog en+zh-Hans 齐全。
+# UX v3 + v4 文案 / 规则检查：hero 长度、P9「sent」规则、Locale.current 禁用、SF Symbols 禁用、emoji 禁用（所有 .xcstrings 与 Swift 字符串）、catalog en+zh-Hans 齐全、
+# V4 表（V4Home/V4Menu/V4Pages）：en+zh 齐全、占位符数一致、en 无 `!`、P9（排队类文案不得说 sent）、问候 ≤ 8 词 / ≤ 14 字、无命令式帮助（白名单：输入框占位符等）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -7,7 +8,17 @@ python3 - <<'PY'
 import json, re, glob, sys, os
 fail = []
 cats = {n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in ("V3Thread", "V3Composer", "V3Strip")}
-EMOJI = re.compile("[\U0001F300-\U0001FAFF☀-➿\U0001F000-\U0001F2FF️]")
+EMOJI = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF☀-➿⌚-⏿⬀-⯿〰〽㊗㊙️]")
+V4NAMES = ("V4Home", "V4Menu", "V4Pages")
+cats.update({n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in V4NAMES})
+# 命令式帮助白名单（A9）：这些 V4Home key 本来就是按钮 / 占位符。
+IMPERATIVE = re.compile(r"^(Swipe|Tap|Press|Drag|Long.?press|Hold|Click|Try|Use|Slide|Pull)\b", re.I)
+IMPERATIVE_ALLOW = {"composer.placeholder", "composer.placeholder.ask", "openSettings", "pair", "retry", "approve.hold"}
+# P9：这些 key 描述「排队 / 未配对」，不得声称已发出（否定句 "Nothing has been sent" 允许）。
+P9_KEYS = {"task.queued", "task.queued.sub", "task.queued.cap", "tasks.unpaired", "hero.queued",
+           "unpaired.queued", "tasks.unpaired.d", "trace.queued"}
+def lang_en_check(k, en):
+    return k not in IMPERATIVE_ALLOW and bool(IMPERATIVE.match(en))
 for n, strs in cats.items():
     for k, v in strs.items():
         loc = v.get("localizations", {})
@@ -17,20 +28,37 @@ for n, strs in cats.items():
             if EMOJI.search(val): fail.append(f"{n}.{k}: emoji in {lang}")
             if "!" in val and lang == "en": fail.append(f"{n}.{k}: exclamation mark")
             if k.startswith("hero.") and "%" not in val:
-                limit = 28 if lang == "zh-Hans" else 60
-                if len(val) > limit: fail.append(f"{n}.{k}: hero {lang} {len(val)} > {limit}")
-                if lang == "en" and len(val.split()) > 9: fail.append(f"{n}.{k}: hero > 9 words")
+                if n in V4NAMES:        # v4 规格 11.2 / 12.6：≤ 8 词，中文 ≤ 14 字
+                    if lang == "zh-Hans" and len(val) > 14: fail.append(f"{n}.{k}: greeting zh {len(val)} > 14")
+                    if lang == "en" and len(val.split()) > 8: fail.append(f"{n}.{k}: greeting > 8 words")
+                else:
+                    limit = 28 if lang == "zh-Hans" else 60
+                    if len(val) > limit: fail.append(f"{n}.{k}: hero {lang} {len(val)} > {limit}")
+                    if lang == "en" and len(val.split()) > 9: fail.append(f"{n}.{k}: hero > 9 words")
         en = loc.get("en", {}).get("stringUnit", {}).get("value", "")
         zh = loc.get("zh-Hans", {}).get("stringUnit", {}).get("value", "")
         # P9: unpaired path never claims anything was sent, except the negation "Nothing has been sent."
-        if k in ("task.queued", "task.queued.sub", "task.queued.cap", "tasks.unpaired", "hero.queued"):
+        if k in P9_KEYS:
             stripped = en.replace("Nothing has been sent", "")
             if re.search(r"\bsent\b|delivered|on its way", stripped, re.I): fail.append(f"{n}.{k}: P9 violated (en)")
             if re.search(r"已发送|已送达|正在路上", zh): fail.append(f"{n}.{k}: P9 violated (zh)")
+        if n in V4NAMES and n == "V4Home" and lang_en_check(k, en):
+            fail.append(f"{n}.{k}: imperative help text")
         # same placeholder count in en and zh
         if sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", en)) != sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", zh)): fail.append(f"{n}.{k}: placeholder mismatch")
+# V4 表必须有 key 且 en/zh 齐全（上面循环已逐 key 检查缺失）；这里检查表本身非空。
+for n in V4NAMES:
+    if not cats[n]: fail.append(f"{n}: empty catalog")
+# emoji：所有 .xcstrings（含 HiDesign / HiKit 包内）
+for f in glob.glob("**/*.xcstrings", recursive=True):
+    if "/build/" in f or f.startswith("refs/") or "/.build/" in f: continue
+    for i, line in enumerate(open(f, encoding="utf-8").read().splitlines(), 1):
+        if EMOJI.search(line): fail.append(f"{f}:{i}: emoji")
 newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell", "App/Sources/Thread", "App/Sources/Composer",
-           "App/Sources/Strip", "App/Sources/Session", "App/Sources/Debug", "Packages/HiKit/Sources/HiCore/Conversation"]
+           "App/Sources/Strip", "App/Sources/Session", "App/Sources/Debug", "Packages/HiKit/Sources/HiCore/Conversation",
+           # UX v4
+           "App/Sources/Home", "App/Sources/Menu", "App/Sources/Pages", "Packages/HiKit/Sources/HiCore/Stage", "Packages/HiKit/Sources/HiCore/Menu",
+           "Packages/HiDesign/Sources/HiDesign/Components", "Packages/HiDesign/Sources/HiDesign/Charts", "Packages/HiDesign/Sources/HiDesign/Motion"]
 files = [f for d in newdirs for f in glob.glob(d + "/**/*.swift", recursive=True)]
 bans = [(r"Locale\.current\b", "Locale.current (use .hi)"), (r"systemName:|systemImage:|Image\(systemName", "SF Symbol"),
         (r"AppleLanguages", "AppleLanguages write"), (r"NSLocalizedString", "NSLocalizedString")]

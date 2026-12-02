@@ -61,23 +61,74 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
     public func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
 }
 
-/// 空状态（shadcn Empty）。
+/// 空状态（shadcn Empty）。两种写法：
+/// 1. 旧：`ShEmpty(icon:title:message:)`；
+/// 2. 新（规格 2.6）：`ShEmpty { ShEmptyHeader { ShEmptyMedia(.icon(.inbox)); ShEmptyTitle("…"); ShEmptyDescription("…") }; ShEmptyContent { … } }`。
 public struct ShEmpty: View {
-    let icon: LucideIcon, title: Text, message: Text
-    public init(icon: LucideIcon, title: LocalizedStringKey, message: LocalizedStringKey) { self.icon = icon; self.title = Text(title); self.message = Text(message) }
+    let icon: LucideIcon?, title: Text?, message: Text?
+    let custom: AnyView?
+    public init(icon: LucideIcon, title: LocalizedStringKey, message: LocalizedStringKey) { self.icon = icon; self.title = Text(title); self.message = Text(message); custom = nil }
     @_disfavoredOverload
-    public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = Text(verbatim: title); self.message = Text(verbatim: message) }
+    public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = Text(verbatim: title); self.message = Text(verbatim: message); custom = nil }
+    public init<C: View>(@ViewBuilder content: () -> C) { icon = nil; title = nil; message = nil; custom = AnyView(content()) }
     public var body: some View {
-        VStack(spacing: 12) {
-            Icon(icon, size: 20).foregroundStyle(Color.sh.foreground)
+        if let custom {
+            VStack(spacing: 24) { custom }
+                .padding(24).frame(maxWidth: 320)
+                .accessibilityElement(children: .contain)
+        } else if let icon, let title, let message {
+            VStack(spacing: 12) {
+                Icon(icon, size: 20).foregroundStyle(Color.sh.foreground)
+                    .frame(width: 40, height: 40)
+                    .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
+                title.font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
+                message.font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+            }
+            .padding(32).frame(maxWidth: 320)
+            .accessibilityElement(children: .combine)
+        }
+    }
+}
+
+public struct ShEmptyHeader<Content: View>: View {
+    let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View { VStack(spacing: 8) { content }.multilineTextAlignment(.center) }
+}
+
+public enum ShEmptyMediaStyle { case icon(LucideIcon), plain(LucideIcon) }
+/// 40 × 40、半径 lg、`muted` 底、图标 24（`.icon`）；`.plain` 无底。
+public struct ShEmptyMedia: View {
+    let style: ShEmptyMediaStyle
+    public init(_ style: ShEmptyMediaStyle) { self.style = style }
+    public var body: some View {
+        switch style {
+        case .icon(let i):
+            Icon(i, size: 24).foregroundStyle(Color.sh.foreground)
                 .frame(width: 40, height: 40)
                 .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
-            title.font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
-            message.font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+                .padding(.bottom, 4)
+        case .plain(let i): Icon(i, size: 24).foregroundStyle(Color.sh.mutedForeground)
         }
-        .padding(32).frame(maxWidth: 320)
-        .accessibilityElement(children: .combine)
     }
+}
+
+public struct ShEmptyTitle: View {
+    let text: String
+    public init(_ text: String) { self.text = text }
+    public var body: some View { Text(text).font(.sh(.base, .medium)).foregroundStyle(Color.sh.foreground).accessibilityAddTraits(.isHeader) }
+}
+
+public struct ShEmptyDescription: View {
+    let text: String
+    public init(_ text: String) { self.text = text }
+    public var body: some View { Text(text).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center) }
+}
+
+public struct ShEmptyContent<Content: View>: View {
+    let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View { VStack(spacing: 8) { content } }
 }
 
 public extension View {

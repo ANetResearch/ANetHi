@@ -40,8 +40,16 @@ public struct ShToast: Identifiable, Equatable, Sendable {
     public var kind: Kind
     public var title: String
     public var detail: String?
-    public init(_ title: String, detail: String? = nil, kind: Kind = .normal) { self.title = title; self.detail = detail; self.kind = kind }
+    /// 动作按钮（Undo / Review）：标题 + 回调（UX v4 规格 2.6）。
+    public var actionTitle: String?
+    public var action: (@MainActor @Sendable () -> Void)?
+    public init(_ title: String, detail: String? = nil, kind: Kind = .normal, actionTitle: String? = nil, action: (@MainActor @Sendable () -> Void)? = nil) {
+        self.title = title; self.detail = detail; self.kind = kind; self.actionTitle = actionTitle; self.action = action
+    }
+    public static func == (a: ShToast, b: ShToast) -> Bool { a.id == b.id }
 }
+
+public typealias ToastKind = ShToast.Kind
 
 /// 同时最多一条，后来的顶替先前的；4 秒自动消失。
 @MainActor @Observable
@@ -59,6 +67,11 @@ public final class Toaster {
         }
     }
     public func dismiss() { task?.cancel(); current = nil }
+
+    /// `Toaster.show("Discarded", action: ("Undo") { … })`。有动作的提示停留 6 秒。
+    public func show(_ title: String, kind: ToastKind = .normal, action: (String, @MainActor @Sendable () -> Void)? = nil) {
+        show(ShToast(title, kind: kind, actionTitle: action?.0, action: action?.1), duration: action == nil ? .seconds(4) : .seconds(6))
+    }
 }
 
 private struct ToastView: View {
@@ -76,6 +89,9 @@ private struct ToastView: View {
                 if let d = t.detail { Text(d).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
             }
             Spacer(minLength: 0)
+            if let at = t.actionTitle, let act = t.action {
+                ShButton(at, variant: .outline, size: .sm) { act() }
+            }
         }
         .padding(16)
         .frame(maxWidth: 356, alignment: .leading)

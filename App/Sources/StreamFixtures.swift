@@ -32,6 +32,8 @@ enum StreamFixtures {
     #if DEBUG
     /// `-HiFixture` 的名字 -> 夹具库（UX v3 §13.8）。WP1 在此补全 `dense-day` / `six-months`（含周摘要）等。
     @MainActor static func named(_ name: String) -> NoteStore {
+        // UX v4（WP0）：v4 根下先问 v4 夹具（`HomeFixtures` = WP2、`PageFixtures` = WP3）；`-HiV4 0` 时 v3 夹具不受影响。
+        if V4Flag.isOn, let s = V4Fixtures.named(name) { return s }
         if ThreadFixtures.names.contains(name) { return ThreadFixtures.store(name) }
         return switch name {
         case "every-state": everyState()

@@ -41,32 +41,56 @@ public struct ShCardHeader: View {
 
 public struct ShSeparator: View {
     var vertical = false
-    public init(vertical: Bool = false) { self.vertical = vertical }
+    var label: String?
+    public init(vertical: Bool = false, label: String? = nil) { self.vertical = vertical; self.label = label }
     public var body: some View {
+        if let label, !vertical {
+            // 居中的小号等宽大写标签（规格 2.6）。
+            HStack(spacing: 12) {
+                line
+                Text(label).font(.shMono(.xs, .medium)).tracking(0.96).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                line
+            }
+            .accessibilityElement(children: .ignore).accessibilityLabel(label)
+        } else { line }
+    }
+    private var line: some View {
         Rectangle().fill(Color.sh.border)
             .frame(width: vertical ? 1 : nil, height: vertical ? nil : 1)
             .accessibilityHidden(true)
     }
 }
 
-/// shadcn Badge：rounded-full border px-2 py-0.5 text-xs font-medium。
-public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive, brand }
+/// shadcn Badge：border px-2 py-0.5 text-xs font-medium。`.marker` = 引用角标 16 × 16、半径 4、Geist Mono 11/600（规格 2.6）。
+public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive, brand }   // `.brand` 由 WP1 删除
+public enum ShBadgeSize: Sendable { case `default`, marker }
 
 public struct ShBadge: View {
-    let text: String
+    let text: String?
     let icon: LucideIcon?
     let variant: ShBadgeVariant
-    public init(_ text: String, icon: LucideIcon? = nil, variant: ShBadgeVariant = .default) { self.text = text; self.icon = icon; self.variant = variant }
+    let size: ShBadgeSize
+    public init(_ text: String? = nil, icon: LucideIcon? = nil, variant: ShBadgeVariant = .default, size: ShBadgeSize = .default) {
+        self.text = text; self.icon = icon; self.variant = variant; self.size = size
+    }
     public var body: some View {
-        HStack(spacing: 4) {
-            if let icon { Icon(icon, size: 12) }
-            Text(text).lineLimit(1)
+        switch size {
+        case .default:
+            HStack(spacing: 4) {
+                if let icon { Icon(icon, size: 12) }
+                if let text { Text(text).lineLimit(1) }
+            }
+            .font(.sh(.xs, .medium))
+            .foregroundStyle(fg)
+            .padding(.horizontal, 8).padding(.vertical, 2)
+            .background(bg, in: Capsule())                      // WP1：改为 radius md（规格 2.6）
+            .overlay { if variant == .outline { Capsule().strokeBorder(Color.sh.border) } }
+        case .marker:
+            Text(text ?? "").font(.custom("GeistMono-Medium", fixedSize: 11)).fontWeight(.semibold)
+                .foregroundStyle(Color.sh.mutedForeground)
+                .frame(width: 16, height: 16)
+                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.sh.border, lineWidth: 1))
         }
-        .font(.sh(.xs, .medium))
-        .foregroundStyle(fg)
-        .padding(.horizontal, 8).padding(.vertical, 2)
-        .background(bg, in: Capsule())
-        .overlay { if variant == .outline { Capsule().strokeBorder(Color.sh.border) } }
     }
     private var fg: Color {
         switch variant {
@@ -112,6 +136,26 @@ public struct ShAvatar<Content: View>: View {
     public init(size: CGFloat = 32, @ViewBuilder content: () -> Content) { self.size = size; self.content = content() }
     public var body: some View {
         content.frame(width: size, height: size).background(Color.sh.muted).clipShape(Circle())
+    }
+}
+
+/// shadcn AvatarGroup：`-space-x-1.5`、`ring-2 ring-background`，最多 `max` 个 + 溢出计数（规格 2.6）。
+public struct ShAvatarGroup: View {
+    let icons: [LucideIcon]
+    var size: CGFloat
+    var max: Int
+    public init(icons: [LucideIcon], size: CGFloat = 20, max: Int = 3) { self.icons = icons; self.size = size; self.max = max }
+    public var body: some View {
+        HStack(spacing: -6) {
+            ForEach(Array(icons.prefix(max).enumerated()), id: \.offset) { _, ic in
+                ShAvatar(size: size) { Icon(ic, size: size * 0.55).foregroundStyle(Color.sh.mutedForeground) }
+                    .overlay(Circle().strokeBorder(Color.sh.background, lineWidth: 2))
+            }
+            if icons.count > max {
+                ShAvatar(size: size) { Text("+\(icons.count - max)").font(.sh(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                    .overlay(Circle().strokeBorder(Color.sh.background, lineWidth: 2))
+            }
+        }
     }
 }
 

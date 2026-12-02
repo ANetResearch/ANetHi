@@ -28,6 +28,9 @@ final class NoteSession {
     let thread = ThreadState()
     let composer = ComposerState()
     let shell = ShellState()
+    /// UX v4（WP0 加入）：Stage / Trace 状态（`Home/StageState.swift`，WP2 拥有）与菜单状态（`Menu/MenuState.swift`，WP3 拥有）。
+    let stage = StageState()
+    let menu = MenuState()
     /// 语音播放（v2 `InlinePlayer`，`Thread/InlinePlayer.swift`）。
     let player = InlinePlayer()
 

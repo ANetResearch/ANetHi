@@ -1,24 +1,29 @@
 import SwiftUI
 
-public enum ShButtonVariant: Sendable { case `default`, secondary, outline, ghost, destructive, link, brand }
+public enum ShButtonVariant: Sendable { case `default`, secondary, outline, ghost, destructive, link, brand }   // `.brand` 由 WP1 删除（规格 2.6）
+public enum ShButtonShape: Sendable { case rounded, pill }
 public enum ShButtonSize: Sendable {
-    case sm, `default`, lg, icon, iconSm
-    var height: CGFloat { switch self { case .sm, .iconSm: 32; case .default, .icon: 36; case .lg: 40 } }
-    var hPad: CGFloat { switch self { case .sm: 12; case .default: 16; case .lg: 24; case .icon, .iconSm: 0 } }
-    var isIcon: Bool { self == .icon || self == .iconSm }
+    case sm, `default`, lg, icon, iconSm, iconLg
+    var height: CGFloat { switch self { case .sm, .iconSm: 32; case .default, .icon: 36; case .lg, .iconLg: 40 } }
+    var hPad: CGFloat { switch self { case .sm: 12; case .default: 16; case .lg: 24; case .icon, .iconSm, .iconLg: 0 } }
+    var isIcon: Bool { self == .icon || self == .iconSm || self == .iconLg }
 }
 
-/// shadcn Button：6 变体 × 4 尺寸。hover 在 iOS 上换成 pressed。点击热区扩到 ≥44pt（不改变视觉尺寸）。
+/// shadcn Button：6 变体 × 6 尺寸 × 2 形状。hover 在 iOS 上换成 pressed。点击热区扩到 ≥44pt（不改变视觉尺寸）。
 public struct ShButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var enabled
     @Environment(\.colorScheme) private var scheme
     let variant: ShButtonVariant
     let size: ShButtonSize
-    public init(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default) { self.variant = variant; self.size = size }
+    let shape: ShButtonShape
+    public init(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded) {
+        self.variant = variant; self.size = size; self.shape = shape
+    }
 
     public func makeBody(configuration: Configuration) -> some View {
         let p = configuration.isPressed
-        let shape = RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous)
+        let radius = shape == .pill ? size.height / 2 : ShRadius.md
+        let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
             .font(.sh(.sm, .medium))
             .foregroundStyle(fg)
@@ -27,9 +32,10 @@ public struct ShButtonStyle: ButtonStyle {
             .frame(minWidth: size.isIcon ? size.height : nil, minHeight: size.height)
             .frame(width: size.isIcon ? size.height : nil)
             .background {
-                shape.fill(background(p))
-                    }
-            .overlay { if variant == .outline { shape.strokeBorder(Color.sh.input, lineWidth: 1) } }
+                outline.fill(background(p))
+                    .shadow(color: variant == .outline ? .black.opacity(0.05) : .clear, radius: 1, y: 1)
+            }
+            .overlay { if variant == .outline { outline.strokeBorder(Color.sh.input, lineWidth: 1) } }
             .padding(.vertical, max(0, (44 - size.height) / 2))
             .padding(.horizontal, size.isIcon ? max(0, (44 - size.height) / 2) : 0)
             .contentShape(.rect)
@@ -61,27 +67,44 @@ public struct ShButtonStyle: ButtonStyle {
 }
 
 public extension ButtonStyle where Self == ShButtonStyle {
-    static func sh(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default) -> ShButtonStyle { ShButtonStyle(variant, size: size) }
+    static func sh(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded) -> ShButtonStyle {
+        ShButtonStyle(variant, size: size, shape: shape)
+    }
 }
 
-/// 带图标的 Button 便捷封装。
+/// 带图标的 Button 便捷封装（规格 2.6 冻结签名）。`loading`：`ShSpinner` 替换标题与图标，且不可点。
 public struct ShButton: View {
     let title: String?
     let icon: LucideIcon?
     let variant: ShButtonVariant
     let size: ShButtonSize
+    let shape: ShButtonShape
+    let loading: Bool
     let action: () -> Void
-    public init(_ title: String? = nil, icon: LucideIcon? = nil, variant: ShButtonVariant = .default, size: ShButtonSize = .default, action: @escaping () -> Void) {
-        self.title = title; self.icon = icon; self.variant = variant; self.size = size; self.action = action
+    let custom: AnyView?
+    /// 自定义标签（例如 `MorphIcon` 变形的主按钮）。调用方给 `.accessibilityLabel`。
+    public init<L: View>(variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded,
+                         loading: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> L) {
+        title = nil; icon = nil; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.action = action
+        custom = AnyView(label())
+    }
+    public init(_ title: String? = nil, icon: LucideIcon? = nil, variant: ShButtonVariant = .default, size: ShButtonSize = .default,
+                shape: ShButtonShape = .rounded, loading: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.icon = icon; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.action = action; custom = nil
     }
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if let icon { Icon(icon, size: 16) }
-                if let title { Text(title) }
+                if loading { ShSpinner() }
+                else if let custom { custom }
+                else {
+                    if let icon { Icon(icon, size: size.isIcon && size != .iconSm ? 20 : 16) }
+                    if let title { Text(title) }
+                }
             }
         }
-        .buttonStyle(ShButtonStyle(variant, size: size))
+        .buttonStyle(ShButtonStyle(variant, size: size, shape: shape))
+        .disabled(loading)
         .accessibilityLabel(title ?? icon?.name ?? "")
     }
 }

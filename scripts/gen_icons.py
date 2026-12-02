@@ -50,7 +50,14 @@ ICONS = [
  ("share2","share-2"),("circleDashed","circle-dashed"),("circleHelp","circle-help"),("loader","loader"),
  ("arrowDown","arrow-down"),("arrowUpRight","arrow-up-right"),("smile","smile"),
  # UX v3 (WP0)
- ("panelRight","panel-right"),
+ ("panelRight","panel-right"),   # deleted at v4 cleanup (WP4)
+ # UX v4 (WP0): spec 2.7 icon map. Names below are the frozen Swift names (LucideIcon.<name>).
+ ("panelLeft","panel-left"),("panelLeftClose","panel-left-close"),("listTodo","list-todo"),
+ ("checkCheck","check-check"),("inbox","inbox"),("languages","languages"),("quote","quote"),
+ ("bookOpenText","book-open-text"),("externalLink","external-link"),("circleX","circle-x"),
+ ("hourglass","hourglass"),("cloudOff","cloud-off"),("shieldAlert","shield-alert"),
+ ("calendarDays","calendar-days"),("chartNoAxesColumn","chart-no-axes-column"),("chartLine","chart-line"),
+ ("table2","table-2"),("squarePen","square-pen"),
 ]
 
 K = (4/3)*math.tan(math.pi/8)

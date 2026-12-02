@@ -13,6 +13,14 @@ import SwiftUI
 /// `-HiScene <name>` · `-HiLang en|zh-Hans` · `-HiAppearance light|dark` · `-HiDynamicType xs…xxxl|ax1…ax5` · `-HiReduceMotion 1`
 /// `-HiClock <ISO-8601>` · `-HiGreeting <key>` · `-HiPaired 0|1` · `-HiLiveScript kv-cache|fail-midway|en-only`
 /// `-HiPause send-lift:0.5|age-shift:0.5` · `-HiStrip open` · `-HiTab memory|tasks|agents|settings` · `-HiTapReveal <index>`
+///
+/// UX v4（WP0，规格 12.5）新增：
+/// `-HiV4 0|1`（DEBUG 默认 1；`0` = v3 根，v3 场景与夹具需要它）· `-HiMenu open|closed`（别名 `-HiStrip open`）·
+/// `-HiPage home|tasks|approvals|memory|insights|agents|settings`（别名 `-HiTab x`）·
+/// `-HiDrawer peek:<id|last>|source:<n>|sent|marker:<n>|search:<q>|calendar|task:<id>|agent:<id>|pair` ·
+/// `-HiLangSwitch en,zh`（场景自己截两张）· 新的 `-HiPause` 名：`menu-open` `handoff` `stream` `hold-approve` `morph` `shake`。
+/// 场景注册：各 WP 在自己的 `register()` 里调用 `DebugScenes.register(name:handler:)`
+/// （`V4HomeScenes` = WP2、`V4MenuScenes` / `V4PageScenes` = WP3、`V4GalleryScenes` = WP1）；夹具经 `V4Fixtures.named`。
 @MainActor
 enum DebugScenes {
     typealias Handler = @MainActor (NoteSession) async -> Void
@@ -23,6 +31,16 @@ enum DebugScenes {
     /// 注册一个场景（名字见规格 13.5）。重复注册覆盖。
     static func register(name: String, handler: @escaping Handler) { registry[name] = handler }
     static var sceneNames: [String] { registry.keys.sorted() }
+
+    /// 画廊场景（WP1 的 `gallery-*`）：整屏替换根视图的纯展示页。`HiRootView`（WP0）在 v4 根下检查 `-HiScene` 是否是画廊名。
+    /// 画廊也可以同时 `register(name:)` 一个场景处理器（可选）；ready 标记照常由 `v3DebugHooks` 写。
+    typealias GalleryBuilder = @MainActor (NoteSession) -> AnyView
+    private static var galleries: [String: GalleryBuilder] = [:]
+    static func registerGallery(name: String, _ build: @escaping GalleryBuilder) { galleries[name] = build }
+    static func gallery(for session: NoteSession) -> AnyView? {
+        guard let n = launch.scene, let b = galleries[n] else { return nil }
+        return b(session)
+    }
 
     // MARK: 启动参数
 
@@ -53,6 +71,22 @@ enum DebugScenes {
         var stripOpen = DebugScenes.arg("-HiStrip") == "open"
         var tab: StripDestination? = DebugScenes.arg("-HiTab").flatMap(StripDestination.init(rawValue:))
         var tapReveal: Int? = DebugScenes.arg("-HiTapReveal").flatMap(Int.init)
+
+        // MARK: UX v4（WP0）
+        var v4: Bool = V4Flag.isOn
+        /// `-HiMenu open`，或 v3 别名 `-HiStrip open`。
+        var menuOpen = DebugScenes.arg("-HiMenu") == "open" || DebugScenes.arg("-HiStrip") == "open"
+        /// `-HiPage x`，或 v3 别名 `-HiTab x`（`memory|tasks|agents|settings`）。
+        var page: MenuDestination? = (DebugScenes.arg("-HiPage") ?? DebugScenes.arg("-HiTab")).flatMap(MenuDestination.init(rawValue:))
+        /// `-HiDrawer kind[:arg]`。
+        var drawer: (kind: String, arg: String?)? = DebugScenes.arg("-HiDrawer").map { s in
+            let p = s.split(separator: ":", maxSplits: 1).map(String.init)
+            return (p[0], p.count > 1 ? p[1] : nil)
+        }
+        /// `-HiLangSwitch en,zh`：场景依次切到这些语言各截一张。
+        var langSwitch: [AppLanguage] = (DebugScenes.arg("-HiLangSwitch") ?? "").split(separator: ",").compactMap {
+            switch $0 { case "en": .en; case "zh", "zh-Hans": .zhHans; default: nil }
+        }
     }
 
     static let launch = Launch()
@@ -85,6 +119,10 @@ enum DebugScenes {
         V3ThreadScenes.register()
         V3ComposerScenes.register()
         V3StripScenes.register()
+        V4HomeScenes.register()       // WP2
+        V4MenuScenes.register()       // WP3
+        V4PageScenes.register()       // WP3
+        V4GalleryScenes.register()    // WP1
         register(name: "stub-root") { _ in }
     }
 

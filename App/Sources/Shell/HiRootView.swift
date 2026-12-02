@@ -18,6 +18,24 @@ struct HiRootView: View {
     private var shell: ShellState { session.shell }
 
     var body: some View {
+        if V4Flag.isOn { v4Body } else { v3Body }
+    }
+
+    /// UX v4 根（默认）。`-HiScene gallery-*`（DEBUG）整屏换成 WP1 的画廊页。
+    @ViewBuilder private var v4Body: some View {
+        #if DEBUG
+        if let g = DebugScenes.gallery(for: session) {
+            g.background(Color.sh.background).hiLanguage().v3DebugHooks(session: session)
+        } else {
+            V4Root(model: model, session: session)
+        }
+        #else
+        V4Root(model: model, session: session)
+        #endif
+    }
+
+    /// UX v3 根（`-HiV4 0`）。清理（WP4）时与 `StripPager` 一起删除。
+    @ViewBuilder private var v3Body: some View {
         @Bindable var shell = session.shell
         let _ = LanguageModel.shared.current
         ZStack {
@@ -79,6 +97,8 @@ struct HiRootView: View {
         case .memory(let day):
             shell.open(.memory)
             shell.memoryMonth = session.calendar.dateInterval(of: .month, for: day)?.start ?? day
+        case .openMenu, .closeMenu, .go, .peek, .calendar, .search, .ask:
+            break   // UX v4 路由：v3 根不处理
         }
     }
 
