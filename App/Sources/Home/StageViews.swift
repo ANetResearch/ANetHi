@@ -50,7 +50,7 @@ struct StageZone: View {
                 occupantView
                     .id(identity)
                     .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
-                    .padding(.horizontal, HomeMetrics.gutter)
+                    .padding(.horizontal, HomeMetrics.contentInset)
                     .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
@@ -108,11 +108,7 @@ struct RecordingStage: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ShDot(size: 8, pulsing: live).accessibilityLabel(V4.home(recording.isShowAndTell ? "watching" : "listening"))
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let t = live && session.recordingStartedAt != nil ? session.recordingElapsed(at: ctx.date) : recording.elapsed
-                    HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening") + " · " + HomeFormat.clock(t))
-                        .contentTransition(.numericText())
-                }
+                HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening"))      // 计时只在输入区里出现（一个计时器）
             }
             if !recording.isShowAndTell { transcript }
         }
@@ -314,9 +310,9 @@ struct ApprovalStage: View {
                                           onAccessibilityActivate: { stage.confirmApproval = approval.id }) { approve() }
                             .accessibilityAction(named: V4.home("approve")) { stage.confirmApproval = approval.id }
                     } else {
-                        ShButton(V4.home("approve"), variant: .default, size: .lg) { approve() }
+                        ShButton(V4.home("approve"), variant: .default, size: .lg, fill: true) { approve() }
                     }
-                    ShButton(V4.home("deny"), variant: .ghost, size: .lg) { deny() }
+                    ShButton(V4.home("deny"), variant: .outline, size: .lg, fill: true) { deny() }
                 }
                 .opacity(lingering ? 0 : 1)
                 .allowsHitTesting(!lingering)
@@ -367,9 +363,9 @@ struct HoldApproveButton: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        ShButton(variant: .outline, size: .lg, action: {}) {
+        ShButton(variant: .default, size: .lg, fill: true, action: {}) {
             HStack(spacing: 8) {
-                ShProgress(value: progress, style: .ring(diameter: 20))
+                ShProgress(value: progress, style: .ring(diameter: 20, onPrimary: true))
                 Text(title)
             }
         }
@@ -442,7 +438,7 @@ struct NoticeStage: View {
                 HStack(spacing: 12) {
                     ForEach(Array(notice.actions.enumerated()), id: \.offset) { i, a in
                         if heavy {
-                            ShButton(V4.render(a.title), variant: i == 0 ? .default : .ghost, size: .lg) { driver.perform(a.id) }
+                            ShButton(V4.render(a.title), variant: i == 0 ? .default : .outline, size: .lg, fill: notice.actions.count > 1) { driver.perform(a.id) }
                         } else {
                             ShButton(V4.render(a.title), variant: .outline, size: .sm) { driver.perform(a.id) }
                         }

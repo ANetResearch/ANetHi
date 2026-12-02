@@ -94,12 +94,12 @@ public struct HiStamp: View {
         .opacity(landed && !faded ? 1 : 0)
         .scaleEffect(landed || reduce ? 1 : 1.15)
         .onAppear {
-            if !landed { withAnimation(reduce ? .linear(duration: 0.12) : Motion.smoothOut(0.12)) { landed = true } }
+            if !landed { withAnimation(reduce ? Motion.td.smoothOut(Motion.td.micro) : Motion.td.smoothOut(Motion.td.quick)) { landed = true } }
         }
         .task(id: fadeAfter) {
             guard let fadeAfter else { return }
             try? await Task.sleep(for: .seconds(fadeAfter))
-            if !Task.isCancelled { withAnimation(.easeOut(duration: 0.2)) { faded = true } }
+            if !Task.isCancelled { withAnimation(Motion.td.smoothOut(Motion.td.fast)) { faded = true } }
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(kind.spoken)

@@ -65,15 +65,15 @@ struct CKStepIcon: View {
     static func icon(_ s: TaskStep.State) -> LucideIcon {
         switch s {
         case .pending: .circleDashed
-        case .running: .loader
+        case .running: .loaderCircle
         case .waiting: .circleHelp
-        case .done: .check
-        case .failed: .x
+        case .done: .circleCheck
+        case .failed: .circleAlert
         }
     }
 
     var body: some View {
-        MorphIcon(Self.icon(state), size: 14)
+        MorphIcon(Self.icon(state), size: 16)
             .rotationEffect(.degrees(state == .running && spin ? 360 : 0))
             .frame(width: 18, height: 18)
             .onAppear { update() }
@@ -83,9 +83,9 @@ struct CKStepIcon: View {
     private func update() {
         if state == .running && !reduce {
             spin = false
-            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true }
+            withAnimation(.linear(duration: 1.1).repeatForever(autoreverses: false)) { spin = true } // lint-ui:allow continuous loop
         } else {
-            withAnimation(.linear(duration: 0)) { spin = false }
+            withAnimation(nil) { spin = false }
         }
     }
 

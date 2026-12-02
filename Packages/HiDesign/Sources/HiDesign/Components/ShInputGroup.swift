@@ -1,37 +1,84 @@
 import SwiftUI
 import UIKit
 import Observation
+import OSLog
+
+/// addon 对齐（shadcn InputGroup）：`.inline` = 与文本同一行（起 / 止）；`.blockEnd` = 文本在上、addon 单独一行在下。
+public enum ShAddonAlign: Sendable { case inline, blockEnd }
+
+/// 三个子视图（起 addon、文本、止 addon）按固定顺序放进来，只在布局里换位置：这样文本框的视图身份在 inline <-> blockEnd
+/// 之间不变（`if expanded { A } else { B }` 会重建 UITextView 并丢第一响应者）。
+struct ShInputGroupLayout: Layout {
+    var align: ShAddonAlign
+    var minHeight: CGFloat
+    var addonRow: CGFloat = 44
+    var inset: CGFloat = 6
+
+    func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
+        let w = proposal.width ?? 320
+        return CGSize(width: w, height: plan(width: w, subviews).height)
+    }
+
+    func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
+        let p = plan(width: b.width, subviews)
+        subviews[1].place(at: CGPoint(x: b.minX + p.fieldX, y: b.minY), anchor: .topLeading, proposal: .init(width: p.fieldW, height: p.fieldH))
+        switch align {
+        case .inline:
+            subviews[0].place(at: CGPoint(x: b.minX, y: b.maxY - inset), anchor: .bottomLeading, proposal: .unspecified)
+            subviews[2].place(at: CGPoint(x: b.maxX, y: b.maxY - inset), anchor: .bottomTrailing, proposal: .unspecified)
+        case .blockEnd:
+            let cy = b.maxY - addonRow / 2 - 2
+            subviews[0].place(at: CGPoint(x: b.minX, y: cy), anchor: .leading, proposal: .unspecified)
+            subviews[2].place(at: CGPoint(x: b.maxX, y: cy), anchor: .trailing, proposal: .unspecified)
+        }
+    }
+
+    private struct Plan { var fieldX: CGFloat, fieldW: CGFloat, fieldH: CGFloat, height: CGFloat }
+    private func plan(width w: CGFloat, _ subviews: Subviews) -> Plan {
+        let s = subviews[0].sizeThatFits(.unspecified), e = subviews[2].sizeThatFits(.unspecified)
+        switch align {
+        case .inline:
+            let fw = max(0, w - s.width - e.width)
+            let f = subviews[1].sizeThatFits(.init(width: fw, height: nil))
+            return Plan(fieldX: s.width, fieldW: fw, fieldH: f.height, height: max(minHeight, f.height, s.height + 2 * inset, e.height + 2 * inset))
+        case .blockEnd:
+            let f = subviews[1].sizeThatFits(.init(width: w, height: nil))
+            return Plan(fieldX: 0, fieldW: w, fieldH: f.height, height: f.height + addonRow + 4)
+        }
+    }
+}
 
 /// shadcn InputGroup：圆角容器 + 起 / 止 addon + 文本框。composer 用 `.xl`（14），min-h 56。
-/// `ShInputGroup(radius: .xl) { plus } field: { ShTextarea(…) } end: { mic }`
+/// `ShInputGroup(radius: .xl) { plus } field: { ShTextarea(…) } end: { mic }`；`addon: .blockEnd` 时 addon 落到文本下面一行。
 public struct ShInputGroup<Start: View, Field: View, End: View>: View {
     @Environment(\.colorScheme) private var scheme
     let radius: ShRadius.Kind
     let focused: Bool
     let minHeight: CGFloat
+    let addon: ShAddonAlign
     let start: Start
     let field: Field
     let end: End
 
-    public init(radius: ShRadius.Kind = .xl, focused: Bool = false, minHeight: CGFloat = 56,
+    public init(radius: ShRadius.Kind = .xl, focused: Bool = false, minHeight: CGFloat = 56, addon: ShAddonAlign = .inline,
                 @ViewBuilder start: () -> Start, @ViewBuilder field: () -> Field, @ViewBuilder end: () -> End) {
-        self.radius = radius; self.focused = focused; self.minHeight = minHeight
+        self.radius = radius; self.focused = focused; self.minHeight = minHeight; self.addon = addon
         self.start = start(); self.field = field(); self.end = end()
     }
 
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius.value, style: .continuous)
-        HStack(alignment: .bottom, spacing: 0) {
+        ShInputGroupLayout(align: addon, minHeight: minHeight) {
             start
-            field.frame(maxWidth: .infinity, alignment: .leading)
+            field
             end
         }
         .padding(.horizontal, 4)
-        .frame(minHeight: minHeight)
         .background { shape.fill(scheme == .dark ? Color.sh.input.opacity(0.3) : Color.sh.background).shShadow(.xs) }
         .overlay(shape.strokeBorder(focused ? Color.sh.ring : Color.sh.input, lineWidth: 1))
         .overlay { if focused { shape.inset(by: -1.5).strokeBorder(Color.sh.ring.opacity(0.5), lineWidth: 3).transition(.opacity) } }
         .motion(Motion.td.smoothOut(Motion.td.quick), value: focused)
+        .motion(Motion.td.smoothOut(Motion.td.fast), value: addon == .blockEnd)
     }
 }
 
@@ -56,21 +103,39 @@ public final class ShTextSelection {
 /// 输入组里的文本框：17/24、1…5 行向上长、placeholder 用 `mutedForeground`。
 /// 包住 `UITextView`（IME / CJK 标记文本不被打断：组合态不回写文本、不处理回车；选区写入 `ShTextSelection`）。
 /// 有 `onSubmit` 时回车 = 发送（组合态的回车仍是选字）；否则回车换行。
+/// 让外部（发送动作）在组合态里先提交标记文本：`ShTextView` 在 `makeUIView` 里装上 `commit`。
+@MainActor public final class ShTextHandle {
+    public init() {}
+    public var commit: () -> Void = {}
+}
+
+#if DEBUG
+enum ImeLog {
+    static let logger = Logger(subsystem: "chat.anet.hi", category: "ime")
+    static func log(_ s: @autoclosure () -> String) { let m = s(); logger.notice("\(m, privacy: .public)") }
+}
+#endif
+
 public struct ShTextarea: View {
     @Binding var text: String
     let placeholder: String
     let lines: ClosedRange<Int>
     let onSubmit: (() -> Void)?
     let returnSends: Bool
-    var focus: Binding<Bool>?   // 不能用 FocusState：UITextView 不是 SwiftUI 焦点目标，绑定会一直是 false 并在下一次更新时 resign（中文输入被打断）
+    var isComposing: Binding<Bool>?
+    var handle: ShTextHandle?
+    @State private var composing = false
+    @State private var markedTick = 0     // 组合中 draft 不变，用它让 SwiftUI 重新量高度
+    var focus: Binding<Bool>?   // 不能用 SwiftUI 的焦点状态绑定：UITextView 不是 SwiftUI 焦点目标，绑定会一直是 false 并在下一次更新时 resign（中文输入被打断）
     public init(text: Binding<String>, placeholder: String, lines: ClosedRange<Int> = 1...5, focus: Binding<Bool>? = nil,
-                returnSends: Bool? = nil, onSubmit: (() -> Void)? = nil) {
+                returnSends: Bool? = nil, isComposing: Binding<Bool>? = nil, handle: ShTextHandle? = nil, onSubmit: (() -> Void)? = nil) {
+        self.isComposing = isComposing; self.handle = handle
         self._text = text; self.placeholder = placeholder; self.lines = lines; self.focus = focus; self.onSubmit = onSubmit
         self.returnSends = returnSends ?? (onSubmit != nil)
     }
     public var body: some View {
         ZStack(alignment: .topLeading) {
-            if text.isEmpty {
+            if text.isEmpty && !composing {
                 Text(placeholder).font(.custom("Geist-Regular", size: 17, relativeTo: .body)).foregroundStyle(Color.sh.mutedForeground)
                     .padding(.horizontal, ShTextView.hInset + 5).padding(.vertical, ShTextView.vInset)
                     .frame(minHeight: ShTextView.lineHeight + 2 * ShTextView.vInset, alignment: .leading)
@@ -78,7 +143,18 @@ public struct ShTextarea: View {
             }
             ShTextView(text: $text, lines: lines, label: placeholder, returnSends: returnSends, onSubmit: onSubmit,
                        isFocused: focus?.wrappedValue ?? false,
-                       setFocus: { focus?.wrappedValue = $0 })
+                       setFocus: { v in
+                           #if DEBUG
+                           ImeLog.log("focus binding write \(v)")
+                           #endif
+                           focus?.wrappedValue = v
+                       },
+                       setComposing: { v in
+                           if composing != v { composing = v }
+                           if v { markedTick &+= 1 }
+                           if let b = isComposing, b.wrappedValue != v { b.wrappedValue = v }
+                       },
+                       handle: handle, tick: markedTick)
         }
     }
 }
@@ -94,6 +170,9 @@ struct ShTextView: UIViewRepresentable {
     let onSubmit: (() -> Void)?
     let isFocused: Bool
     let setFocus: (Bool) -> Void
+    let setComposing: (Bool) -> Void
+    let handle: ShTextHandle?
+    var tick = 0
 
     static func font() -> UIFont {
         let base = UIFont(name: "Geist-Regular", size: 17) ?? .systemFont(ofSize: 17)
@@ -124,6 +203,11 @@ struct ShTextView: UIViewRepresentable {
         v.isAccessibilityElement = true
         v.accessibilityLabel = label
         v.delegate = context.coordinator
+        handle?.commit = { [weak v, weak c = context.coordinator] in
+            guard let v, let c, v.markedTextRange != nil else { return }
+            v.unmarkText()
+            c.publish(v)
+        }
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return v
     }
@@ -139,6 +223,9 @@ struct ShTextView: UIViewRepresentable {
         let c = context.coordinator
         if isFocused != c.lastFocus {                    // 只在绑定「变化」时驱动第一响应者，避免与用户点按竞争
             c.lastFocus = isFocused
+            #if DEBUG
+            ImeLog.log("updateUIView focus binding=\(isFocused) first=\(v.isFirstResponder) marked=\(v.markedTextRange != nil) -> \(isFocused != v.isFirstResponder ? (isFocused || v.markedTextRange == nil ? "drive responder" : "skip resign (marked)") : "no-op (already)")")
+            #endif
             if isFocused != v.isFirstResponder, isFocused || v.markedTextRange == nil {
                 DispatchQueue.main.async { if isFocused { v.becomeFirstResponder() } else if v.markedTextRange == nil { v.resignFirstResponder() } }
             }
@@ -162,17 +249,32 @@ struct ShTextView: UIViewRepresentable {
         var lastFocus = false
         init(_ p: ShTextView) { parent = p }
 
-        func textViewDidChange(_ tv: UITextView) {
-            // 组合态（拼音 / 注音 / 假名）也回写，使发送按钮及时亮起；真正的文本以 UITextView 为准。
+        /// 只在提交（无标记文本）时回写；组合态只通知 `isComposing`（规格 10.1 项 3）。
+        func publish(_ tv: UITextView) {
             if parent.text != tv.text { parent.text = tv.text }
+            parent.setComposing(false)
+        }
+        func textViewDidChange(_ tv: UITextView) {
+            let marked = tv.markedTextRange != nil
+            #if DEBUG
+            ImeLog.log("didChange marked=\(marked) len=\(tv.text.count)")
+            #endif
+            if marked { parent.setComposing(true) } else { publish(tv) }
         }
         func textViewDidChangeSelection(_ tv: UITextView) {
             ShTextSelection.shared.set(selection: tv.selectedRange.length > 0)
         }
         func textViewDidBeginEditing(_ tv: UITextView) {
+            #if DEBUG
+            ImeLog.log("didBeginEditing")
+            #endif
             lastFocus = true; parent.setFocus(true); ShTextSelection.shared.set(editing: true)
         }
         func textViewDidEndEditing(_ tv: UITextView) {
+            #if DEBUG
+            ImeLog.log("didEndEditing marked=\(tv.markedTextRange != nil)")
+            #endif
+            publish(tv)    // 失焦时提交的组合文本不能丢
             lastFocus = false; parent.setFocus(false); ShTextSelection.shared.set(selection: false, editing: false)
         }
         func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText t: String) -> Bool {

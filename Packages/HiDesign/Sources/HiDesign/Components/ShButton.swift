@@ -16,8 +16,10 @@ public struct ShButtonStyle: ButtonStyle {
     let variant: ShButtonVariant
     let size: ShButtonSize
     let shape: ShButtonShape
-    public init(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded) {
-        self.variant = variant; self.size = size; self.shape = shape
+    /// 铺满父级给的宽度（成对按钮用：两个各占 50%）。
+    let fill: Bool
+    public init(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded, fill: Bool = false) {
+        self.variant = variant; self.size = size; self.shape = shape; self.fill = fill
     }
 
     public func makeBody(configuration: Configuration) -> some View {
@@ -29,7 +31,7 @@ public struct ShButtonStyle: ButtonStyle {
             .foregroundStyle(fg)
             .underline(variant == .link && p)
             .padding(.horizontal, size.hPad)
-            .frame(minWidth: size.isIcon ? size.height : nil, minHeight: size.height)
+            .frame(minWidth: size.isIcon ? size.height : nil, maxWidth: fill ? .infinity : nil, minHeight: size.height)
             .frame(width: size.isIcon ? size.height : nil)
             .background {
                 outline.fill(background(p))
@@ -40,7 +42,7 @@ public struct ShButtonStyle: ButtonStyle {
             .padding(.horizontal, size.isIcon ? max(0, (44 - size.height) / 2) : 0)
             .contentShape(.rect)
             .opacity(enabled ? 1 : 0.5)
-            .motion(Motion.smoothOut(Motion.fast), value: p)
+            .motion(Motion.td.smoothOut(Motion.td.quick), value: p)
     }
 
     private var fg: Color {
@@ -66,8 +68,8 @@ public struct ShButtonStyle: ButtonStyle {
 }
 
 public extension ButtonStyle where Self == ShButtonStyle {
-    static func sh(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded) -> ShButtonStyle {
-        ShButtonStyle(variant, size: size, shape: shape)
+    static func sh(_ variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded, fill: Bool = false) -> ShButtonStyle {
+        ShButtonStyle(variant, size: size, shape: shape, fill: fill)
     }
 }
 
@@ -79,17 +81,18 @@ public struct ShButton: View {
     let size: ShButtonSize
     let shape: ShButtonShape
     let loading: Bool
+    let fill: Bool
     let action: () -> Void
     let custom: AnyView?
     /// 自定义标签（例如 `MorphIcon` 变形的主按钮）。调用方给 `.accessibilityLabel`。
     public init<L: View>(variant: ShButtonVariant = .default, size: ShButtonSize = .default, shape: ShButtonShape = .rounded,
-                         loading: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> L) {
-        title = nil; icon = nil; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.action = action
+                         loading: Bool = false, fill: Bool = false, action: @escaping () -> Void, @ViewBuilder label: () -> L) {
+        title = nil; icon = nil; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.fill = fill; self.action = action
         custom = AnyView(label())
     }
     public init(_ title: String? = nil, icon: LucideIcon? = nil, variant: ShButtonVariant = .default, size: ShButtonSize = .default,
-                shape: ShButtonShape = .rounded, loading: Bool = false, action: @escaping () -> Void) {
-        self.title = title; self.icon = icon; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.action = action; custom = nil
+                shape: ShButtonShape = .rounded, loading: Bool = false, fill: Bool = false, action: @escaping () -> Void) {
+        self.title = title; self.icon = icon; self.variant = variant; self.size = size; self.shape = shape; self.loading = loading; self.fill = fill; self.action = action; custom = nil
     }
     public var body: some View {
         Button(action: action) {
@@ -102,8 +105,9 @@ public struct ShButton: View {
                 }
             }
         }
-        .buttonStyle(ShButtonStyle(variant, size: size, shape: shape))
+        .buttonStyle(ShButtonStyle(variant, size: size, shape: shape, fill: fill))
         .disabled(loading)
         .accessibilityLabel(title ?? icon?.name ?? "")
+        .accessibilityShowsLargeContentViewer()      // 只有图标的控件：放大内容查看器显示标签（ICON-STD 10.3.10）
     }
 }

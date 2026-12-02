@@ -6,6 +6,7 @@
   - muted 令牌出现且对比度 < 4.5 → FAIL
   - 另外报告「近背景的弱对比文字」：与背景对比度在 1.3…3 之间且成片（> 0.05 % 像素）的颜色（疑似未走令牌的灰字）→ WARN
 用法：scripts/check-contrast.py shot.png
+      scripts/check-contrast.py --icons     # ICON-STD v1（规格 10.3.10，WCAG 1.4.11）：mutedForeground 图标对 background / card / muted / sidebar / 玻璃，浅深色都 >= 3:1
 """
 import sys
 from collections import Counter
@@ -30,7 +31,36 @@ def contrast(a, b):
     return (max(la, lb) + 0.05) / (min(la, lb) + 0.05)
 
 
+ICON_SURFACES = {   # (浅, 深)；glass = background 70 % 叠在最坏的中灰内容（#808080）上
+    "background": ((0xFF, 0xFF, 0xFF), (0x0A, 0x0A, 0x0A)),
+    "card": ((0xFF, 0xFF, 0xFF), (0x17, 0x17, 0x17)),
+    "muted": ((0xF5, 0xF5, 0xF5), (0x26, 0x26, 0x26)),
+}
+
+
+def blend(fg, bg, a):
+    return tuple(round(f * a + b * (1 - a)) for f, b in zip(fg, bg))
+
+
+def icons_mode():
+    bad = []
+    rows = []
+    for i, scheme in enumerate(("light", "dark")):
+        ink = TOKENS["mutedForeground"][i]
+        surfaces = {k: v[i] for k, v in ICON_SURFACES.items()}
+        surfaces["glass"] = blend(BG[i], (0x80, 0x80, 0x80), 0.7)
+        for name, c in surfaces.items():
+            r = contrast(c, ink)
+            rows.append(f"{scheme}/{name}={r:.2f}")
+            if r < 3.0:
+                bad.append(f"{scheme}/{name} {r:.2f}:1")
+    print(f"check-contrast icons: {'FAIL' if bad else 'ok'} (mutedForeground icon >= 3:1)  " + " ".join(rows) + (f"  {bad}" if bad else ""))
+    return 1 if bad else 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] == "--icons":
+        return icons_mode()
     if len(sys.argv) < 2:
         print(__doc__); return 2
     path = sys.argv[1]

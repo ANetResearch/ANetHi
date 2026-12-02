@@ -165,6 +165,10 @@ final class NoteSession {
     var attachments: [PendingAttachment] = []
     /// 输入框有焦点（线程变暗到 30%、抽屉按钮淡出）。
     var isComposerFocused = false
+    /// 输入法组合中（有标记文本）：`draft` 只在提交时更新，所以发送键只为已提交的文字亮起（规格 10.1 项 3）。
+    var isComposing = false
+    /// 发送动作遇到组合态时先提交标记文本（`ShTextHandle.commit`）。
+    @ObservationIgnored let textHandle = ShTextHandle()
     var isAttachMenuOpen = false
     /// 递增 = 请求输入框取得焦点（`anethi://note`、`Link` 行）。
     var focusRequest = 0

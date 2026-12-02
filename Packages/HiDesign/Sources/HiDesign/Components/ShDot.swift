@@ -16,7 +16,7 @@ public struct ShDot: View {
             .scaleEffect(popped || reduce ? 1 : 0.2)                       // Notification badge 03：pop-in
             .onAppear {
                 withAnimation(reduce ? nil : Motion.td.bounce(Motion.td.verySlow)) { popped = true }
-                if pulsing && !reduce { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true } }
+                if pulsing && !reduce { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true } } // lint-ui:allow continuous loop
             }
     }
 }

@@ -43,7 +43,7 @@ public struct HiRungBars: View {
                 .gesture(LongPressGesture(minimumDuration: 0.25).onEnded { _ in pinned.select(i); pinned.select(nil) })
             }
         }
-        .animation(.easeOut(duration: 0.05), value: pinned.index)
+        .animation(Motion.td.smoothOut(Motion.td.micro), value: pinned.index)
         .accessibilityChartDescriptor(HiCategoricalDescriptor(rows: rows))
     }
 

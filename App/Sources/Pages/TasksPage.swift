@@ -64,7 +64,7 @@ struct TasksPage: View {
                     ShTabs(selection: $tab, items: [.init(.active, V4.pages("tasks.active")), .init(.done, V4.pages("tasks.done"))])
                     list
                 }
-                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
         }
@@ -155,7 +155,7 @@ struct TaskDrawer: View {
                         if !t.steps.isEmpty { steps(t) }
                         if let r = resultText, !r.isEmpty { result(r) }
                     }
-                    .padding(.horizontal, 16).padding(.bottom, 24)
+                    .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 24)
                 }
                 .scrollIndicators(.hidden)
                 footer(t)

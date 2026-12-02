@@ -37,7 +37,7 @@ struct ANetHiApp: App {
             return a[i + 1]
         }()
         if route == "icons" {
-            IconGalleryView()
+            IconStandardGallery()
         } else if SystemSurfacesGallery.requested {     // WP6 系统表面预览
             SystemSurfacesGallery()
         } else { HiView() }

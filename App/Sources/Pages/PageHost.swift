@@ -56,7 +56,7 @@ struct PageScaffold<Trailing: View, Content: View>: View {
                 Spacer(minLength: 0)
                 trailing
             }
-            .frame(height: 44).padding(.horizontal, 8)
+            .frame(height: 44).padding(.leading, HomeMetrics.triggerLeading).padding(.trailing, 8)
             content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
     }

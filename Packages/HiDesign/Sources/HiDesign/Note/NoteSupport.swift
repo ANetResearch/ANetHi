@@ -45,7 +45,7 @@ private struct HiLandModifier: ViewModifier {
             .offset(y: hidden && !reduce ? 6 : 0)
             .onAppear {
                 guard active, !shown else { return }
-                let a: Animation = reduce ? .linear(duration: 0.12) : Motion.smoothOut(Motion.fast).delay(delay)
+                let a: Animation = reduce ? Motion.td.smoothOut(Motion.td.micro) : Motion.td.smoothOut(Motion.td.quick).delay(delay)
                 Motion.animate(a) { shown = true }
             }
     }
@@ -115,52 +115,6 @@ struct HiDashedLine: View {
                 }
             }
             .accessibilityHidden(true)
-    }
-}
-
-// MARK: - 按钮 chip（mono，outline / primary 反相）
-
-public struct HiChip: View {
-    public enum Style: Sendable { case outline, primary, plain }
-    let title: String
-    let icon: LucideIcon?
-    let trailingIcon: LucideIcon?
-    let style: Style
-    let disabled: Bool
-    let caps: Bool
-    let action: () -> Void
-    /// `caps`：mono 章字体 + 大写（如页眉的 `WAITING 3`，与流里的章同一种声音）。
-    public init(_ title: String, icon: LucideIcon? = nil, trailingIcon: LucideIcon? = nil, style: Style = .outline,
-                disabled: Bool = false, caps: Bool = false, action: @escaping () -> Void) {
-        self.title = title; self.icon = icon; self.trailingIcon = trailingIcon; self.style = style
-        self.disabled = disabled; self.caps = caps; self.action = action
-    }
-    public var body: some View {
-        Button(action: action) {
-            HStack(spacing: 4) {
-                if let icon { Icon(icon, size: 12) }
-                Text(title).hi(caps ? .stamp : .margin).textCase(caps ? .uppercase : nil).lineLimit(1)
-                if let trailingIcon { Icon(trailingIcon, size: 10) }
-            }
-            .foregroundStyle(fg)
-            .padding(.horizontal, style == .plain ? 0 : 8)
-            .frame(minHeight: 26)
-            .background { if style == .primary { RoundedRectangle(cornerRadius: ShRadius.sm).fill(Color.sh.primary) } }
-            .overlay {
-                if style == .outline { RoundedRectangle(cornerRadius: ShRadius.sm).strokeBorder(Color.sh.border, lineWidth: 1) }
-            }
-            .hiHitArea(vertical: 9, horizontal: 2)
-        }
-        .buttonStyle(.plain)
-        .disabled(disabled)
-        .opacity(disabled ? 0.5 : 1)
-    }
-    private var fg: Color {
-        switch style {
-        case .outline: Color.sh.foreground
-        case .primary: Color.sh.primaryForeground
-        case .plain: Color.sh.mutedForeground
-        }
     }
 }
 

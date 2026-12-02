@@ -19,9 +19,9 @@ struct MenuSidebar: View {
 
     @ViewBuilder private var content: some View {
         ShSidebarHeader {
-            Image("AnetSmile").resizable().scaledToFit().frame(width: 24, height: 24)
-                .accessibilityHidden(true)
+            // 品牌标：栅格标去掉（模板化后只剩一块实心剪影）；只留字 + 一个 6 pt 的 ShDot（红色只属于 ShDot；规格 10.3.7 的「或移除」）。
             Text(V4.menu("brand")).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground)
+            ShDot(size: 6).accessibilityHidden(true)
             Spacer(minLength: 0)
             ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) { newNote() }
                 .accessibilityLabel(V4.menu("new"))
@@ -49,10 +49,7 @@ struct MenuSidebar: View {
                     .reveal(3, on: menu.progress > 0.02, once: menu)
                     ShSidebarMenuItem {
                         ShSidebarMenuButton(icon: .checkCheck, title: V4.menu("approvals"), isActive: menu.destination == .approvals) { menu.select(.approvals, reduceMotion: reduce) }
-                        HStack(spacing: 6) {
-                            if approvals > 0 { ShDot(size: 8).accessibilityLabel(V4.menu("dot.waiting")) }
-                            ShSidebarMenuBadge(approvals)
-                        }
+                        ShSidebarMenuBadge(approvals)          // 只在 > 0 时出现（组件内部 0 隐藏）；不再叠红点
                     }
                     .reveal(4, on: menu.progress > 0.02, once: menu)
                 }
@@ -61,6 +58,10 @@ struct MenuSidebar: View {
                 ShSidebarGroupLabel(V4.menu("group.memory")).reveal(5, on: menu.progress > 0.02, once: menu)
                 ShSidebarMenu {
                     item(.memory, .bookOpenText, index: 6)
+                    ShSidebarMenuItem {
+                        ShSidebarMenuButton(icon: .calendarDays, title: V4.menu("calendar")) { calendar() }
+                    }
+                    .reveal(7, on: menu.progress > 0.02, once: menu)
                     item(.insights, .chartNoAxesColumn, index: 8)
                 }
             }
@@ -96,8 +97,8 @@ struct MenuSidebar: View {
         let agent = session.hub?.agents.first?.name
         let label = paired ? (agent.map { V4.menu("paired", $0) } ?? V4.menu("paired.plain")) : V4.menu("unpaired")
         return HStack(spacing: 8) {
-            Icon(paired ? .wifi : .wifiOff, size: 16).foregroundStyle(Color.sh.sidebarForeground.opacity(0.5))
-            Text(label).font(.sh(.sm13)).foregroundStyle(Color.sh.sidebarForeground.opacity(0.5)).lineLimit(1)
+            Icon(paired ? .wifi : .wifiOff, size: 16).foregroundStyle(Color.sh.mutedForeground)
+            Text(label).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             Spacer(minLength: 0)
             if !paired { ShButton(V4.menu("pair"), variant: .outline, size: .sm) { pair() } }
         }
@@ -112,6 +113,14 @@ struct MenuSidebar: View {
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduce ? 0 : 250))
             menu.present(.search(""))
+        }
+    }
+
+    private func calendar() {
+        menu.isOpen = false
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(reduce ? 0 : 250))
+            menu.present(.calendar)
         }
     }
 

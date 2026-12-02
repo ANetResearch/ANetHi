@@ -34,7 +34,7 @@ struct HiSlipChrome<Content: View, Actions: View>: View {
         .clipShape(RoundedRectangle(cornerRadius: HiNote.slipRadius))
         .overlay { RoundedRectangle(cornerRadius: HiNote.slipRadius).strokeBorder(Color.sh.border, lineWidth: 1) }
         .contentShape(RoundedRectangle(cornerRadius: HiNote.slipRadius))
-        .animation(reduce ? nil : Motion.smooth, value: isCollapsed)
+        .animation(reduce ? nil : Motion.td.smoothOut(Motion.td.medium), value: isCollapsed)
         .accessibilityElement(children: .contain)
     }
 
@@ -85,7 +85,7 @@ struct HiSlipChrome<Content: View, Actions: View>: View {
         if let isCollapsed {
             Icon(.chevronDown, size: 12).foregroundStyle(Color.sh.mutedForeground)
                 .rotationEffect(.degrees(isCollapsed ? -90 : 0))
-                .animation(reduce ? nil : Motion.smooth, value: isCollapsed)
+                .animation(reduce ? nil : Motion.td.smoothOut(Motion.td.medium), value: isCollapsed)
         }
     }
 
@@ -97,44 +97,5 @@ struct HiSlipChrome<Content: View, Actions: View>: View {
                 HStack(spacing: 8) { actions }
             }
         }
-    }
-}
-
-/// 条（slip，§4.1）：mono 标签栏 + 正文区（Sans）+ ≤2 个动作 chip。条内**最多 2 个按钮**，主按钮在安全侧（右）。
-public struct HiSlip<Content: View, Actions: View>: View {
-    let label: String
-    let sub: String?
-    let stamp: HiStampKind?
-    let stampFadeAfter: Double?
-    let collapsed: Binding<Bool>?
-    let hasActions: Bool
-    let content: Content
-    let actions: Actions
-
-    /// - Parameters:
-    ///   - collapsed: 非 nil 时，轻点标签栏展开/折叠（高度 spring `Motion.smooth`）。
-    ///   - stampFadeAfter: 章落下后淡出的秒数（`SAVED` 用 1.2）。
-    public init(label: String, sub: String? = nil, stamp: HiStampKind? = nil, stampFadeAfter: Double? = nil,
-                collapsed: Binding<Bool>? = nil,
-                @ViewBuilder content: () -> Content, @ViewBuilder actions: () -> Actions) {
-        self.label = label; self.sub = sub; self.stamp = stamp; self.stampFadeAfter = stampFadeAfter
-        self.collapsed = collapsed; self.hasActions = true
-        self.content = content(); self.actions = actions()
-    }
-
-    public var body: some View {
-        HiSlipChrome(label: label, sub: sub, stamp: stamp, stampFadeAfter: stampFadeAfter,
-                     isCollapsed: collapsed?.wrappedValue, contentHidden: collapsed?.wrappedValue == true,
-                     onLabelTap: collapsed.map { b in { b.wrappedValue.toggle() } },
-                     hasActions: hasActions, content: content, actions: actions)
-    }
-}
-
-public extension HiSlip where Actions == EmptyView {
-    init(label: String, sub: String? = nil, stamp: HiStampKind? = nil, stampFadeAfter: Double? = nil,
-         collapsed: Binding<Bool>? = nil, @ViewBuilder content: () -> Content) {
-        self.label = label; self.sub = sub; self.stamp = stamp; self.stampFadeAfter = stampFadeAfter
-        self.collapsed = collapsed; self.hasActions = false
-        self.content = content(); self.actions = EmptyView()
     }
 }

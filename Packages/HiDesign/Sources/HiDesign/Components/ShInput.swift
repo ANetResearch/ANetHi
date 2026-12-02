@@ -22,8 +22,8 @@ public struct ShFieldChrome: ViewModifier {
                         .transition(.opacity)
                 }
             }
-            .motion(Motion.smoothOut(Motion.fast), value: focused)
-            .motion(Motion.smoothOut(Motion.fast), value: invalid)
+            .motion(Motion.td.smoothOut(Motion.td.quick), value: focused)
+            .motion(Motion.td.smoothOut(Motion.td.quick), value: invalid)
     }
 }
 
@@ -125,10 +125,10 @@ public struct ShTabs<Value: Hashable>: View {
                 Button {
                     guard !on else { return }
                     Haptics.select()
-                    Motion.animate(Motion.smoothOut(0.25)) { selection = it.value }
+                    Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { selection = it.value }
                 } label: {
                     HStack(spacing: 6) {
-                        if let ic = it.icon { Icon(ic, size: 14) }
+                        if let ic = it.icon { Icon(ic, size: 16) }
                         Text(it.title).lineLimit(1)
                     }
                     .font(.sh(.sm, .medium))

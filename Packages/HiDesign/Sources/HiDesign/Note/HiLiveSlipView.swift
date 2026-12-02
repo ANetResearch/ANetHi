@@ -67,7 +67,7 @@ public struct HiLiveSlipView<Trailing: View>: View {
             }
         case .task(_, let step):
             HStack(spacing: 8) {
-                Icon(.loader, size: 14).foregroundStyle(Color.sh.mutedForeground)
+                Icon(.loader, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(step).hi(.note).lineLimit(2)
                 Spacer(minLength: 4)
                 trailing
@@ -102,4 +102,21 @@ public struct HiLiveSlipView<Trailing: View>: View {
 
 public extension HiLiveSlipView where Trailing == EmptyView {
     init(_ kind: Kind, agent: String? = nil) { self.init(kind, agent: agent) { EmptyView() } }
+}
+
+/// n 格实心/空心矩形（信任刻度、风险刻度共用）。
+struct HiCells: View {
+    var filled: Int
+    var total: Int
+    var body: some View {
+        HStack(spacing: 2) {
+            ForEach(0..<total, id: \.self) { i in
+                Rectangle()
+                    .fill(i < filled ? Color.sh.foreground : Color.clear)
+                    .overlay { Rectangle().strokeBorder(i < filled ? Color.sh.foreground : Color.sh.border, lineWidth: 1) }
+                    .frame(width: 6, height: 10)
+            }
+        }
+        .accessibilityHidden(true)
+    }
 }

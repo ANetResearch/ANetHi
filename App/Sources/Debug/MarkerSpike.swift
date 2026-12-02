@@ -25,7 +25,7 @@ struct MarkerSpike: View {
             HiFlowText(markup: markup, size: .m, selected: preview, markerLabel: { "Source \($0)" }, onMarker: { occ, _ in preview = (preview == occ ? nil : occ) })
             Spacer(minLength: 0)
         }
-        .padding(.horizontal, HomeMetrics.gutter).padding(.top, 96).padding(.bottom, 48)
+        .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 96).padding(.bottom, 48)
         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
         .background(Color.sh.background)
         .shHoverCard(isPresented: Binding(get: { preview != nil }, set: { if !$0 { preview = nil } }), anchorID: HiFlowText.anchorID(preview ?? 0)) {

@@ -43,7 +43,7 @@ struct AgentsPage: View {
                         footer
                     }
                 }
-                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
         }
@@ -93,9 +93,10 @@ struct AgentsPage: View {
         VStack(alignment: .leading, spacing: 4) {
             if !asTable { PageLabel(V4.pages("agents.source")) }
             ShButton(variant: .ghost, size: .sm, action: { Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { asTable.toggle() } }) {
-                MorphIcon(asTable ? .chartNoAxesColumn : .table2, size: 16)
+                MorphIcon(asTable ? .chartNoAxesColumn : .table2, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table")).foregroundStyle(Color.sh.mutedForeground)
             }
+            .padding(.leading, -12)      // 幽灵按钮自带 12 pt 内边距：与上面的标签共用左边
             .accessibilityLabel(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table"))
         }
     }
@@ -134,7 +135,7 @@ struct AgentDrawer: View {
                     details
                     if t3Setup { t3Section } else { trustSection }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 32)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
         }

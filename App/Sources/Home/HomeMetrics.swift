@@ -5,10 +5,12 @@ import SwiftUI
 /// UX v4 Home 的版面常数（规格 2.2 / 3.1）。所有数值都是 428 x 926（iPhone 13 Pro Max）下的值；
 /// 版面用安全区相对规则，所以其它机型按同一规则跟随。
 nonisolated enum HomeMetrics {
-    /// 正文水平边距（Stage / Trace 文字 x 24..404）。
-    static let gutter: CGFloat = 24
-    /// 输入区 / 顶栏的边距。
+    /// 正文水平边距（Stage / Trace 文字 x 24..404；页面内容与抽屉同）。
+    static let contentInset: CGFloat = 24
+    /// 输入区的边距（chrome 16）。
     static let chromeInset: CGFloat = 16
+    /// 菜单触发器：44 pt 命中区里 20 pt 图标缩进 12 + 路径内边距 2，使图标视觉左缘 = `contentInset`（Home 与每个页面同一个值）。
+    static let triggerLeading: CGFloat = contentInset - 14
     static let topBarHeight: CGFloat = 44
     static let traceHeight: CGFloat = 44
     static let composerRest: CGFloat = 56

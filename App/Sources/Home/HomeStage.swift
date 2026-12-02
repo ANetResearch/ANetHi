@@ -17,6 +17,7 @@ struct HomeStage: View {
     }
 
     private var stage: StageState { session.stage }
+    private var traceHidden: Bool { stage.occupant.isRecording || stage.occupant.isApproval || !session.trimmedDraft.isEmpty }
     private var typing: Bool { session.isComposerFocused || !session.trimmedDraft.isEmpty }
 
     var body: some View {
@@ -52,10 +53,8 @@ struct HomeStage: View {
             ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting, dotLabel: V4.home("toast.approval"))
             Spacer(minLength: 0)
         }
-        .padding(.leading, HomeMetrics.gutter - 14)     // 44 pt 命中区里 20 pt 图标缩进 12 + 路径内边距 2：图标视觉左缘 = gutter
+        .padding(.leading, HomeMetrics.triggerLeading)
         .frame(height: HomeMetrics.topBarHeight)
-        .opacity(typing ? 0.4 : 1)
-        .motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
     }
 
     // MARK: Trace（唯一的一行过去）
@@ -66,8 +65,8 @@ struct HomeStage: View {
                 HStack(spacing: 0) {
                     traceButton(t)
                     if let u = session.voiceUndo, u.id == t.entryID {      // 按住松手保存的语音：5 秒内就地撤销
-                        ShButton(V4.home("toast.undo"), variant: .ghost, size: .sm) { HiHaptics.selection(); session.undoVoice() }
-                            .padding(.trailing, HomeMetrics.gutter - 12)
+                        ShButton(V4.home("toast.undo"), variant: .outline, size: .sm) { HiHaptics.selection(); session.undoVoice() }
+                            .padding(.trailing, HomeMetrics.contentInset - 12)
                             .transition(.opacity)
                     }
                 }
@@ -77,27 +76,28 @@ struct HomeStage: View {
             }
         }
         .frame(maxWidth: .infinity, minHeight: HomeMetrics.traceHeight, alignment: .leading)
-        .opacity(typing ? 0.5 : 1)
         .motion(Motion.td.easeInOut(Motion.td.quick), value: stage.trace?.id)
-        .motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
-        .opacity(stage.occupant.isRecording ? 0 : 1)
-        .motion(Motion.td.easeInOut(Motion.td.quick), value: stage.occupant.isRecording)
+        // 一个原因、一次淡出：录音、批准占着 Stage、或输入了第一个字符；其余时间（含输入框有焦点）保持 1.0。
+        .opacity(traceHidden ? 0 : 1)
+        .allowsHitTesting(!traceHidden)
+        .accessibilityHidden(traceHidden)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: traceHidden)
     }
 
     private func traceButton(_ t: TraceItem) -> some View {
-        let glyph: LucideIcon = stage.keptPulse == t.id ? .check : (t.glyph == .note ? .circleCheck : (LucideIcon.all[t.glyph.lucideName] ?? .circleCheck))
+        // 前导 16 pt 的种类图标；`ask` 没有图标；`check` 只在 keptPulse 期间出现。
+        let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : (LucideIcon.all[t.glyph.lucideName] ?? .penLine))
         let text = V4.render(t.text)
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
-            HStack(spacing: 6) {
+            HStack(spacing: 8) {
+                if let glyph { MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true) }
                 Text(text).font(.custom("Geist-Regular", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sh.mutedForeground)
                     .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
-                // 图标放在文字之后：文字边缘与 Stage / 输入区共用同一条 gutter，不再有缩进的图标列。
-                MorphIcon(glyph, size: 14).foregroundStyle(Color.sh.mutedForeground)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }
-        .padding(.leading, HomeMetrics.gutter - 12)
-        .padding(.trailing, session.voiceUndo?.id == t.entryID ? 0 : HomeMetrics.gutter - 12)
+        .padding(.leading, HomeMetrics.contentInset - 12)
+        .padding(.trailing, session.voiceUndo?.id == t.entryID ? 0 : HomeMetrics.contentInset - 12)
         .accessibilityLabel(V4.home("trace.a11y", text))
     }
 
@@ -197,6 +197,7 @@ struct HomeStage: View {
 
 extension StageOccupant {
     var isRecording: Bool { if case .recording = self { true } else { false } }
+    var isApproval: Bool { if case .approval = self { true } else { false } }
 }
 
 // MARK: - 引用预览卡（整页层，不被 Stage 滚动区裁切）

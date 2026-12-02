@@ -46,7 +46,7 @@ struct AppSettingsPage: View {
                     developer
                     #endif
                 }
-                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 56)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 56)
             }
             .scrollIndicators(.hidden)
         }
@@ -111,7 +111,17 @@ struct AppSettingsPage: View {
             VStack(alignment: .leading, spacing: 8) { ShFieldLabel(V4.pages("settings.speech")); ShToggleGroup(selection: sel, items: items, variant: .outline, size: .sm) }
                 .padding(.vertical, 8)
         } else {
-            SettingsRow(V4.pages("settings.speech")) { ShToggleGroup(selection: sel, items: items, variant: .outline, size: .sm).frame(width: 232) }
+            // 窄屏（375 pt）一行放不下标签 + 三段控件：标签不许竖排，放不下就改成上下两行。
+            ViewThatFits(in: .horizontal) {
+                HStack(spacing: 12) {
+                    ShFieldLabel(V4.pages("settings.speech")).lineLimit(1).fixedSize(horizontal: true, vertical: false)
+                    Spacer(minLength: 0)
+                    ShToggleGroup(selection: sel, items: items, variant: .outline, size: .sm).frame(width: 232)
+                }
+                .padding(.vertical, 4)
+                VStack(alignment: .leading, spacing: 8) { ShFieldLabel(V4.pages("settings.speech")); ShToggleGroup(selection: sel, items: items, variant: .outline, size: .sm) }
+                    .padding(.vertical, 8)
+            }
         }
     }
 

@@ -68,7 +68,7 @@ public struct ShItemMedia: View {
         switch style {
         case .icon(let i):
             let d: CGFloat = size == .xs ? 24 : 32
-            Icon(i, size: size == .xs ? 14 : 16).foregroundStyle(Color.sh.foreground)
+            Icon(i, size: size == .xs ? 12 : 16).foregroundStyle(Color.sh.mutedForeground)
                 .frame(width: d, height: d)
                 .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous).strokeBorder(Color.sh.border))
