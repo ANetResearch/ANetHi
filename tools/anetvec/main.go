@@ -22,6 +22,7 @@ import (
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/anetcid"
@@ -290,6 +291,22 @@ func cmdOpenEnv(args []string) {
 	emit(res)
 }
 
+func cmdPadme(args []string) {
+	fs := flag.NewFlagSet("padme", flag.ExitOnError)
+	n := fs.Int("n", 70000, "table 1..n")
+	fs.Parse(args)
+	vals := make([]string, 0, *n)
+	for i := 1; i <= *n; i++ {
+		vals = append(vals, fmt.Sprint(seal.Padme(i)))
+	}
+	big := []int{1 << 20, 1<<20 + 1, 123456789, 1<<31 - 1, 1 << 31, 1<<40 + 12345}
+	var bigOut []map[string]int
+	for _, b := range big {
+		bigOut = append(bigOut, map[string]int{"n": b, "padme": seal.Padme(b)})
+	}
+	emit(map[string]any{"rule": "values[i-1] = Padme(i) for i in 1..n; padme(0) = 0", "n": *n, "values_csv": strings.Join(vals, ","), "big": bigOut})
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: anetvec identity|coredet|relayauth|pow|dir|session|sealto|openenv [flags]")
@@ -313,6 +330,8 @@ func main() {
 		cmdSealTo(a)
 	case "openenv":
 		cmdOpenEnv(a)
+	case "padme":
+		cmdPadme(a)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown subcommand", os.Args[1])
 		os.Exit(64)

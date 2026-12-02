@@ -1,0 +1,32 @@
+{
+ "cases": [
+  {
+   "aid": "bafyreih6uht7bb5agxomnhrectyk4exunaoivw66ri6ufebwwq7333bf6a",
+   "bits": 12,
+   "counter": 2309,
+   "hash": "0006184c791a7c2f8af334b5d39ebfe6b1028ba92aca2b9e07bb0cba90a83ad7",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "nonce": "0000000000000905",
+   "seed": "4360704d40e9dcd8e40d8f18efe7cd3df01eb0f4af2b09d5904938fb05e49b20"
+  },
+  {
+   "aid": "bafyreih6uht7bb5agxomnhrectyk4exunaoivw66ri6ufebwwq7333bf6a",
+   "bits": 12,
+   "counter": 450,
+   "hash": "00091c91291fc51d6820faef6c3f379b149a13ea4320f5b7823dcecc4faa14f7",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "nonce": "00000000000001c2",
+   "seed": "e3e2cb8e1667888f128ef136d12a8d000c9bddac4ddc4979253b09b347275403"
+  },
+  {
+   "aid": "bafyreih6uht7bb5agxomnhrectyk4exunaoivw66ri6ufebwwq7333bf6a",
+   "bits": 12,
+   "counter": 10527,
+   "hash": "0004a5a0077642e740d3d28c621d601ace305c313b39a18a00afac742d70e7d3",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "nonce": "000000000000291f",
+   "seed": "759b25c97b75bd66c1859d791d810e1a0af84cf0ae9ed8a0a1b413f5be9b4404"
+  }
+ ],
+ "rule": "smallest counter c (u64be nonce) with >= bits leading zero bits"
+}

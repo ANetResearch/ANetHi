@@ -13,15 +13,11 @@ export GOPROXY=off GOWORK="$ROOT/tools/anetvec/go.work"
 printf 'go 1.26.6\n\nuse .\n\nreplace github.com/ANetResearch/ANetCore => %s\n' "$ANETCORE_DIR" > go.work
 "$GO" build -o "$RIG/anetvec" .
 V="$RIG/anetvec"
-"$V" coredet > "$OUT/coredet.json"
-"$V" identity > "$OUT/identity.json"
-"$V" relayauth > "$OUT/relayauth.json"
-"$V" pow -bits 12 -n 3 > "$OUT/pow12.json"
-"$V" dir > "$OUT/dir.json"
-"$V" padme > "$OUT/padme.json"
-"$V" enckeys > "$OUT/enckeys.json"
-"$V" delegate > "$OUT/delegate.json"
-"$V" result > "$OUT/result.json"
-"$V" hpke > "$OUT/hpke.json"
-"$V" kelmutate > "$OUT/kelmutate.json"
+gen() { local name="$1"; shift; "$V" "$@" > "$OUT/$name.json"; }
+gen coredet coredet
+gen identity identity
+gen relayauth relayauth
+gen pow12 pow -bits 12 -n 3
+gen dir dir
+gen padme padme
 echo "generated into $OUT"
