@@ -1,0 +1,79 @@
+{
+ "cases": [
+  {
+   "action": "poll",
+   "aid": "bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a",
+   "body_len": 13,
+   "body_sha256": "d8261df1943813bf2678ae070f11f8cad37ad5c8784fc6309bb88e0430d6f06d",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "method": "POST",
+   "preimage": "anet-relay/v2/poll/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke/1767225700000/ZLAJC9MM8_MrnXNI4MzmknTQxi2TOSDSe7AuXEuQdtw",
+   "seq": 1,
+   "sig_b64": "YOHV-7DhogFDH9qc8kjUuAQv5Bo8nhIT9DxspZnPmCRDkigwhZJb0qD82hFfAGn0d6vRBs_Ul7a3t1Yc0BW5BA",
+   "sig_hex": "60e1d5fbb0e1a201431fda9cf248d4b8042fe41a3c9e1213f43c6ca599cf98244392283085925bd2a0fcda115f0069f477abd106cfd497b6b7b7561cd015b904",
+   "target": "/relay/poll",
+   "ts": 1767225700000
+  },
+  {
+   "action": "ack",
+   "aid": "bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a",
+   "body_len": 12,
+   "body_sha256": "eef46741adfc3a9f76294d3b78f37a45f113092ac9d44ee77c7a038a88ff09a1",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "method": "POST",
+   "preimage": "anet-relay/v2/ack/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke/1767225700001/q5GFRQHRvdcaUt5hDkhn7GBzkoUv_5usWU6zX1_sEcU",
+   "seq": 1,
+   "sig_b64": "NJ-2YwHU9jQtfyzxdMUqcNWT138wFBnNHZsY-2Vk1W633jAEs5qP3Rdd9Hb4PxCbKXxKhs6ocxqdOz_cg0UOBg",
+   "sig_hex": "349fb66301d4f6342d7f2cf174c52a70d593d77f301419cd1d9b18fb6564d56eb7de3004b39a8fdd175df476f83f109b297c4a86cea8731a9d3b3fdc83450e06",
+   "target": "/relay/ack",
+   "ts": 1767225700001
+  },
+  {
+   "action": "register",
+   "aid": "bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a",
+   "body_len": 0,
+   "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "method": "POST",
+   "preimage": "anet-relay/v2/register/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke/1767225700002/dmthKFHmbK_Pi9b_6O4DQ9ngBfDjLdesaN3JDysOvtQ",
+   "seq": 1,
+   "sig_b64": "YbY3BShrz3sdukpkodzxKv2F2QuttY0ptsPvShL9YoDQvqp0j8qNrOd7usEdCP8F9ky78Rlw66liku300IW3DA",
+   "sig_hex": "61b63705286bcf7b1dba4a64a1dcf12afd85d90badb58d29b6c3ef4a12fd6280d0beaa748fca8dace77bbac11d08ff05f64cbbf11970eba96292edf4d085b70c",
+   "target": "/register",
+   "ts": 1767225700002
+  },
+  {
+   "action": "keys",
+   "aid": "bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a",
+   "body_len": 70000,
+   "body_sha256": "54c0575c5fafcb092053ea4381b0620632c2396211b239dc43aa6df4f10f3c07",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "method": "POST",
+   "preimage": "anet-relay/v2/keys/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke/1767225700003/73n7BcgBECqy4SkjdvPgDPAYlkCgLyCmCJCoTxICnLg",
+   "seq": 1,
+   "sig_b64": "m5FzYNiM7RK9eSgiy_7sBMZxJqNcsvV65pxZEaKS_EuxwhLJDN-U7fQHWeYIY3eJ6vW2eEvursfNSofqP_6JCA",
+   "sig_hex": "9b917360d88ced12bd792822cbfeec04c67126a35cb2f57ae69c5911a292fc4bb1c212c90cdf94edf40759e608637789eaf5b6784beeaec7cd4a87ea3ffe8908",
+   "target": "/agents/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/keys",
+   "ts": 1767225700003
+  },
+  {
+   "action": "balance",
+   "aid": "bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a",
+   "body_len": 0,
+   "body_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
+   "hub_aid": "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke",
+   "method": "GET",
+   "preimage": "anet-relay/v2/balance/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke/1767225700004/fIgb2BHQMxL6Kw2CAhApXX91B7p1UQjeehWJtGTHXZY",
+   "seq": 1,
+   "sig_b64": "nJG3PM3I1m7Nf3NB9EOojMdKcimjH8VOrQhuAVc47elHL6XJ5ac78oeTQrIloC71LjiadJBA6_0blq0hx3BnAQ",
+   "sig_hex": "9c91b73ccdc8d66ecd7f7341f443a88cc74a7229a31fc54ead086e015738ede9472fa5c9e5a73bf2879342b225a02ef52e389a749040ebfd1b96ad21c7706701",
+   "target": "/agents/bafyreifigzcxw3n465dioo7evoua6mzzvkcnmfzm44xtkcv74d5tfnkn3a/balance?x=a%2Fb&y=中文",
+   "ts": 1767225700004
+  },
+  {
+   "note": "escape",
+   "preimage": "anet-relay/v2/po%2Fll/a%25b/h%2Fh/1/sxw6UYZcIGVjd8T6ugnCiEgAZ8o-3sEGxtRRno7jQRA"
+  }
+ ],
+ "signer_seed_k1": "3d907bb5896868d225d186665d1b47b38c76f1dda9c37a3f2573f5f20f22621e"
+}

@@ -7,7 +7,9 @@
 //	anetvec dir  [-n 4]                 dirbox hash / prefix / box cases
 //	anetvec session -epk HEX            hub side of L7 for a Swift one-time key
 //	anetvec sealto -pub HEX -aid AID    Go sender seals a message to a Swift recipient key
-//	anetvec openenv -sk HEX -aid AID -env HEX   Go receiver opens + verifies a Swift envelope
+//	anetvec openenv -sk HEX -aid AID -env HEX [-hubkel HEX]   Go receiver opens + verifies a Swift envelope
+//	anetvec signbodies | verifydelegate | verifyresult   signed bodies both ways (cross-check.sh)
+//	anetvec bodies                      golden bodies: DELEGATE-3, CHATMSG-3, RESULT-3, TASKDOC-3, VEC_STATUS_1 with negatives
 //
 // Every random input is SHA-256("anetvec/v1/<case>/<role>"), so output is reproducible, except
 // where HPKE draws its ephemeral key (sealto): there the Swift side opens, it does not compare.
@@ -15,13 +17,16 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"flag"
 	"fmt"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/ANetResearch/ANetCore/anetcid"
@@ -261,6 +266,7 @@ func cmdOpenEnv(args []string) {
 	nb := fs.Uint64("nb", 0, "key not_before")
 	na := fs.Uint64("na", 0, "key not_after")
 	now := fs.Uint64("now", uint64(time.Now().UnixMilli()), "unix ms")
+	hubKEL := fs.String("hubkel", "", "hex hub KEL (default: the suite hub)")
 	fs.Parse(args)
 	res := map[string]any{}
 	fail := func(step string, err error) {
@@ -280,6 +286,10 @@ func cmdOpenEnv(args []string) {
 		fail("time", err)
 	}
 	hubKELs := func(string) ([]identity.SignedEvent, bool) { return identity.SuiteController().KEL(), true }
+	if *hubKEL != "" {
+		hk := must(identity.UnmarshalKEL(unhex(*hubKEL)))
+		hubKELs = func(string) ([]identity.SignedEvent, bool) { return hk, true }
+	}
 	if err := seal.CheckNotice(&op.Inner, op.KEL, hubKELs, *now); err != nil {
 		fail("notice", err)
 	}
@@ -288,6 +298,39 @@ func cmdOpenEnv(args []string) {
 	}
 	res["ok"], res["from"], res["type"], res["ix"], res["body"], res["layers"] = true, op.Inner.From, op.Inner.Type, op.Inner.IX, hx(op.Inner.Body), op.Layers
 	emit(res)
+}
+
+func cmdPadme(args []string) {
+	fs := flag.NewFlagSet("padme", flag.ExitOnError)
+	n := fs.Int("n", 70000, "table 1..n")
+	fs.Parse(args)
+	vals := make([]string, 0, *n)
+	for i := 1; i <= *n; i++ {
+		vals = append(vals, fmt.Sprint(seal.Padme(i)))
+	}
+	big := []int{1 << 20, 1<<20 + 1, 123456789, 1<<31 - 1, 1 << 31, 1<<40 + 12345}
+	var bigOut []map[string]int
+	for _, b := range big {
+		bigOut = append(bigOut, map[string]int{"n": b, "padme": seal.Padme(b)})
+	}
+	emit(map[string]any{"rule": "values[i-1] = Padme(i) for i in 1..n; padme(0) = 0", "n": *n, "values_csv": strings.Join(vals, ","), "big": bigOut})
+}
+
+// cmdHPKE emits Go crypto/hpke derive-key-pair outputs (RFC 9180 DeriveKeyPair, X25519) for fixed IKMs, so the hand-rolled
+// Swift provider is compared with Go's implementation and not only with the RFC vector.
+func cmdHPKE(args []string) {
+	var out []map[string]any
+	for i := 0; i < 6; i++ {
+		ikm := seedOf("hpke", fmt.Sprint("ikm", i))
+		if i == 0 {
+			ikm = nil // 32 zero bytes: the degenerate input
+			ikm = make([]byte, 32)
+		}
+		sk := must(hpke.DHKEM(ecdh.X25519()).DeriveKeyPair(ikm))
+		skb := must(sk.Bytes())
+		out = append(out, map[string]any{"ikm": hx(ikm), "sk": hx(skb), "pk": hx(sk.PublicKey().Bytes())})
+	}
+	emit(map[string]any{"about": "crypto/hpke DHKEM(X25519) DeriveKeyPair", "cases": out})
 }
 
 func main() {
@@ -313,6 +356,18 @@ func main() {
 		cmdSealTo(a)
 	case "openenv":
 		cmdOpenEnv(a)
+	case "hpke":
+		cmdHPKE(a)
+	case "signbodies":
+		cmdSignBodies(a)
+	case "verifydelegate":
+		cmdVerifyDelegate(a)
+	case "verifyresult":
+		cmdVerifyResult(a)
+	case "bodies":
+		cmdBodies()
+	case "padme":
+		cmdPadme(a)
 	default:
 		fmt.Fprintln(os.Stderr, "unknown subcommand", os.Args[1])
 		os.Exit(64)

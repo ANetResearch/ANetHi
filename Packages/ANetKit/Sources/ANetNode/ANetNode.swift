@@ -1,0 +1,197 @@
+import Foundation
+import ANetWire
+
+public struct NodeConfig: Sendable {
+    /// Directory that holds `node.sqlite` (HiPaths.nodeDirectory()).
+    public var directory: URL
+    public var keystore: Keystore
+    public var transport: HubTransport
+    public var clock: NodeClock
+    public var random: RandomSource
+    public var deviceName: String
+    public init(directory: URL, keystore: Keystore, transport: HubTransport = URLSessionHubTransport(), clock: NodeClock = SystemNodeClock(),
+                random: RandomSource = SystemRandom(), deviceName: String = "ANet Hi") {
+        self.directory = directory; self.keystore = keystore; self.transport = transport; self.clock = clock; self.random = random; self.deviceName = deviceName
+    }
+}
+
+/// The native ANet node (spec 1.3, 3.2). One actor; it does work only when called (`drain`, `submit`, `respond`): no timers, no threads.
+/// Synchronous SQLite writes are short and never held across an `await`, so actor re-entrancy cannot interleave a half-written state.
+public actor ANetNode {
+    nonisolated let store: NodeStore
+    let keystore: Keystore
+    let ident: NodeIdentity
+    let ring: KeyRing
+    let clock: NodeClock
+    let random: RandomSource
+    let transport: HubTransport
+    let deviceName: String
+
+    var hub: HubClient?
+    var hubURL: URL?
+    var hubAID: String?
+    var hubKEL: [SignedEvent] = []
+    var dirMaxBits = 0
+    var expectedHubAID: String?
+    var state: NodeState = .notSetUp
+    var lastPollAt: Date?
+    var offlineSince: Date?
+    var sink: (any InboundSink)?
+    var drainTask: Task<DrainSummary, Never>?
+    var ringCache: [[UInt8]: EncKeyPair] = [:]
+    var ringDay: UInt64 = 0
+    var flushing = false
+
+    public nonisolated let events: AsyncStream<NodeEvent>
+    let eventCont: AsyncStream<NodeEvent>.Continuation
+    public nonisolated let statusUpdates: AsyncStream<NodeSnapshot>
+    let statusCont: AsyncStream<NodeSnapshot>.Continuation
+
+    public init(config: NodeConfig) async throws {
+        store = try NodeStore(url: config.directory.appendingPathComponent("node.sqlite"))
+        keystore = config.keystore
+        ident = NodeIdentity(keystore: config.keystore, store: store, random: config.random)
+        ring = KeyRing(keystore: config.keystore, random: config.random)
+        clock = config.clock; random = config.random; transport = config.transport; deviceName = config.deviceName
+        (events, eventCont) = AsyncStream<NodeEvent>.makeStream(bufferingPolicy: .unbounded)
+        (statusUpdates, statusCont) = AsyncStream<NodeSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
+        // restore the persisted hub configuration
+        if let u = store.kvText("hub_url"), let url = URL(string: u) {
+            hubURL = url
+            let pinned = store.kvText("hub_aid")
+            hubAID = pinned
+            if let k = store.kvGet("hub_kel"), let ev = try? KELCodec.unmarshal(k) { hubKEL = ev }
+            dirMaxBits = Int(store.kvInt("dir_max_bits") ?? 0)
+            hub = Self.makeHub(url: url, transport: config.transport, clock: config.clock, random: config.random, store: store, hubAID: pinned)
+            state = (pinned != nil && store.kvText("registered_hub") == pinned) ? .ready : .joining(.pinHub)
+        }
+    }
+
+    static func makeHub(url: URL, transport: HubTransport, clock: NodeClock, random: RandomSource, store: NodeStore, hubAID: String?) -> HubClient {
+        let key = url.absoluteString
+        var floors: [String: Int64] = [:]
+        if let f = store.kvInt("ts_floor." + key) { floors[key] = Int64(clamping: f) }
+        let h = HubClient(base: url, transport: transport, clock: clock, random: random, hubAID: hubAID, floors: floors, persistFloor: { [store] t, ts in
+            try? store.kvSet("ts_floor." + t, UInt64(max(0, ts)))
+        })
+        return h
+    }
+
+    // MARK: helpers
+
+    var now: UInt64 { clock.nowMS() }
+    func emit(_ e: NodeEvent) { eventCont.yield(e) }
+    func setState(_ s: NodeState) { if state != s { state = s; publish() } }
+    func publish() { statusCont.yield(snapshot()) }
+
+    func snapshot() -> NodeSnapshot {
+        var s = NodeSnapshot()
+        s.aid = ident.aid; s.hubURL = hubURL; s.hubAID = hubAID; s.state = state; s.lastPollAt = lastPollAt
+        s.lastNoticeAt = store.kvInt("notice_at").map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        s.keysValidThrough = store.kvInt("keys_valid_through").map { Date(timeIntervalSince1970: Double($0) / 1000) }
+        s.outboxPending = Int((try? store.db.scalar("SELECT COUNT(*) FROM outbox WHERE state IN ('pending','sealed','retry')")) ?? 0)
+        s.inboundHeld = Int((try? store.db.scalar("SELECT COUNT(*) FROM held")) ?? 0)
+        s.policy = policy
+        return s
+    }
+
+    public func status() -> NodeSnapshot { snapshot() }
+    /// Synchronous read for `ANetClient.isPaired`: any peer that is not denied.
+    public nonisolated var hasUsablePeer: Bool { store.allPeers().contains { $0.role != .deny } }
+
+    var policy: NodePolicy { NodePolicy(rawValue: store.kvText("policy") ?? "") ?? .closed }
+
+    // MARK: configuration
+
+    public func configureHub(_ url: URL, expectedHubAID: String?) throws {
+        let u = try HubURLPolicy.validate(url)
+        if let e = expectedHubAID, !e.isEmpty, !AID.isValid(e) { throw NodeError.invalid("expected hub AID") }
+        if hubURL != nil && hubURL != u { throw NodeError.invalid("a hub is configured; forget it first") }
+        self.expectedHubAID = expectedHubAID?.isEmpty == false ? expectedHubAID : nil
+        if hubURL == nil {
+            try store.kvSet("hub_url", u.absoluteString)
+            hubURL = u
+            hub = Self.makeHub(url: u, transport: transport, clock: clock, random: random, store: store, hubAID: nil)
+            setState(.joining(.pinHub))
+        }
+    }
+
+    public func setPolicy(_ p: NodePolicy) throws { try store.kvSet("policy", p.rawValue); publish() }
+    public func setSink(_ s: (any InboundSink)?) { sink = s }
+
+    /// Keeps identity and keys; clears hub pin, notice, cursor (spec 1.4).
+    public func forgetHub() throws {
+        for k in ["hub_url", "hub_aid", "hub_kel", "notice", "notice_at", "registered_hub", "dir_max_bits", "keys_published_at", "keys_valid_through", "own_keyset", "pending_rot"] { try store.kvDelete(k) }
+        try store.kvDelete(prefix: "ts_floor.")
+        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; dirMaxBits = 0
+        setState(.notSetUp)
+    }
+
+    /// The explicit "Reset identity" (spec 1.5a rows 3 and 4): wipes node.sqlite and every node key, then a new address is created lazily.
+    public func resetIdentity() throws {
+        try ident.wipeKeys()
+        try store.wipeAll()
+        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; ringCache = [:]
+        setState(.notSetUp)
+    }
+
+    // MARK: identity
+
+    /// Creates the identity when (and only when) the table of spec 1.5a says so. Never regenerates in response to an error.
+    @discardableResult
+    func ensureIdentity() throws -> String {
+        switch NodeIdentity.check(keystore: keystore, store: store) {
+        case .ok: return ident.aid ?? ""
+        case .unavailable: throw NodeError.protectedDataUnavailable
+        case .keysMissing: setState(.failed(code: "identity_keys_missing")); throw NodeError.identityKeysMissing
+        case .mismatch: setState(.failed(code: "identity_keys_mismatch")); throw NodeError.identityKeysMismatch
+        case .reinstall:
+            try ident.wipeKeys()
+            let r = try ident.create(now: now, name: deviceName)
+            emit(.identityRenewed)
+            return r.aid
+        case .fresh:
+            return try ident.create(now: now, name: deviceName).aid
+        }
+    }
+
+    public func ownCard() async throws -> NodeCard {
+        guard let url = hubURL else { throw NodeError.notConfigured }
+        let aid = try ensureIdentity()
+        if hubAID == nil { try await pinHub() }
+        guard let hubAID else { throw NodeError.notReady("hub not pinned") }
+        return NodeCard(aid: aid, hubURL: url, hubAID: hubAID, name: store.kvText("node_name") ?? deviceName)
+    }
+
+    // MARK: drain
+
+    public func drain(reason: NodeDrainReason, deadline: Date) async -> DrainSummary {
+        if let t = drainTask { return await t.value }
+        let t = Task { await self.runDrain(reason: reason, deadline: deadline) }
+        drainTask = t
+        let r = await t.value
+        drainTask = nil
+        return r
+    }
+
+    func runDrain(reason: NodeDrainReason, deadline: Date) async -> DrainSummary {
+        var rep = DrainSummary()
+        guard hubURL != nil, hub != nil else { setState(.notSetUp); return rep }
+        do { _ = try keystore.get(.signCurrent) } catch { rep.errors.append("protectedDataUnavailable"); rep.finishedCleanly = false; return rep }
+        if store.kvText("registered_hub") != hubAID || hubAID == nil {
+            guard reason.mayJoin else { rep.errors.append("join_deferred"); rep.finishedCleanly = false; return rep }
+            guard await runJoin(deadline: deadline) else { rep.finishedCleanly = false; return rep }
+        }
+        guard (try? ensureIdentity()) != nil else { rep.finishedCleanly = false; rep.errors.append("identity"); return rep }
+        await mailboxPass(reason: reason, deadline: deadline, report: &rep)
+        return rep
+    }
+
+    // MARK: clock
+
+    func checkClock() async {
+        guard let hub, let off = await hub.dateOffsetMS else { return }
+        if abs(off) > 120_000 { setState(.clockSkew(seconds: Int(off / 1000))) }
+        else if case .clockSkew = state { setState(.ready) }
+    }
+}

@@ -5,7 +5,7 @@ go 1.26.6
 require github.com/ANetResearch/ANetCore v0.16.2
 
 require (
-	github.com/fxamacker/cbor/v2 v2.9.2 // indirect
+	github.com/fxamacker/cbor/v2 v2.9.2
 	github.com/ipfs/go-cid v0.6.2 // indirect
 	github.com/klauspost/cpuid/v2 v2.0.9 // indirect
 	github.com/minio/sha256-simd v1.0.0 // indirect
@@ -22,7 +22,3 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 	lukechampine.com/blake3 v1.1.6 // indirect
 )
-
-// Local reference checkout, read only; never fetched from the network.
-// tools/anetvec -> anet-ios -> projs -> anet-ref/ANetCore
-replace github.com/ANetResearch/ANetCore => ../../../anet-ref/ANetCore

@@ -20,7 +20,7 @@ let package = Package(
         .target(name: "ANetHiBridge", dependencies: ["ANetNode", .product(name: "HiCore", package: "HiKit")]),
         .testTarget(name: "ANetWireTests", dependencies: ["ANetWire"], resources: [.copy("Vectors")]),
         .testTarget(name: "ANetNodeTests", dependencies: ["ANetNode", "ANetWire"]),
-        .testTarget(name: "ANetBridgeTests", dependencies: ["ANetHiBridge"]),
+        .testTarget(name: "ANetBridgeTests", dependencies: ["ANetHiBridge", "ANetNode", "ANetWire"]),
         .testTarget(name: "ANetInteropTests", dependencies: ["ANetNode", "ANetWire"]),   // skipped unless ANET_RIG_HUB_URL is set
     ]
 )
