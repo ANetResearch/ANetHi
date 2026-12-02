@@ -171,6 +171,13 @@ final class ThreadModel {
         let reins = reinsert.sorted { $0.at < $1.at }
         if let gi = all.firstIndex(where: { $0.id == "greeting" }) { all.insert(contentsOf: reins, at: gi) } else { all.append(contentsOf: reins) }
         isEmptyPage = raw.isEmpty
+        // 光秃秃的 `Kept.` 只在它是最新一句时有意义；历史里每行后面都跟一个 `Kept.` 只是噪音（负责人评审：重复、空洞）。
+        if let lastTurnIdx = all.lastIndex(where: { $0.isTurn }) {
+            all = all.enumerated().filter { i, it in
+                guard i != lastTurnIdx, case .hi(let b) = it.content, case .line = b.kind else { return true }
+                return !(b.lines == [HiSentence.key("kept.text")] && b.captions.isEmpty && b.actions.isEmpty)
+            }.map(\.element)
+        }
 
         // 4. 日标记。
         var withDays: [ThreadItem] = []
