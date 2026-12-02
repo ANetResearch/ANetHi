@@ -5,26 +5,33 @@ import Observation
 import Speech
 
 /// Hi Voice：一键录音 → 本地文件 → 端侧转写（SpeechAnalyzer）→ 记忆。
-/// 采集引擎（WP2，design ux-v2 §5.4/§5.5/§13.1）：
-/// - 开录即落一条 `status=.processing`、无资产的语音记忆（流里立刻出现 LIVE 条）；音频写进 Vault 下的 `recording/`，
-///   进程被杀后下次启动由 `recoverOrphans` 补救。音频用 CAF 容器（流式写入，未收尾也可读），不是 m4a。
-/// - `level`（0…1，~20Hz）驱动输入行电平条；`lock()` 锁定；`cancel()` 丢弃；`stop()` 保存。
-/// - 来电/其他音频打断 → 自动保存已录部分并加批注。
-/// - 单段 ≤60 分钟：到点自动保存并续开新段。
-/// - 保存先于理解：停止后先把音频落到 Vault，再后台转写；转写失败保留音频（RETRY）。
+/// 采集引擎（UX v3 §11.1，WP2）：**一个 `AVAudioEngine` tap，三个出口**——电平、写文件（AAC-in-CAF 16 kHz 单声道，同旧版，
+/// 所以 `recoverOrphans` 照旧）、`SpeechAnalyzer`（实时字幕）。
+/// - 开录即落一条 `status=.processing`、无资产的语音记忆（流里立刻出现）；进程被杀后下次启动由 `recoverOrphans` 补救。
+/// - **保存先于理解**：文件永远照写；实时转写只是视图，失败不影响录音；停止后用实时定稿文本（覆盖完整时）或回退整文件转写。
+/// - 公开回调不变：`onFinished / onAnnotate / onChange`；`level`（~12 Hz）、`lock()`、`cancel()`、`stop()` 不变。
+/// - 来电/其他音频打断 → 自动保存已录部分并加批注。单段 <= 60 分钟：到点自动保存并续开新段（新文件 + 新分析器）。
 /// 录音期间保持 Live Activity（AudioRecordingIntent 的要求，也是用户能看到的录音提示）。
 @Observable
 final class VoiceRecorder {
     private(set) var isRecording = false
-    /// 已锁定（轻点 mic 或上滑锁定）：松手不结束。
+    /// 已锁定（轻点 mic）：松手不结束。
     private(set) var isLocked = false
     private(set) var startedAt: Date?
-    /// 麦克风电平 0…1（~20Hz 更新，仅录音中）。
+    /// 麦克风电平 0…1（~12 Hz 更新，仅录音中）。
     private(set) var level: Float = 0
     /// 当前正在录的那条记忆 id（流里的 LIVE 条）。
     private(set) var currentID: String?
     /// 用户可见的结束原因（驱动批注）。
     enum EndReason { case user, interrupted, segment }
+
+    /// 实时字幕状态：`off`（关闭 / 低电量）· `starting` · `running` · `failed`（录音继续，停止后补转写；UI 出 `listen.fail` 行）。
+    enum LiveStatus: Equatable { case off, starting, running, failed }
+    private(set) var liveStatus: LiveStatus = .off
+    /// 三档墨色的实时文本（<= 8 Hz 刷新，合并 120 ms）。
+    private(set) var liveText = StableText()
+    /// 本次录音当前使用的识别语言（`中 / EN` 芯片读它）。
+    private(set) var recordingLanguage: SpeechLanguage = .enUS
 
     /// 一条语音落盘后调用（含转写完成后的更新）。
     var onFinished: ((MemoryItem) -> Void)?
@@ -32,18 +39,29 @@ final class VoiceRecorder {
     var onAnnotate: ((String, String) -> Void)?
     /// 开录 / 取消 / 结束都会让流变化：UI 刷新用。
     var onChange: (() -> Void)?
+    /// 设置里的「实时字幕」；低电量模式下无论如何只写文件。
+    @ObservationIgnored var liveCaptionsEnabled: () -> Bool = { true }
+    /// SmartFix（默认关；`AppModel` 注入，内部做触发条件判断）。返回对原文的替换。
+    nonisolated(unsafe) static var smartFixer: (@MainActor (String) async -> [FuzzyFix.Fix])?
 
     /// 单段上限（秒）。测试可改小。
     var segmentLimit: TimeInterval = 3600
 
-    private var recorder: AVAudioRecorder?
-    private var fileURL: URL?
-    private var entry: MemoryItem.Entry = .hiInput
-    private weak var vault: Vault?
-    private var meterTask: Task<Void, Never>?
-    private var segmentTask: Task<Void, Never>?
-    private var interruptionObserver: NSObjectProtocol?
+    @ObservationIgnored private var engine: AVAudioEngine?
+    @ObservationIgnored private var pipeline: TapPipeline?
+    @ObservationIgnored private var liveSpeech: LiveSpeech?
+    @ObservationIgnored private var liveTask: Task<Void, Never>?
+    @ObservationIgnored private var flushTask: Task<Void, Never>?
+    @ObservationIgnored private var fileURL: URL?
+    @ObservationIgnored private var entry: MemoryItem.Entry = .hiInput
+    @ObservationIgnored private weak var vault: Vault?
+    @ObservationIgnored private var segmentTask: Task<Void, Never>?
+    @ObservationIgnored private var interruptionObserver: NSObjectProtocol?
+    @ObservationIgnored private var configObserver: NSObjectProtocol?
     @ObservationIgnored private var levelSinks: [UUID: AsyncStream<Float>.Continuation] = [:]
+    #if DEBUG
+    @ObservationIgnored fileprivate var isFake = false
+    #endif
 
     enum RecError: Error, CustomStringConvertible {
         case micDenied, startFailed, noSpace
@@ -56,7 +74,7 @@ final class VoiceRecorder {
         }
     }
 
-    /// 电平流（输入行/波形订阅；~20Hz，录音结束时 finish）。
+    /// 电平流（输入行/波形订阅；录音结束时 finish）。
     func levels() -> AsyncStream<Float> {
         AsyncStream { cont in
             let id = UUID()
@@ -70,6 +88,19 @@ final class VoiceRecorder {
         try? FileManager.default.createDirectory(at: d, withIntermediateDirectories: true)
         return d
     }
+
+    private var liveEnabled: Bool { liveCaptionsEnabled() && !ProcessInfo.processInfo.isLowPowerModeEnabled }
+
+    // MARK: 预热（mic touch-down）
+
+    /// 按下 mic 就调（280 ms 判定之前）：先把识别模型加载起来，首字更快。
+    func warmUp() {
+        guard !isRecording, liveEnabled else { return }
+        LiveSpeech.warmUp(SpeechLanguage.current)
+    }
+    func cancelWarmUp() { if !isRecording { LiveSpeech.cancelWarmUp() } }
+
+    // MARK: 开始
 
     /// `locked: true` = 轻点 mic（开始并锁定）；false = 按住说话。
     func start(entry: MemoryItem.Entry, vault: Vault, locked: Bool = false) async throws {
@@ -86,7 +117,7 @@ final class VoiceRecorder {
         try beginSegment(first: true)
     }
 
-    /// 开一段：落占位记忆 + 开始写文件。
+    /// 开一段：落占位记忆 + 开引擎、写文件、接实时。
     private func beginSegment(first: Bool) throws {
         guard let vault else { throw RecError.startFailed }
         if let free = try? Self.recordingDirectory(vault).resourceValues(forKeys: [.volumeAvailableCapacityForImportantUsageKey]).volumeAvailableCapacityForImportantUsage, free < 20_000_000 {
@@ -96,35 +127,114 @@ final class VoiceRecorder {
         var item = MemoryItem(kind: .voice, capturedAt: now, entry: entry, status: .processing)
         item.title = String(localized: "Voice", bundle: .main.hi, locale: .hi, comment: "Default title of a voice memory while recording")
         let url = Self.recordingDirectory(vault).appendingPathComponent("\(item.id).caf")
-        let settings: [String: Any] = [
-            AVFormatIDKey: kAudioFormatMPEG4AAC,
-            AVSampleRateKey: 16_000,
-            AVNumberOfChannelsKey: 1,
-            AVEncoderBitRateKey: 32_000,
-        ]
-        let r = try AVAudioRecorder(url: url, settings: settings)
-        r.isMeteringEnabled = true
-        guard r.record() else { throw RecError.startFailed }
-        try vault.upsert(item)          // 先落盘：流里立刻有 LIVE 条，被杀也能找回
-        recorder = r
+
+        let engine = AVAudioEngine()
+        let inFmt = engine.inputNode.outputFormat(forBus: 0)
+        guard inFmt.sampleRate > 0, inFmt.channelCount > 0 else { throw RecError.startFailed }     // 没有输入设备（模拟器 / 路由丢失）
+        let live = liveEnabled
+        let pipe = try TapPipeline(input: inFmt, fileURL: url, analyzerFormat: nil, wantsAnalyzer: live)
+        pipe.onLevel = { [weak self] l in Task { @MainActor in self?.pushLevel(l) } }
+        let tap: @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void = { buf, _ in pipe.handle(buf) }
+        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: inFmt, block: tap)
+        engine.prepare()
+        do { try engine.start() } catch {
+            engine.inputNode.removeTap(onBus: 0)
+            try? FileManager.default.removeItem(at: url)
+            throw RecError.startFailed
+        }
+        try vault.upsert(item)          // 先落盘：流里立刻有记录，被杀也能找回
+        self.engine = engine; self.pipeline = pipe
         fileURL = url
         currentID = item.id
         startedAt = now
         isRecording = true
-        log.info("voice recording started entry=\(self.entry.rawValue) segment=\(first ? "first" : "next")")
-        startMeter()
+        recordingLanguage = SpeechLanguage.current
+        liveText = StableText()
+        log.info("voice recording started entry=\(self.entry.rawValue) segment=\(first ? "first" : "next") live=\(live)")
+        installConfigObserver(engine)
         scheduleSegmentRoll()
+        if live { startLive(pipe) } else { liveStatus = .off }
         if first { LiveActivityBridge.shared.recordingStarted(at: now) }
         onChange?()
     }
 
+    private func startLive(_ pipe: TapPipeline) {
+        liveStatus = .starting
+        let lang = SpeechLanguage.current
+        let ls = LiveSpeech(pipeline: pipe, language: lang)
+        ls.onUpdate = { [weak self] in self?.scheduleLiveFlush() }
+        ls.onFailure = { [weak self] in self?.liveFailed() }
+        liveSpeech = ls
+        liveTask = Task { [weak self] in
+            do {
+                let p = try await LiveSpeech.takePrepared(lang)
+                guard !Task.isCancelled else { await p.analyzer.cancelAndFinishNow(); return }
+                try await ls.begin(p, terms: LexiconStore.shared.terms)
+                if self?.liveStatus == .starting { self?.liveStatus = .running }
+            } catch {
+                log.info("live transcription unavailable: \(error)")
+                pipe.detachAnalyzer()
+                self?.liveFailed()
+            }
+        }
+    }
+
+    private func liveFailed() {
+        guard liveStatus != .off else { return }
+        liveStatus = .failed
+    }
+
+    /// 合并 120 ms（<= 8 Hz）刷新 UI；Live Activity 只推 `committed + firm`（它自己再合并到 2 s）。
+    private func scheduleLiveFlush() {
+        guard flushTask == nil else { return }
+        flushTask = Task { [weak self] in
+            try? await Task.sleep(for: .milliseconds(120))
+            guard let self else { return }
+            self.flushTask = nil
+            guard let ls = self.liveSpeech else { return }
+            self.liveText = ls.stable
+            LiveActivityBridge.shared.updateTranscript(ls.stable.stableText)
+        }
+    }
+
+    /// `中 / EN`：录音中换识别语言（新分析器接同一路音频，文本衔接，音频无缺口）。
+    func switchLanguage(to new: SpeechLanguage) async {
+        let old = recordingLanguage
+        recordingLanguage = new
+        #if DEBUG
+        if isFake { return }
+        #endif
+        guard isRecording, let ls = liveSpeech, liveStatus == .running else { return }
+        do { try await ls.switchLanguage(to: new, terms: LexiconStore.shared.terms) }
+        catch {
+            log.info("switch live language failed: \(error)")
+            recordingLanguage = old
+            if case LiveSpeech.Failure.assetsMissing = error {} else { liveFailed() }
+        }
+    }
+
     func lock() { if isRecording { isLocked = true } }
 
-    /// 左滑取消：丢弃音频和占位记忆，什么都不留。
+    private func pushLevel(_ l: Float) {
+        guard isRecording else { return }
+        level = l
+        for c in levelSinks.values { c.yield(l) }
+    }
+
+    // MARK: 取消 / 停止
+
+    /// 丢弃音频和占位记忆，什么都不留。
     func cancel() {
-        guard isRecording, let recorder, let fileURL, let id = currentID else { return }
-        recorder.stop()
-        try? FileManager.default.removeItem(at: fileURL)
+        guard isRecording, let id = currentID else { return }
+        #if DEBUG
+        if isFake { teardown(); Task { await endActivity() }; onChange?(); return }
+        #endif
+        let url = fileURL
+        stopEngine()
+        let ls = liveSpeech
+        Task { await ls?.end(finalize: false) }
+        _ = pipeline?.close()
+        if let url { try? FileManager.default.removeItem(at: url) }
         try? vault?.delete(id: id)
         teardown()
         Task { await endActivity() }
@@ -134,36 +244,77 @@ final class VoiceRecorder {
 
     func stop() async { await finish(reason: .user) }
 
+    private func stopEngine() {
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
+        engine?.inputNode.removeTap(onBus: 0)
+        engine?.stop()
+        engine = nil
+    }
+
     private func teardown() {
         isRecording = false; isLocked = false
-        recorder = nil; fileURL = nil; currentID = nil; startedAt = nil; level = 0
-        meterTask?.cancel(); meterTask = nil
+        engine = nil; pipeline = nil; fileURL = nil; currentID = nil; startedAt = nil; level = 0
+        liveTask?.cancel(); liveTask = nil
+        flushTask?.cancel(); flushTask = nil
+        liveSpeech = nil
+        liveStatus = .off
+        liveText = StableText()
         segmentTask?.cancel(); segmentTask = nil
         for c in levelSinks.values { c.finish() }
         levelSinks = [:]
         if let o = interruptionObserver { NotificationCenter.default.removeObserver(o); interruptionObserver = nil }
+        if let o = configObserver { NotificationCenter.default.removeObserver(o); configObserver = nil }
     }
 
     private func endActivity() async {
         LiveActivityBridge.shared.recordingEnded()
     }
 
+    /// 在 `seconds` 内等 `op`；超时返回 nil（`op` 仍在后台跑完，不阻塞保存）。
+    private static func race<T: Sendable>(_ seconds: Double, _ op: @escaping @MainActor () async -> T) async -> T? {
+        await withCheckedContinuation { (c: CheckedContinuation<T?, Never>) in
+            let once = Once(c)
+            Task { @MainActor in once.resume(await op()) }
+            Task { @MainActor in try? await Task.sleep(for: .seconds(seconds)); once.resume(nil) }
+        }
+    }
+    private final class Once<T: Sendable> {
+        private var c: CheckedContinuation<T?, Never>?
+        init(_ c: CheckedContinuation<T?, Never>) { self.c = c }
+        func resume(_ v: T?) { c?.resume(returning: v); c = nil }
+    }
+
     /// 结束当前段并保存。`.segment`：不拆会话，立刻续开下一段。
+    /// 顺序（§11.1）：removeTap -> engine.stop -> 实时收尾（finalize，通常 < 1 s，最多等 3 s）-> 关文件 -> importFile -> 转写。
     private func finish(reason: EndReason) async {
-        guard isRecording, let recorder, let fileURL, let id = currentID, let vault else { return }
-        let duration = recorder.currentTime        // 必须在 stop() 之前读：停止后恒为 0
-        recorder.stop()
+        guard isRecording, let fileURL, let id = currentID, let vault else { return }
+        #if DEBUG
+        if isFake { teardown(); await endActivity(); onChange?(); return }
+        #endif
         let started = startedAt ?? Date()
         let continuing = reason == .segment
+        stopEngine()
+        let pipe = pipeline
+        let ls = liveSpeech
+        let wasLive = liveStatus == .running
+        let lt = liveTask
+        var liveFinal: String?
+        if let ls {
+            let committed = await Self.race(3) { await lt?.value; return await ls.end(finalize: true) }
+            // 实时文本可直接用：没出错、没丢开头、没超时、有内容。
+            if let committed, wasLive, !ls.failed, !ls.incomplete, !committed.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { liveFinal = committed }
+        }
+        let duration = pipe?.close() ?? 0
         if continuing {
-            meterTask?.cancel(); segmentTask?.cancel()
-            self.recorder = nil; self.fileURL = nil; self.currentID = nil
+            flushTask?.cancel(); flushTask = nil; liveTask?.cancel(); liveTask = nil
+            segmentTask?.cancel()
+            self.pipeline = nil; self.fileURL = nil; self.currentID = nil; self.liveSpeech = nil
         } else {
             teardown()
             try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)
             await endActivity()
         }
-        log.info("voice recording stopped duration=\(duration) reason=\(String(describing: reason))")
+        log.info("voice recording stopped duration=\(duration) reason=\(String(describing: reason)) live=\(liveFinal != nil)")
 
         do {
             let (path, bytes) = try vault.importFile(fileURL, preferredName: "\(id).caf", move: true)
@@ -181,7 +332,8 @@ final class VoiceRecorder {
             case .user: break
             }
             if continuing { try beginSegment(first: false) }
-            Task { await Self.transcribe(item, vault: vault, onFinished: onFinished) }
+            let annotate = onAnnotate
+            Task { await Self.transcribe(item, vault: vault, liveText: liveFinal, onFinished: onFinished, onAnnotate: annotate) }
         } catch {
             log.error("save voice failed: \(error)")
             if continuing { teardown() }
@@ -196,19 +348,37 @@ final class VoiceRecorder {
     // MARK: 转写（保存之后）
 
     /// 转写并回写。失败 → status=.failed（流里 RETRY，音频保留）；静音 → ready 无正文。
+    /// `liveText`：实时定稿全文（覆盖完整时直接用，省一次整文件转写）；否则整文件转写（同一份词表）。
+    /// 后处理（§11.5）：本地模糊纠错常开；原文留在 `contentText`，纠错后的写进 `userText`，所以「Undo」= 把 `userText` 还原成 `contentText`。
     @discardableResult
-    static func transcribe(_ item: MemoryItem, vault: Vault, onFinished: ((MemoryItem) -> Void)?) async -> Bool {
+    static func transcribe(_ item: MemoryItem, vault: Vault, liveText: String? = nil, onFinished: ((MemoryItem) -> Void)?,
+                           onAnnotate: ((String, String) -> Void)? = nil) async -> Bool {
         guard let asset = item.assets.first(where: { $0.role == .original }) else { return false }
         let url = vault.url(for: asset)
         var item = item
         do {
-            let text = try await Transcriber.transcribe(url: url)
+            let raw: String
+            if let liveText, !liveText.isEmpty { raw = liveText } else { raw = try await Transcriber.transcribe(url: url) }
             if let latest = try vault.get(id: item.id) { item = latest }
-            if !text.isEmpty {
-                item.contentText = text
-                if item.userText == nil { item.userText = text }     // 用户自己说的话：可作为指令来源；已有 userText（用户改过）不覆盖
+            if !raw.isEmpty {
+                let hadUserEdit = item.userText != nil
+                var text = raw
+                var fixes: [FuzzyFix.Fix] = []
+                if !hadUserEdit {
+                    let r = FuzzyFix.apply(raw, vocabulary: LexiconStore.shared.terms, isDictionaryWord: { SpeechDictionary.isWord($0) })
+                    text = r.text; fixes = r.fixes
+                    if let smart = await smartFixer?(text), !smart.isEmpty {
+                        text = SmartFixPolicy.apply(smart, to: text); fixes += smart
+                    }
+                }
+                item.contentText = raw
+                if !hadUserEdit { item.userText = text }     // 用户自己说的话：可作为指令来源；已有 userText（用户改过）不覆盖
                 item.title = Titler.title(for: item)
                 item.status = .captured      // 交给批注任务生成更好的标题
+                if !fixes.isEmpty {
+                    let n = fixes.count
+                    onAnnotate?(item.id, n == 1 ? V3.composer("fix.one") : V3.format("fix.many", .composer, n))
+                }
             } else { item.status = .ready }
         } catch {
             if let latest = try? vault.get(id: item.id) { item = latest }
@@ -226,7 +396,7 @@ final class VoiceRecorder {
         item.status = .processing
         try? vault.upsert(item)
         onFinished?(item)
-        _ = await Self.transcribe(item, vault: vault, onFinished: onFinished)
+        _ = await Self.transcribe(item, vault: vault, onFinished: onFinished, onAnnotate: onAnnotate)
     }
 
     /// 启动时补救上次被杀的录音：有文件 → 挂回占位记忆并转写，批注「被打断」；无文件 → 删占位。
@@ -247,28 +417,13 @@ final class VoiceRecorder {
             try? vault.setDuration(dur, for: m.id)
             onFinished?(m)
             onAnnotate?(m.id, String(localized: "Interrupted · saved first \(Self.clock(dur))", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation on a voice slip cut short by a call or another app; argument is a mm:ss duration"))
-            _ = await Self.transcribe(m, vault: vault, onFinished: onFinished)
+            _ = await Self.transcribe(m, vault: vault, onFinished: onFinished, onAnnotate: onAnnotate)
             n += 1
         }
         return n
     }
 
-    // MARK: 电平 / 分段 / 打断
-
-    private func startMeter() {
-        meterTask?.cancel()
-        meterTask = Task { [weak self] in
-            while !Task.isCancelled {
-                try? await Task.sleep(for: .milliseconds(50))
-                guard let self, let r = self.recorder else { return }
-                r.updateMeters()
-                let db = r.averagePower(forChannel: 0)                     // -160…0 dB
-                let lin = max(0, min(1, powf(10, db / 20) * 3.2))          // 说话约 -30…-10 dB，放大后落在 0.1…1
-                self.level = lin
-                for c in self.levelSinks.values { c.yield(lin) }
-            }
-        }
-    }
+    // MARK: 分段 / 打断 / 路由变化
 
     private func scheduleSegmentRoll() {
         segmentTask?.cancel()
@@ -287,7 +442,45 @@ final class VoiceRecorder {
             Task { @MainActor in await self?.finish(reason: .interrupted) }
         }
     }
+
+    /// 耳机拔插 / 蓝牙 HFP 16k <-> 48k：输入格式变了 -> 重装 tap、重建转换器；分析器不动。
+    private func installConfigObserver(_ engine: AVAudioEngine) {
+        configObserver = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+            Task { @MainActor in self?.routeChanged() }
+        }
+    }
+
+    private func routeChanged() {
+        guard isRecording, let engine, let pipe = pipeline else { return }
+        let f = engine.inputNode.outputFormat(forBus: 0)
+        guard f.sampleRate > 0, f.channelCount > 0 else { Task { await finish(reason: .interrupted) }; return }
+        engine.inputNode.removeTap(onBus: 0)
+        pipe.rebuild(input: f)
+        let tap: @Sendable (AVAudioPCMBuffer, AVAudioTime) -> Void = { buf, _ in pipe.handle(buf) }
+        engine.inputNode.installTap(onBus: 0, bufferSize: 4096, format: f, block: tap)
+        if !engine.isRunning { engine.prepare(); do { try engine.start() } catch { Task { await finish(reason: .interrupted) } } }
+    }
 }
+
+#if DEBUG
+// MARK: - 调试：不开引擎的「假录音」（模拟器没有麦克风输入；`-HiScene recording-*` 与 `-HiLiveScript` 用）
+
+extension VoiceRecorder {
+    /// 进入录音态（不碰引擎 / 文件 / 记忆库）。`elapsed` = 已录时长。
+    func debugSimulate(locked: Bool, elapsed: TimeInterval, language: SpeechLanguage, live: LiveStatus = .running) {
+        isFake = true
+        isRecording = true; isLocked = locked
+        startedAt = Date().addingTimeInterval(-elapsed)
+        currentID = "debug-recording"
+        recordingLanguage = language
+        liveStatus = live
+        level = 0.55
+    }
+    func debugFeed(_ t: StableText) { liveText = t }
+    func debugSetLevel(_ l: Float) { level = l }
+    func debugSetLive(_ s: LiveStatus) { liveStatus = s }
+}
+#endif
 
 /// 端侧语音转写：优先 SpeechAnalyzer（iOS 26+），语言模型按需下载。
 enum Transcriber {
@@ -309,6 +502,13 @@ enum Transcriber {
             try await req.downloadAndInstall()
         }
         let analyzer = SpeechAnalyzer(modules: [transcriber])
+        // 同一份词表（§11.3 / A.9）：整文件路径也带 contextualStrings。
+        let terms = LexiconStore.shared.terms
+        if !terms.isEmpty {
+            let ctx = AnalysisContext()
+            ctx.contextualStrings[.general] = terms
+            try? await analyzer.setContext(ctx)
+        }
         let collect = Task {
             var out = ""
             for try await r in transcriber.results { out += String(r.text.characters) }

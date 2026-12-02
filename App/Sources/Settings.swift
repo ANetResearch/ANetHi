@@ -24,6 +24,10 @@ final class HiSettings {
     var enterKeySaves: Bool { didSet { save() } }
     /// 启动时：false = 待录（默认）；true = 弹出键盘。
     var launchToKeyboard: Bool { didSet { save() } }
+    /// UX v3 §11：录音时实时字幕（默认开）；关 = 只写文件，停止后整文件转写。低电量模式下同样只写文件。
+    var liveCaptions: Bool { didSet { save() } }
+    /// UX v3 §11.5 层 3：用大模型只改专有名词（默认关；只发可疑片段 ±20 字，脱敏后）。
+    var smartFix: Bool { didSet { save() } }
     /// 批注字号 +1。
     var marginPlus: Bool { didSet { save() } }
     /// 「更快的入口」里无法自检、由用户手动勾选的项（如背面轻点）。
@@ -43,6 +47,8 @@ final class HiSettings {
         enterKeySaves = d.object(forKey: "ui.enterKeySaves") as? Bool ?? true
         launchToKeyboard = d.object(forKey: "ui.launchToKeyboard") as? Bool ?? false
         marginPlus = d.object(forKey: "ui.marginPlus") as? Bool ?? false
+        liveCaptions = d.object(forKey: "speech.liveCaptions") as? Bool ?? true
+        smartFix = d.object(forKey: "speech.smartFix") as? Bool ?? false
         fasterManual = Set(d.stringArray(forKey: "faster.manual") ?? [])
     }
 
@@ -56,6 +62,8 @@ final class HiSettings {
         d.set(enterKeySaves, forKey: "ui.enterKeySaves")
         d.set(launchToKeyboard, forKey: "ui.launchToKeyboard")
         d.set(marginPlus, forKey: "ui.marginPlus")
+        d.set(liveCaptions, forKey: "speech.liveCaptions")
+        d.set(smartFix, forKey: "speech.smartFix")
         d.set(Array(fasterManual).sorted(), forKey: "faster.manual")
     }
 

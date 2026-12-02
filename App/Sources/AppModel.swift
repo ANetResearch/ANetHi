@@ -60,6 +60,9 @@ final class AppModel {
         voice.onFinished = { [weak self] item in self?.didCapture(item) }
         voice.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
         voice.onChange = { [weak self] in self?.noteStore.refreshTail() }
+        // UX v3 §11：实时字幕开关（设置）与可选的 SmartFix（默认关）。
+        voice.liveCaptionsEnabled = { [weak self] in self?.settings.liveCaptions ?? true }
+        VoiceRecorder.smartFixer = { [weak self] text in await self?.smartFix(text) ?? [] }
         showTell.onFinished = { [weak self] item in self?.didCapture(item) }
         showTell.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
         showTell.onNotice = { [weak self] text in self?.lastNotice = text }
@@ -172,6 +175,8 @@ final class AppModel {
         }
         noteStore.housekeeping()
         Task {
+            await LexiconStore.shared.refresh(vault: vault)
+            await SpeechAssets.shared.refresh()
             await voice.recoverOrphans(vault: vault)
             if let n = try? await screenshots.ingestNew(), n > 0 { log.info("ingested \(n) screenshots") }
             noteStore.refreshTail()
@@ -184,9 +189,19 @@ final class AppModel {
     func didCaptureText() { noteStore.refreshTail(); reload() }
 
     func didCapture(_ item: MemoryItem) {
+        LexiconStore.shared.noteCaptured(vault: vault)
         noteStore.refresh(days: [item.capturedAt])
         reload()
         Task { await enrichTitles() }
+    }
+
+    /// SmartFix（§11.5 层 3）：默认关；只在开启、非低电量、有可疑片段时才把「片段 ±20 字」脱敏后发给模型。
+    func smartFix(_ text: String) async -> [FuzzyFix.Fix] {
+        guard settings.smartFix, let brain, !ProcessInfo.processInfo.isLowPowerModeEnabled else { return [] }
+        let vocab = LexiconStore.shared.terms
+        let suspects = SmartFixPolicy.suspects(in: text, vocabulary: vocab, isDictionaryWord: { SpeechDictionary.isWord($0) })
+        guard SmartFixPolicy.shouldRun(enabled: true, online: true, lowPower: false, text: text, suspectCount: suspects.count, hasUserEdit: false) else { return [] }
+        return await SmartFix.fixes(text: text, suspects: suspects, vocabulary: vocab, brain: brain)
     }
 
     // MARK: Hi 输入
