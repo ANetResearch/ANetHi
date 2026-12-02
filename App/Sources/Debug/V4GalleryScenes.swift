@@ -442,11 +442,11 @@ private struct GalleryInputs: View {
     }
     private func composer(_ text: Binding<String>, placeholder: String, icon: LucideIcon) -> some View {
         ShInputGroup(radius: .xl, focused: false) {
-            ShButton(icon: .plus, variant: .ghost, size: .iconLg) {}.padding(.bottom, 8)
+            ShButton(icon: .plus, variant: .ghost, size: .iconLg) {}
         } field: {
             ShTextarea(text: text, placeholder: placeholder)
         } end: {
-            ShButton(variant: .default, size: .iconLg, shape: .pill, action: {}) { MorphIcon(icon, size: 20) }.padding(.bottom, 8).padding(.trailing, 4)
+            ShButton(variant: .default, size: .iconLg, shape: .pill, action: {}) { MorphIcon(icon, size: 20) }.padding(.trailing, 4)
         }
     }
 }

@@ -179,6 +179,9 @@ public struct MorphShape: Shape {
         var p = Path()
         for (i, pts) in subs.enumerated() {
             guard let f = pts.first else { continue }
+            // 无配对的子路径从「一个点」长出来 / 缩成一个点：圆端点会在静止帧留下一个游离的点，太小就不画。
+            let xs = pts.map(\.x), ys = pts.map(\.y)
+            if ((xs.max() ?? 0) - (xs.min() ?? 0)) + ((ys.max() ?? 0) - (ys.min() ?? 0)) < 0.8 { continue }
             p.move(to: CGPoint(x: ox + f.x * s, y: oy + f.y * s))
             for q in pts.dropFirst() { p.addLine(to: CGPoint(x: ox + q.x * s, y: oy + q.y * s)) }
             if closed[i] { p.closeSubpath() }
@@ -291,13 +294,23 @@ public struct MorphIconFrame: View {
     let from: LucideIcon, to: LucideIcon
     var progress: Double
     var size: CGFloat
-    public init(from: LucideIcon, to: LucideIcon, progress: Double, size: CGFloat = 32) {
-        self.from = from; self.to = to; self.progress = progress; self.size = size
+    var weight: CGFloat
+    public init(from: LucideIcon, to: LucideIcon, progress: Double, size: CGFloat = 32, weight: CGFloat = 2) {
+        self.from = from; self.to = to; self.progress = progress; self.size = size; self.weight = weight
     }
     public var body: some View {
-        let plan = MorphPlan.make(from, to)
-        MorphShape(subs: plan.points(at: progress), closed: plan.subs.map(\.closed))
-            .stroke(style: StrokeStyle(lineWidth: 2 * size / 24, lineCap: .round, lineJoin: .round))
-            .frame(width: size, height: size)
+        let style = StrokeStyle(lineWidth: weight * size / 24, lineCap: .round, lineJoin: .round)
+        // 静止帧（0 / 1）画精确的 Lucide 曲线，与静态 `Icon` 逐像素一致；只有中间帧才用采样点插值。
+        Group {
+            if progress == 0 {
+                LucideShape(from).stroke(style: style)
+            } else if progress == 1 {
+                LucideShape(to).stroke(style: style)
+            } else {
+                let plan = MorphPlan.make(from, to)
+                MorphShape(subs: plan.points(at: progress), closed: plan.subs.map(\.closed)).stroke(style: style)
+            }
+        }
+        .frame(width: size, height: size)
     }
 }

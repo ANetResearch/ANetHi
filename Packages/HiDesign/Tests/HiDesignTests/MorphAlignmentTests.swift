@@ -1,5 +1,6 @@
 import CoreGraphics
 import Foundation
+import SwiftUI
 import Testing
 @testable import HiDesign
 
@@ -73,5 +74,40 @@ import Testing
     @Test func rotationAboutCentre() {
         let r = MorphPlan.rotate([CGPoint(x: 18, y: 12)], by: .pi / 2)
         #expect(abs(r[0].x - 12) < 1e-9 && abs(r[0].y - 18) < 1e-9)
+    }
+}
+
+/// 规格 10.2 / 10.3.4：每一对允许的变形，在进度 0 / 1 的静止帧与静态图标逐像素一致，且不留游离的点。
+@Suite @MainActor struct MorphRestFrameTests {
+    static let pairs: [(String, LucideIcon, LucideIcon)] = [
+        ("plus-x", .plus, .x), ("mic-arrow-up", .mic, .arrowUp), ("arrow-up-square", .arrowUp, .stop), ("mic-square", .mic, .stop),
+        ("mic-mic-off", .mic, .micOff), ("panel-left", .panelLeft, .panelLeftClose), ("chevron-down-up", .chevronDown, .chevronUp),
+        ("chevron-right-down", .chevronRight, .chevronDown), ("search-x", .search, .x), ("copy-check", .copy, .check),
+        ("shield", .shieldCheck, .shieldAlert), ("play-pause", .play, .pause), ("lock", .lock, .lockOpen), ("wifi", .wifi, .wifiOff),
+        ("eye", .eye, .eyeOff), ("table-chart", .table2, .chartNoAxesColumn), ("dashed-loader", .circleDashed, .loader),
+        ("loader-check", .loader, .circleCheck), ("loader-alert", .loader, .circleAlert), ("pen-check", .penLine, .check),
+    ]
+
+    private func render<V: View>(_ v: V, size: CGFloat) -> [UInt8] {
+        let r = ImageRenderer(content: v.frame(width: size, height: size).foregroundStyle(.black))
+        r.scale = 3
+        guard let cg = r.cgImage else { return [] }
+        let w = cg.width, h = cg.height
+        var buf = [UInt8](repeating: 0, count: w * h * 4)
+        let ctx = CGContext(data: &buf, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(),
+                            bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)
+        ctx?.draw(cg, in: CGRect(x: 0, y: 0, width: w, height: h))
+        return buf
+    }
+
+    @Test func restFramesEqualStaticIcons() {
+        for (name, a, b) in Self.pairs {
+            for size in [16.0, 20.0] {
+                let s0 = render(Icon(a, size: size), size: size), m0 = render(MorphIconFrame(from: a, to: b, progress: 0, size: size), size: size)
+                #expect(s0.contains { $0 != 0 } && s0 == m0, "\(name) progress 0 at \(size)")
+                let s1 = render(Icon(b, size: size), size: size), m1 = render(MorphIconFrame(from: a, to: b, progress: 1, size: size), size: size)
+                #expect(s1.contains { $0 != 0 } && s1 == m1, "\(name) progress 1 at \(size)")
+            }
+        }
     }
 }

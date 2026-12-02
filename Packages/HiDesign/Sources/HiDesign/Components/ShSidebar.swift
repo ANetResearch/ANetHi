@@ -159,15 +159,23 @@ public struct ShSidebarMenuButton: View {
                 Text(title).font(.custom(isActive ? "Geist-Medium" : "Geist-Regular", size: 15, relativeTo: .body))
                 Spacer(minLength: 0)
             }
+        }
+        .buttonStyle(SidebarRowStyle(isActive: isActive))
+        .accessibilityAddTraits(isActive ? .isSelected : [])
+    }
+}
+
+/// 侧栏行：视觉高 32、半径 md；active 与按下都是 `sidebarAccent` 容器，图标 / 文字颜色不变（ICON-STD：pressed = 容器 accent）。
+struct SidebarRowStyle: ButtonStyle {
+    let isActive: Bool
+    func makeBody(configuration: Configuration) -> some View {
+        configuration.label
             .foregroundStyle(isActive ? Color.sh.sidebarForeground : Color.sh.mutedForeground)
             .padding(.horizontal, 8)
             .frame(minHeight: 32)
-            .background(isActive ? Color.sh.sidebarAccent : .clear, in: RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous))
+            .background((isActive || configuration.isPressed) ? Color.sh.sidebarAccent : .clear, in: RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous))
             .padding(.vertical, 6)                        // 视觉 32，热区 44
             .contentShape(.rect)
-        }
-        .buttonStyle(.plain)
-        .accessibilityAddTraits(isActive ? .isSelected : [])
     }
 }
 
@@ -205,19 +213,15 @@ public struct ShSidebarTrigger: View {
     public var body: some View {
         let open = ctx?.isOpen.wrappedValue ?? false
         let p = Double(ctx?.progress.wrappedValue ?? 0)
-        Button {
+        ShButton(variant: .ghost, size: .iconSm, action: {
             Haptics.select()
             ctx?.isOpen.wrappedValue.toggle()
-        } label: {
+        }) {
             MorphIconFrame(from: .panelLeft, to: .panelLeftClose, progress: p, size: 20)
-                .foregroundStyle(Color.sh.foreground)
-                .frame(width: 44, height: 44)
-                .overlay(alignment: .topTrailing) {
-                    if showsDot { ShDot(size: 8).padding(.top, 8).padding(.trailing, 6).accessibilityLabel(dotLabel) }
-                }
-                .contentShape(.rect)
         }
-        .buttonStyle(.plain)
+        .overlay(alignment: .topTrailing) {
+            if showsDot { ShDot(size: 8).padding(.top, 8).padding(.trailing, 6).accessibilityLabel(dotLabel).allowsHitTesting(false) }
+        }
         .accessibilityLabel(open ? closeLabel : label)
         .keyboardShortcut("b", modifiers: .command)
     }

@@ -26,6 +26,8 @@ struct HomeComposer: View {
         if case .answer(let a) = stage.occupant { switch a.phase { case .thinking, .streaming: return true; default: return false } }
         return false
     }
+    /// 展开（两行）：有焦点、有草稿或在录音；收起 = 一行药丸 `[plus][placeholder][mic]`（规格 10.1 项 5）。
+    private var expanded: Bool { focused || !session.draft.isEmpty || recording }
     private var micDenied: Bool { AVAudioApplication.shared.recordPermission == .denied }
 
     private var glyph: Glyph {
@@ -49,21 +51,22 @@ struct HomeComposer: View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 8) {
             if !session.attachments.isEmpty { attachmentRow }
-            ShInputGroup(radius: .xl, focused: focused) {
-                plus.padding(.bottom, 6)
+            ShInputGroup(radius: .xl, focused: focused, addon: expanded ? .blockEnd : .inline) {
+                plus
             } field: {
                 ZStack(alignment: .leading) {
-                    ShTextarea(text: Bindable(session).draft, placeholder: placeholder, lines: 1...5, focus: $focused)
+                    ShTextarea(text: Bindable(session).draft, placeholder: placeholder, lines: 1...5, focus: $focused,
+                                isComposing: Bindable(session).isComposing, handle: session.textHandle)
                         .opacity(recording ? 0 : 1).allowsHitTesting(!recording)
                     if recording { recordingField }
                     if let g = ghost { GhostText(text: g) { ghost = nil }.padding(.horizontal, 8) }
                 }
             } end: {
-                primary.padding(.bottom, 6)
+                primary
             }
         }
         .menuPanExclusion()
-        .padding(.horizontal, HomeMetrics.gutter)
+        .padding(.horizontal, HomeMetrics.chromeInset)
         .padding(.bottom, focused ? 8 : HomeMetrics.chromeInset)
         .attachPickers(session)
         .onAppear {
@@ -203,6 +206,7 @@ struct HomeComposer: View {
     /// 发送：Stage 上完成的东西让位（A3 的原因 = 这次发送）；输入文字「飞」进 Trace（Input clear dissolve 13）。
     private func send(_ intent: SendIntent?) {
         stage.sendMenuOpen = false
+        session.textHandle.commit()          // 组合态：先提交标记文本，再读草稿
         guard session.canSend else { return }
         if let intent { session.selectIntent(intent) } else if !session.intentIsManual { session.updatePredictedIntent() }
         let text = session.trimmedDraft

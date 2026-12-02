@@ -46,7 +46,7 @@ struct AppSettingsPage: View {
                     developer
                     #endif
                 }
-                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 56)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 56)
             }
             .scrollIndicators(.hidden)
         }

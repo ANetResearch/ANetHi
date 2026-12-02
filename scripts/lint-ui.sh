@@ -8,6 +8,8 @@
 # 范围 B  Packages/HiDesign/Sources/HiDesign/{Components,Charts,Motion}/**
 #   禁止：Image(systemName:  原始色值  Color.sh.brand（只允许 ShDot.swift）  emoji（交给 lint-copy.sh）
 #
+# 范围 C  全部 App/Sources + HiDesign：FocusState 绑定不得进入 UIViewRepresentable（IME，规格 10.1 项 7）
+#
 # 例外：该行末尾写 `// lint-ui:allow <原因>`；或整文件列入下面的 ALLOW_FILES（文档化的原生例外：PhotosPicker 包装、分享面板包装、权限协调器、logo）。
 #
 # 用法：scripts/lint-ui.sh            # 全部
@@ -92,18 +94,39 @@ brand_in_hidesign() {
   done < <(find Packages/HiDesign/Sources/HiDesign/Components Packages/HiDesign/Sources/HiDesign/Charts -name '*.swift' | sort)
 }
 
+# FocusState 绑定不许传给 UIViewRepresentable（规格 10.1 项 7）：UITextView 不是 SwiftUI 焦点目标，绑定永远是 false，
+# 下一次更新就会 resign（中文输入被打断）。两条：1) UIViewRepresentable 所在文件里出现 FocusState；
+# 2) 把 `@FocusState` 声明的名字以 `focus: $name` 传给 ShTextarea / ShTextView / 任何 *Representable 构造器。
+focus_into_representable() {
+  local f names n
+  while IFS= read -r f; do
+    if grep -qE ':[[:space:]]*UIViewRepresentable|:[[:space:]]*UIViewControllerRepresentable' "$f"; then
+      grep -nE 'FocusState' "$f" | grep -v 'lint-ui:allow' | grep -vE '^[0-9]+:[[:space:]]*(//|///)' | while IFS= read -r hit; do
+        echo "lint-ui: $f:$hit  [FocusState 不许进入 UIViewRepresentable]"
+      done
+    fi
+  done < <(find App/Sources Packages/HiDesign/Sources -name '*.swift' | sort)
+  names=$(grep -rhoE '@FocusState[[:space:]]+(private[[:space:]]+)?var[[:space:]]+[A-Za-z0-9_]+' App/Sources Packages/HiDesign/Sources --include=*.swift | awk '{print $NF}' | sort -u)
+  for n in $names; do
+    grep -rnE "(ShTextarea|ShTextView|Representable)\(.*(focus|isFocused)[A-Za-z]*:[[:space:]]*\\$$n\b" App/Sources Packages/HiDesign/Sources --include=*.swift | grep -v 'lint-ui:allow' | while IFS= read -r hit; do
+      echo "lint-ui: $hit  [FocusState 绑定 \$$n 传给 UIViewRepresentable]"
+    done
+  done
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   tmp=App/Sources/Home/__lint_selftest.swift
   mkdir -p App/Sources/Home
-  printf 'import SwiftUI\nstruct X: View { var body: some View { RoundedRectangle(cornerRadius: 4); Text("Hello") ; Image(systemName: "star") } }\n' > "$tmp"
+  printf 'import SwiftUI\nstruct X: View { var body: some View { RoundedRectangle(cornerRadius: 4); Text("Hello") ; Image(systemName: "star") } }\nstruct R: UIViewRepresentable { @FocusState var f: Bool }\n' > "$tmp"
   out=$("$0" 2>&1); rc=$?
   rm -f "$tmp"
-  if [[ $rc -ne 0 ]] && grep -q "RoundedRectangle" <<<"$out" && grep -q "SF Symbols" <<<"$out"; then echo "lint-ui self-test: ok (planted violations were caught)"; exit 0; fi
+  if [[ $rc -ne 0 ]] && grep -q "RoundedRectangle" <<<"$out" && grep -q "SF Symbols" <<<"$out" && grep -q "FocusState 不许进入" <<<"$out"; then echo "lint-ui self-test: ok (planted violations were caught)"; exit 0; fi
   echo "lint-ui self-test: FAILED"; echo "$out"; exit 1
 fi
 
 scan A_RULES "${A_DIRS[@]}"
 scan B_RULES "${B_DIRS[@]}"
+fo=$(focus_into_representable); if [[ -n "$fo" ]]; then echo "$fo"; violations=$((violations + $(echo "$fo" | wc -l))); fi
 b=$(brand_in_hidesign); if [[ -n "$b" ]]; then echo "$b"; violations=$((violations + $(echo "$b" | wc -l))); fi
 
 if [[ $violations -gt 0 ]]; then echo "lint-ui: $violations violation(s)"; exit 1; fi

@@ -56,6 +56,7 @@ enum V4HomeScenes {
 
     @MainActor static func register() {
         DebugScenes.registerGallery(name: "marker-spike") { _ in AnyView(MarkerSpike()) }
+        ImeSelfTest.register()
 
         DebugScenes.register(name: "first-run") { _ in }
         DebugScenes.register(name: "returning") { s in

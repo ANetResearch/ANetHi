@@ -43,7 +43,7 @@ struct AgentsPage: View {
                         footer
                     }
                 }
-                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
         }
@@ -134,7 +134,7 @@ struct AgentDrawer: View {
                     details
                     if t3Setup { t3Section } else { trustSection }
                 }
-                .padding(.horizontal, 16).padding(.bottom, 32)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
         }

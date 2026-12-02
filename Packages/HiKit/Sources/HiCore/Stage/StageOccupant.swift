@@ -37,7 +37,7 @@ public enum TraceGlyph: String, Sendable, CaseIterable {
         case .link: "link"
         case .paste: "clipboard-paste"
         case .tell: "screen-share"
-        case .ask: "quote"
+        case .ask: "circle-help"
         case .taskQueued: "circle-dashed"
         case .taskRunning: "loader-circle"
         case .taskDone: "circle-check"

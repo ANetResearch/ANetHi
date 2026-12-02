@@ -24,7 +24,7 @@ struct CalendarDrawer: View {
         VStack(spacing: 0) {
             ShDrawerHeader { ShDrawerTitle(V4.menu("calendar")) }
             ShCalendar(selection: $selection, markedDays: marked, calendar: session.calendar)
-                .padding(.horizontal, 16)
+                .padding(.horizontal, HomeMetrics.contentInset)
             Spacer(minLength: 0)
         }
         .task { await model.load(session) }
@@ -181,7 +181,7 @@ struct PairDrawer: View {
                     ShAlert(V4.pages("pair.soon.t"), message: V4.pages("pair.soon.d"), icon: .info)
                 }
             }
-            .padding(.horizontal, 16).padding(.top, 8)
+            .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
             Spacer(minLength: 0)
             ShDrawerFooter {
                 ShButton(V4.menu("pair"), variant: .default, loading: busy) { submit() }
@@ -228,7 +228,7 @@ struct LicencesDrawer: View {
                     ShTableRow(["transitions.dev", V4.pages("lic.params")])
                     ShTableRow(["lieflat-charts", V4.pages("lic.style") + " · PolyForm NC 1.0.0"])
                 }
-                .padding(.horizontal, 16).padding(.bottom, 32)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
         }

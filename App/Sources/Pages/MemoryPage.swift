@@ -32,7 +32,7 @@ struct MemoryPage: View {
                             skeleton
                         }
                     }
-                    .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
+                    .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
                 }
                 .scrollIndicators(.hidden)
                 .onChange(of: session.menu.memoryDay, initial: true) { _, day in reveal(day, proxy: proxy) }
