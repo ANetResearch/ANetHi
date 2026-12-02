@@ -92,3 +92,6 @@ public enum NodeEvent: Sendable {
     case inboundCanceled(ix: String)
     case identityRenewed
 }
+
+/// For ANetHiBridge, where HiCore declares a `NodeState` too and the module name is shadowed by the actor.
+public typealias NodeCoreState = NodeState
