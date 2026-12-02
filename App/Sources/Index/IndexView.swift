@@ -333,7 +333,7 @@ struct IndexView: View {
     }
 
     private var deleted: some View {
-        IndexSection(id: .deleted, icon: .trash, title: L("Recently deleted (7 days)").uppercased(with: Locale.current), hint: nil) {
+        IndexSection(id: .deleted, icon: .trash, title: L("Recently deleted (7 days)").uppercased(with: .hi), hint: nil) {
             if stats.trash.isEmpty {
                 IndexRow(label: L("Nothing deleted."), last: true).foregroundStyle(Color.sh.mutedForeground)
             } else {

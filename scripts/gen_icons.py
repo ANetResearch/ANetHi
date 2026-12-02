@@ -49,6 +49,8 @@ ICONS = [
  ("penLine","pen-line"),("scan","scan"),("monitorPlay","monitor-play"),("clipboard","clipboard"),
  ("share2","share-2"),("circleDashed","circle-dashed"),("circleHelp","circle-help"),("loader","loader"),
  ("arrowDown","arrow-down"),("arrowUpRight","arrow-up-right"),("smile","smile"),
+ # UX v3 (WP0)
+ ("panelRight","panel-right"),
 ]
 
 K = (4/3)*math.tan(math.pi/8)

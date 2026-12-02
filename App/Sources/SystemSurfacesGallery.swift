@@ -20,10 +20,10 @@ struct SystemSurfacesGallery: View {
     }
 
     private let start = Date().addingTimeInterval(-47)
-    private var rec: CaptureActivityAttributes.ContentState { .init(startedAt: start, transcript: String(localized: "…is that tax included or not", comment: "Gallery sample transcript")) }
+    private var rec: CaptureActivityAttributes.ContentState { .init(startedAt: start, transcript: String(localized: "…is that tax included or not", bundle: .main.hi, locale: .hi, comment: "Gallery sample transcript")) }
     private func agent(_ phase: AgentActivityAttributes.Phase, risk: Int = 0, pilot: Bool = false) -> AgentActivityAttributes.ContentState {
-        .init(phase: phase, stage: phase == .running ? String(localized: "Running", comment: "Live Activity stage") : String(localized: "Waiting for you", comment: "Live Activity stage"),
-              text: phase == .running ? String(localized: "Waiting to send the email…", comment: "Gallery sample step") : String(localized: "Send the email to xiaolin@…", comment: "Gallery sample approval"),
+        .init(phase: phase, stage: phase == .running ? String(localized: "Running", bundle: .main.hi, locale: .hi, comment: "Live Activity stage") : String(localized: "Waiting for you", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"),
+              text: phase == .running ? String(localized: "Waiting to send the email…", bundle: .main.hi, locale: .hi, comment: "Gallery sample step") : String(localized: "Send the email to xiaolin@…", bundle: .main.hi, locale: .hi, comment: "Gallery sample approval"),
               risk: risk, approvalID: phase == .approve ? "appr_demo" : nil, expiresAt: Date().addingTimeInterval(3600),
               autopilotUntil: pilot ? Date().addingTimeInterval(23 * 60 + 41) : nil)
     }
@@ -90,7 +90,7 @@ struct SystemSurfacesGallery: View {
     @ViewBuilder private var share: some View {
         ForEach([("share-saved", ShareModel.Phase.saved), ("share-saving", .saving), ("share-failed", .failed)], id: \.0) { name, ph in
             let m = ShareModel()
-            let _ = { m.phase = ph; m.preview = ph == .failed ? "Quote v3.pdf" : String(localized: "What the next generation of models changes…  mp.weixin.qq.com", comment: "Gallery sample share preview") }()
+            let _ = { m.phase = ph; m.preview = ph == .failed ? "Quote v3.pdf" : String(localized: "What the next generation of models changes…  mp.weixin.qq.com", bundle: .main.hi, locale: .hi, comment: "Gallery sample share preview") }()
             VStack(alignment: .leading, spacing: 6) {
                 Text(name).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
                 ShareSlip(model: m, retry: {}, cancel: {}, done: {}).padding(.horizontal, -16)
@@ -99,7 +99,7 @@ struct SystemSurfacesGallery: View {
     }
 
     @ViewBuilder private var widgets: some View {
-        let snap = HiShared.Snapshot(titles: [String(localized: "Quote v3 · 4200 USD", comment: "Gallery sample"), String(localized: "Voice 47 sec", comment: "Gallery sample"), String(localized: "Friday review", comment: "Gallery sample")], pending: 1, updatedAt: .now)
+        let snap = HiShared.Snapshot(titles: [String(localized: "Quote v3 · 4200 USD", bundle: .main.hi, locale: .hi, comment: "Gallery sample"), String(localized: "Voice 47 sec", bundle: .main.hi, locale: .hi, comment: "Gallery sample"), String(localized: "Friday review", bundle: .main.hi, locale: .hi, comment: "Gallery sample")], pending: 1, updatedAt: .now)
         Text("widget-small").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
         MicWidgetView().padding(16).frame(width: 158, height: 158).background(Color.sh.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
         Text("widget-medium").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
@@ -127,7 +127,7 @@ struct SystemSurfacesGallery: View {
         let kind = a[i + 1]
         if kind == "record" {
             LiveActivityBridge.shared.recordingStarted(at: Date())
-            LiveActivityBridge.shared.updateTranscript(String(localized: "…is that tax included or not", comment: "Gallery sample transcript"))
+            LiveActivityBridge.shared.updateTranscript(String(localized: "…is that tax included or not", bundle: .main.hi, locale: .hi, comment: "Gallery sample transcript"))
         } else {
             let st: AgentActivityAttributes.ContentState = {
                 switch kind {

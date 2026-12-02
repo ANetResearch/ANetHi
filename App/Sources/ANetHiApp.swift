@@ -1,4 +1,5 @@
 import AppIntents
+import HiCore
 import HiDesign
 import SwiftUI
 
@@ -10,6 +11,7 @@ struct ANetHiApp: App {
     var body: some Scene {
         WindowGroup {
             root
+                .hiLanguage()          // UX v3 §10：环境 locale + LanguageModel；整个 App（含 v2）随 App 内语言实时切换
                 .tint(Color.sh.primary)
                 .background(Color.sh.background)
                 .environment(model)
@@ -50,7 +52,11 @@ struct ANetHiApp: App {
     }
 
     init() {
+        #if DEBUG
+        DebugScenes.bootstrap()      // -HiLang 等：先于第一次渲染
+        #endif
         HiDesign.bootstrap()
+        SpeechLanguage.bootstrapIfNeeded()     // 首次启动、引导之前：由系统/键盘语言推断一次语音语言并持久化（§10.5）
         HiShortcuts.updateAppShortcutParameters()
     }
 }

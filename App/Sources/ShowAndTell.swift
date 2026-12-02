@@ -30,20 +30,20 @@ final class ShowAndTell {
 
     func start(vault: Vault) {
         #if os(iOS) && !targetEnvironment(simulator)
-        guard #available(iOS 27, *) else { onNotice?(String(localized: "This device can’t record the screen", table: "Core", comment: "Annotation when Show & Tell is unsupported (simulator or old OS)")); return }
+        guard #available(iOS 27, *) else { onNotice?(String(localized: "This device can’t record the screen", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation when Show & Tell is unsupported (simulator or old OS)")); return }
         let e = SCKEngine(vault: vault)
         e.onStarted = { [weak self] in self?.isRecording = true; self?.startedAt = Date() }
         e.onFinished = { [weak self] item, interruptedAfter in
             self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
             self?.onFinished?(item)
             if let t = interruptedAfter {
-                self?.onAnnotate?(item.id, String(localized: "Interrupted · saved first \(VoiceRecorder.clock(t))", table: "Core", comment: "Annotation on a slip cut short by a call or the system; argument is a mm:ss duration"))
+                self?.onAnnotate?(item.id, String(localized: "Interrupted · saved first \(VoiceRecorder.clock(t))", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation on a slip cut short by a call or the system; argument is a mm:ss duration"))
             }
         }
         e.onSaved = { [weak self] item in self?.onFinished?(item) }
         e.onCancelled = { [weak self] in
             self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
-            self?.onNotice?(String(localized: "Cancelled · nothing recorded", table: "Core", comment: "Annotation when the system screen-recording picker was cancelled"))
+            self?.onNotice?(String(localized: "Cancelled · nothing recorded", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation when the system screen-recording picker was cancelled"))
         }
         e.onError = { [weak self] msg in
             self?.isRecording = false; self?.startedAt = nil; self?.engine = nil
@@ -52,7 +52,7 @@ final class ShowAndTell {
         engine = e
         e.presentPicker()
         #else
-        onNotice?(String(localized: "This device can’t record the screen", table: "Core", comment: "Annotation when Show & Tell is unsupported (simulator or old OS)"))
+        onNotice?(String(localized: "This device can’t record the screen", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation when Show & Tell is unsupported (simulator or old OS)"))
         #endif
     }
 
@@ -120,7 +120,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
 
     func contentSharingPickerStartDidFailWithError(_ error: any Error) {
         cleanupPicker()
-        Task { @MainActor in self.onError?(String(localized: "Couldn’t start screen recording: \(error.localizedDescription)", comment: "Error; argument is system error text")) }
+        Task { @MainActor in self.onError?(String(localized: "Couldn’t start screen recording: \(error.localizedDescription)", bundle: .main.hi, locale: .hi, comment: "Error; argument is system error text")) }
     }
 
     func contentSharingPicker(_ picker: SCContentSharingPicker, didUpdateWith filter: SCContentFilter, for stream: SCStream?) {
@@ -142,7 +142,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
                 guard let self else { return }
                 if let err {
                     self.cleanupPicker()
-                    Task { @MainActor in self.onError?(String(localized: "Screen recording failed: \(err.localizedDescription)", comment: "Error; argument is system error text")) }
+                    Task { @MainActor in self.onError?(String(localized: "Screen recording failed: \(err.localizedDescription)", bundle: .main.hi, locale: .hi, comment: "Error; argument is system error text")) }
                 } else {
                     NSLog("HiShowTell started, mic=\(filter.isMicrophoneEnabled)")
                     Task { @MainActor in self.onStarted?() }
@@ -150,7 +150,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
             }
         } catch {
             cleanupPicker()
-            Task { @MainActor in self.onError?(String(localized: "Couldn’t set up screen recording: \(error.localizedDescription)", comment: "Error; argument is system error text")) }
+            Task { @MainActor in self.onError?(String(localized: "Couldn’t set up screen recording: \(error.localizedDescription)", bundle: .main.hi, locale: .hi, comment: "Error; argument is system error text")) }
         }
     }
 
@@ -203,7 +203,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
 
     func recordingOutput(_ recordingOutput: SCRecordingOutput, didFailWithError error: any Error) {
         cleanupPicker()
-        Task { @MainActor in self.onError?(String(localized: "Recording failed: \(error.localizedDescription)", comment: "Error; argument is system error text")) }
+        Task { @MainActor in self.onError?(String(localized: "Recording failed: \(error.localizedDescription)", bundle: .main.hi, locale: .hi, comment: "Error; argument is system error text")) }
     }
 
     func recordingOutputDidFinishRecording(_ recordingOutput: SCRecordingOutput) {
@@ -215,7 +215,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
                 let item = try await self.finish(frames: frames, duration: duration)
                 self.onFinished?(item, self.interrupted ? duration : nil)
             } catch {
-                self.onError?(String(localized: "Couldn’t save: \(error.localizedDescription)", comment: "Error; argument is system error text"))
+                self.onError?(String(localized: "Couldn’t save: \(error.localizedDescription)", bundle: .main.hi, locale: .hi, comment: "Error; argument is system error text"))
             }
         }
     }
@@ -233,7 +233,7 @@ private final class SCKEngine: NSObject, SCContentSharingPickerObserver, SCStrea
             assets.append(.init(role: .keyframe, path: p, mime: "image/jpeg", bytes: b))
         }
         var item = MemoryItem(id: id, kind: .screenNarration, capturedAt: startedAt, entry: .screenCapture, assets: assets)
-        item.title = String(localized: "Show & Tell \(Int(duration.rounded())) sec", comment: "Default title of a Show & Tell memory; argument is duration in seconds")
+        item.title = String(localized: "Show & Tell \(Int(duration.rounded())) sec", bundle: .main.hi, locale: .hi, comment: "Default title of a Show & Tell memory; argument is duration in seconds")
         item.status = .processing
         try vault.upsert(item)         // 先落盘：视频与关键帧已在 Vault，理解（OCR/转写）在其后
         try? vault.setDuration(duration, for: id)

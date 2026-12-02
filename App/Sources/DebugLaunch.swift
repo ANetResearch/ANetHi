@@ -55,14 +55,7 @@ enum NoteDebug {
     @MainActor static func make() -> Config? {
         guard let fx = arg("-HiFixture") else { return nil }
         let scene = arg("-HiScene") ?? "idle"
-        let store: NoteStore
-        switch fx {
-        case "dense-day", "every-state": store = StreamFixtures.everyState()
-        case "first-run": store = firstRun()
-        case "large": store = StreamFixtures.large(now: StreamFixtures.referenceNow)
-        case "empty": store = StreamFixtures.empty()
-        default: store = typicalDay()
-        }
+        let store = StreamFixtures.named(fx)
         return Config(store: store) { vm in await run(scene, fixture: fx, vm: vm) }
     }
 
@@ -148,7 +141,7 @@ enum NoteDebug {
     }
 
     /// 空库 + 一条引导条（首启：不弹键盘、不弹窗）。
-    private static func firstRun() -> NoteStore {
+    static func firstRun() -> NoteStore {
         let now = StreamFixtures.referenceNow
         let vault = makeVault("first-run")
         try? vault.upsert(StreamMark(id: "fx_mark_setup", kind: .setup, key: "step1", state: "now", createdAt: now.addingTimeInterval(-60)))
@@ -156,7 +149,7 @@ enum NoteDebug {
     }
 
     /// 典型的一天：文字、语音、截图、链接、问答，加昨天与更早的折叠日。
-    private static func typicalDay() -> NoteStore {
+    static func typicalDay() -> NoteStore {
         let now = StreamFixtures.referenceNow
         let cal = Calendar.current
         let today = cal.startOfDay(for: now)

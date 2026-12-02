@@ -49,9 +49,9 @@ final class VoiceRecorder {
         case micDenied, startFailed, noSpace
         var description: String {
             switch self {
-            case .micDenied: String(localized: "Microphone access was denied", comment: "Voice recording error")
-            case .startFailed: String(localized: "Couldn’t start recording", comment: "Voice recording error")
-            case .noSpace: String(localized: "Not saved: storage full", table: "Core", comment: "Voice recording error: the phone has no free space")
+            case .micDenied: String(localized: "Microphone access was denied", bundle: .main.hi, locale: .hi, comment: "Voice recording error")
+            case .startFailed: String(localized: "Couldn’t start recording", bundle: .main.hi, locale: .hi, comment: "Voice recording error")
+            case .noSpace: String(localized: "Not saved: storage full", table: "Core", bundle: .main.hi, locale: .hi, comment: "Voice recording error: the phone has no free space")
             }
         }
     }
@@ -94,7 +94,7 @@ final class VoiceRecorder {
         }
         let now = Date()
         var item = MemoryItem(kind: .voice, capturedAt: now, entry: entry, status: .processing)
-        item.title = String(localized: "Voice", comment: "Default title of a voice memory while recording")
+        item.title = String(localized: "Voice", bundle: .main.hi, locale: .hi, comment: "Default title of a voice memory while recording")
         let url = Self.recordingDirectory(vault).appendingPathComponent("\(item.id).caf")
         let settings: [String: Any] = [
             AVFormatIDKey: kAudioFormatMPEG4AAC,
@@ -170,14 +170,14 @@ final class VoiceRecorder {
             guard var item = try vault.get(id: id) else { return }
             item.capturedAt = started
             item.assets = [.init(role: .original, path: path, mime: "audio/x-caf", bytes: bytes)]
-            item.title = String(localized: "Voice \(Int(duration.rounded())) sec", comment: "Default title of a voice memory; argument is duration in seconds")
+            item.title = String(localized: "Voice \(Int(duration.rounded())) sec", bundle: .main.hi, locale: .hi, comment: "Default title of a voice memory; argument is duration in seconds")
             item.status = .processing          // 转写中（波形保留，正文 skeleton）
             try vault.upsert(item)
             try? vault.setDuration(duration, for: id)
             onFinished?(item)
             switch reason {
-            case .interrupted: onAnnotate?(id, String(localized: "Interrupted · saved first \(Self.clock(duration))", table: "Core", comment: "Annotation on a voice slip cut short by a call or another app; argument is a mm:ss duration"))
-            case .segment: onAnnotate?(id, String(localized: "Saved 60 min · continued", table: "Core", comment: "Annotation when a 60-minute recording segment was saved and a new one started"))
+            case .interrupted: onAnnotate?(id, String(localized: "Interrupted · saved first \(Self.clock(duration))", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation on a voice slip cut short by a call or another app; argument is a mm:ss duration"))
+            case .segment: onAnnotate?(id, String(localized: "Saved 60 min · continued", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation when a 60-minute recording segment was saved and a new one started"))
             case .user: break
             }
             if continuing { try beginSegment(first: false) }
@@ -242,11 +242,11 @@ final class VoiceRecorder {
             }
             m.assets = [.init(role: .original, path: path, mime: "audio/x-caf", bytes: bytes)]
             let dur = (try? AVAudioFile(forReading: vault.url(for: m.assets[0]))).map { Double($0.length) / $0.processingFormat.sampleRate } ?? 0
-            m.title = String(localized: "Voice \(Int(dur.rounded())) sec", comment: "Default title of a voice memory; argument is duration in seconds")
+            m.title = String(localized: "Voice \(Int(dur.rounded())) sec", bundle: .main.hi, locale: .hi, comment: "Default title of a voice memory; argument is duration in seconds")
             try? vault.upsert(m)
             try? vault.setDuration(dur, for: m.id)
             onFinished?(m)
-            onAnnotate?(m.id, String(localized: "Interrupted · saved first \(Self.clock(dur))", table: "Core", comment: "Annotation on a voice slip cut short by a call or another app; argument is a mm:ss duration"))
+            onAnnotate?(m.id, String(localized: "Interrupted · saved first \(Self.clock(dur))", table: "Core", bundle: .main.hi, locale: .hi, comment: "Annotation on a voice slip cut short by a call or another app; argument is a mm:ss duration"))
             _ = await Self.transcribe(m, vault: vault, onFinished: onFinished)
             n += 1
         }
@@ -292,8 +292,8 @@ final class VoiceRecorder {
 /// 端侧语音转写：优先 SpeechAnalyzer（iOS 26+），语言模型按需下载。
 enum Transcriber {
     static func transcribe(url: URL) async throws -> String {
-        // 转写语言跟随系统首选语言：中文 → zh-CN，其余 → en-US；不支持则退到另一个。
-        let preferZH = Locale.preferredLanguages.first?.lowercased().hasPrefix("zh") == true
+        // UX v3 §10.5：转写语言取 `SpeechLanguage.current`（与界面语言解耦；默认由系统/键盘语言推断一次）；不支持则退到另一个。
+        let preferZH = SpeechLanguage.current == .zhCN
         let candidates = preferZH ? ["zh-CN", "en-US"] : ["en-US", "zh-CN"]
         var resolved: Locale?
         for id in candidates {

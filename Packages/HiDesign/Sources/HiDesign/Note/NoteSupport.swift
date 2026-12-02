@@ -1,11 +1,13 @@
+import HiCore
 import SwiftUI
 import UIKit
 
 // MARK: - 本地化（String Catalog 表 "HiDesign"）
 
 /// 取 HiDesign 表内文案。源码写英文，译文在 Resources/HiDesign.xcstrings（en + zh-Hans）。
+/// UX v3：经 `AppLanguage` 自管 lproj 查表（`Bundle.module.hi`），随 App 内语言实时切换，与系统语言无关。
 func hiL(_ key: String.LocalizationValue) -> String {
-    String(localized: key, table: "HiDesign", bundle: .module)
+    String(localized: key, table: "HiDesign", bundle: Bundle.module.hi, locale: .hi)
 }
 
 // MARK: - 触感（§7.1）

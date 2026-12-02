@@ -1,4 +1,5 @@
 #if DEBUG
+import HiCore
 import HiDesign
 import SwiftUI
 import UIKit
@@ -7,7 +8,7 @@ import UIKit
 // 加 `-HiGalleryBottom` 则滚到页面底部（截图第二屏）。
 // 便笺组件（HiDesign/Note）在所有状态下的画廊。调试页：示例文案用 L(en, zh) 按系统语言取，不进 String Catalog。
 
-private let isZh = Locale.current.language.languageCode?.identifier == "zh"
+private var isZh: Bool { LanguageModel.shared.current == .zhHans }
 private func L(_ en: String, _ zh: String) -> String { isZh ? zh : en }
 private func at(_ h: Int, _ m: Int, day: Int = 2, month: Int = 12) -> Date {
     Calendar.current.date(from: DateComponents(year: 2026, month: month, day: day, hour: h, minute: m)) ?? Date()

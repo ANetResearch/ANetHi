@@ -8,12 +8,12 @@ import UIKit
 
 /// 取 Note 表内文案。带参数的用 `nF`（键里写 `%lld` / `%@`）。
 func nL(_ key: String.LocalizationValue, comment: StaticString = "") -> String {
-    String(localized: key, table: "Note", comment: comment)
+    String(localized: key, table: "Note", bundle: .main.hi, locale: .hi, comment: comment)
 }
 
 /// 带格式参数：键为带 `%lld` / `%@` 的英文原文（字面量，不做字符串插值，便于 xcstrings 对键）。
 func nF(_ key: String.LocalizationValue, _ args: CVarArg...) -> String {
-    String(format: String(localized: key, table: "Note"), locale: Locale.current, arguments: args)
+    String(format: String(localized: key, table: "Note", bundle: .main.hi, locale: .hi), locale: .hi, arguments: args)
 }
 
 // MARK: - 模型 → HiDesign 映射
@@ -86,7 +86,7 @@ struct DaySection: Identifiable {
 // MARK: - 文案生成
 
 enum NoteFormat {
-    static func zh() -> Bool { Locale.current.language.languageCode?.identifier == "zh" }
+    static func zh() -> Bool { LanguageModel.shared.current == .zhHans }
 
     /// 折叠日摘要 `3 语音 4 截图`（来自 SQL 聚合的计数）。
     static func daySummary(_ c: DayCounts) -> String? {

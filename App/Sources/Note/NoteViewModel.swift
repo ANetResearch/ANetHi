@@ -300,7 +300,7 @@ final class NoteViewModel {
 
     // MARK: 语音
 
-    func mic(_ g: MicGesture) {
+    func mic(_ g: HiMicGesture) {
         switch g {
         case .tap:
             if model.showTell.isRecording { model.showTell.stop() }

@@ -1,3 +1,4 @@
+import HiCore
 import SwiftUI
 
 /// 便笺字体角色（§2.2）：两种声音——你 = Sans 墨色；Hi = Mono 灰。mono 仅用于 margin / stamp / time / ID。
@@ -5,7 +6,7 @@ import SwiftUI
 public enum HiTextRole: Sendable {
     case note, noteStrong, answer, margin, stamp, time
 
-    static var isChinese: Bool { Locale.current.language.languageCode?.identifier == "zh" }
+    static var isChinese: Bool { LanguageModel.shared.current == .zhHans }
 
     var size: CGFloat {
         switch self {

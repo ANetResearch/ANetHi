@@ -1,4 +1,5 @@
 import Foundation
+import HiCore
 
 /// 模型接口的两大系：OpenAI Chat Completions 兼容（DeepSeek、Qwen、Kimi、vLLM、Ollama…）与 Anthropic Messages 兼容。
 public enum LLMFlavor: String, Codable, Sendable, CaseIterable {
@@ -37,9 +38,9 @@ public enum LLMError: Error, CustomStringConvertible {
     case notConfigured, http(Int, String), decode(String)
     public var description: String {
         switch self {
-        case .notConfigured: String(localized: "Model not configured", bundle: .module, comment: "Error: no LLM API key/config set")
-        case .http(let c, let b): String(localized: "HTTP \(c): \(String(b.prefix(200)))", bundle: .module, comment: "Error: model server returned an HTTP error. First argument is the status code, second is the response body excerpt.")
-        case .decode(let s): String(localized: "Parse failed: \(String(s.prefix(200)))", bundle: .module, comment: "Error: could not parse the model response. Argument is a response excerpt.")
+        case .notConfigured: String(localized: "Model not configured", bundle: Bundle.module.hi, locale: .hi, comment: "Error: no LLM API key/config set")
+        case .http(let c, let b): String(localized: "HTTP \(c): \(String(b.prefix(200)))", bundle: Bundle.module.hi, locale: .hi, comment: "Error: model server returned an HTTP error. First argument is the status code, second is the response body excerpt.")
+        case .decode(let s): String(localized: "Parse failed: \(String(s.prefix(200)))", bundle: Bundle.module.hi, locale: .hi, comment: "Error: could not parse the model response. Argument is a response excerpt.")
         }
     }
 }

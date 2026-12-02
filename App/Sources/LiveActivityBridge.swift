@@ -122,13 +122,13 @@ final class LiveActivityBridge {
         var names: [String: String?] = [:]
         for t in running {
             let step = t.steps.last(where: { $0.state == .running || $0.state == .waiting })?.title ?? t.steps.last?.title ?? t.title
-            want[t.id] = .init(phase: .running, stage: String(localized: "Running", comment: "Live Activity stage"), text: step,
+            want[t.id] = .init(phase: .running, stage: String(localized: "Running", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: step,
                                autopilotUntil: autopilot(hub, t.id, now))
             names[t.id] = t.agent
         }
         for a in waiting.sorted(by: { $0.createdAt < $1.createdAt }) {     // 同任务多次审批合并为最新一条
             let t = hub.task(a.taskID)
-            want[a.taskID] = .init(phase: .approve, stage: String(localized: "Waiting for you", comment: "Live Activity stage"), text: a.summary,
+            want[a.taskID] = .init(phase: .approve, stage: String(localized: "Waiting for you", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: a.summary,
                                    risk: a.risk, approvalID: a.id, expiresAt: a.expiresAt, autopilotUntil: autopilot(hub, a.taskID, now))
             names[a.taskID] = t?.agent
         }

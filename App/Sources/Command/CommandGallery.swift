@@ -7,7 +7,7 @@ import SwiftUI
 // 页：draft queued running done failed approve-low approve-high approve-expired approve-denied trust-picker trust-t3 tray
 // 样例文案（任务标题等「用户数据」）用 L(en, zh) 按系统语言取，不进 String Catalog；界面文案全部来自 Command 表。
 
-private let isZh = Locale.current.language.languageCode?.identifier == "zh"
+private var isZh: Bool { LanguageModel.shared.current == .zhHans }
 private func L(_ en: String, _ zh: String) -> String { isZh ? zh : en }
 
 enum CommandGalleryRoute {

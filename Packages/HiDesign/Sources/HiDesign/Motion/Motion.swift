@@ -15,6 +15,8 @@ public enum Motion {
     public static let snappy = Animation.spring(response: 0.307, dampingFraction: 0.73)
     public static let smooth = Animation.spring(response: 0.482, dampingFraction: 1.0)
     public static let bouncy = Animation.spring(response: 0.363, dampingFraction: 0.40)
+    /// UX v3 M2「发送起飞」：输入行文字抬进对话（response 0.38 / damping 0.86）。
+    public static let lift = Animation.spring(response: 0.38, dampingFraction: 0.86)
     public static let blurSm: CGFloat = 2, blurMd: CGFloat = 3, blurLg: CGFloat = 8
 }
 

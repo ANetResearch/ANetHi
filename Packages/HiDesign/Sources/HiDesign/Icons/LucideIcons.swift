@@ -87,6 +87,7 @@ extension LucideIcon {
     public static let arrowDown = LucideIcon(name: "arrow-down", subpaths: [LucideSubpath(closed: false, pts: [12,5,12,9.6667,12,14.3333,12,19]),LucideSubpath(closed: false, pts: [19,12,16.6667,14.3333,14.3333,16.6667,12,19,9.6667,16.6667,7.3333,14.3333,5,12])])
     public static let arrowUpRight = LucideIcon(name: "arrow-up-right", subpaths: [LucideSubpath(closed: false, pts: [7,7,10.3333,7,13.6667,7,17,7,17,10.3333,17,13.6667,17,17]),LucideSubpath(closed: false, pts: [7,17,10.3333,13.6667,13.6667,10.3333,17,7])])
     public static let smile = LucideIcon(name: "smile", subpaths: [LucideSubpath(closed: false, pts: [15,10,15,9.6667,15,9.3333,15,9]),LucideSubpath(closed: false, pts: [16.472,15,15.3338,16.2722,13.7075,16.9993,12.0005,16.9993,10.2935,16.9993,8.6672,16.2722,7.529,15]),LucideSubpath(closed: false, pts: [9,10,9,9.6667,9,9.3333,9,9]),LucideSubpath(closed: true, pts: [22,12,22,17.5228,17.5228,22,12,22,6.4772,22,2,17.5228,2,12,2,6.4772,6.4772,2,12,2,17.5228,2,22,6.4772,22,12])])
+    public static let panelRight = LucideIcon(name: "panel-right", subpaths: [LucideSubpath(closed: true, pts: [5,3,9.6667,3,14.3333,3,19,3,20.1046,3,21,3.8954,21,5,21,9.6667,21,14.3333,21,19,21,20.1046,20.1046,21,19,21,14.3333,21,9.6667,21,5,21,3.8954,21,3,20.1046,3,19,3,14.3333,3,9.6667,3,5,3,3.8954,3.8954,3,5,3]),LucideSubpath(closed: false, pts: [15,3,15,9,15,15,15,21])])
 
     public static let all: [String: LucideIcon] = [
         "hi": .hi,
@@ -173,5 +174,6 @@ extension LucideIcon {
         "arrowDown": .arrowDown,
         "arrowUpRight": .arrowUpRight,
         "smile": .smile,
+        "panelRight": .panelRight,
     ]
 }

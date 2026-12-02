@@ -29,6 +29,19 @@ enum StreamFixtures {
         NoteStore(vault: makeVault("empty"), calendar: .current)
     }
 
+    #if DEBUG
+    /// `-HiFixture` 的名字 -> 夹具库（UX v3 §13.8）。WP1 在此补全 `dense-day` / `six-months`（含周摘要）等。
+    @MainActor static func named(_ name: String) -> NoteStore {
+        switch name {
+        case "dense-day", "every-state", "waiting-low", "waiting-high", "unpaired", "paired-demo": everyState()
+        case "first-run": NoteDebug.firstRun()
+        case "large", "six-months": large(now: referenceNow)
+        case "empty": empty()
+        default: NoteDebug.typicalDay()      // typical-day
+        }
+    }
+    #endif
+
     /// 每种条一份的静态列表（`window` 的结果，按流顺序）。
     static func everyStateEntries() async -> [StreamEntry] {
         await everyState().window(around: referenceNow, filter: .all).entries

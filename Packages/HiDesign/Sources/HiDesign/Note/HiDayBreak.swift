@@ -1,3 +1,4 @@
+import HiCore
 import SwiftUI
 
 /// 折线日页眉（§5.2）：虚线横贯 + 居中 mono 日期与条数；兼作 sticky 导航与日历下拉入口。
@@ -14,22 +15,24 @@ public struct HiDayBreak: View {
         self.date = date; self.count = count; self.folded = folded; self.summary = summary; self.onTap = onTap
     }
 
-    private static var zh: Bool { Locale.current.language.languageCode?.identifier == "zh" }
+    private static var zh: Bool { LanguageModel.shared.current == .zhHans }
+    /// 日期一律按界面语言格式化（UX v3 §10.3 第 5 条）。
+    private static func f(_ date: Date, _ style: Date.FormatStyle) -> String { date.formatted(style.locale(.hi)) }
 
     /// `TUE 02 DEC` / `周二 12月2日`（展开态）。
     static func longTitle(_ date: Date) -> String {
         if zh {
-            return date.formatted(.dateTime.weekday(.abbreviated)) + " " + date.formatted(.dateTime.month(.defaultDigits).day())
+            return Self.f(date, .dateTime.weekday(.abbreviated)) + " " + Self.f(date, .dateTime.month(.defaultDigits).day())
         }
-        let wd = date.formatted(.dateTime.weekday(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
-        let mo = date.formatted(.dateTime.month(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
+        let wd = Self.f(date, .dateTime.weekday(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
+        let mo = Self.f(date, .dateTime.month(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
         return String(format: "%@ %02d %@", wd, Calendar.current.component(.day, from: date), mo)
     }
 
     /// `NOV 28` / `11月28日`（折叠态）。
     static func shortTitle(_ date: Date) -> String {
-        if zh { return date.formatted(.dateTime.month(.defaultDigits).day()) }
-        let mo = date.formatted(.dateTime.month(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
+        if zh { return Self.f(date, .dateTime.month(.defaultDigits).day()) }
+        let mo = Self.f(date, .dateTime.month(.abbreviated)).uppercased().replacingOccurrences(of: ".", with: "")
         return "\(mo) \(Calendar.current.component(.day, from: date))"
     }
 
@@ -44,7 +47,7 @@ public struct HiDayBreak: View {
     }
 
     private var spoken: String {
-        date.formatted(.dateTime.weekday(.wide).month(.wide).day()) + ", " + countText
+        Self.f(date, .dateTime.weekday(.wide).month(.wide).day()) + ", " + countText
             + (summary.map { ", " + $0 } ?? "")
     }
 

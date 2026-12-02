@@ -3,7 +3,7 @@ import SwiftUI
 // MARK: - 模型
 
 /// 主按钮（mic）手势语义（§5.4）：轻点 = 开始并**锁定**；按住 = 按住说话，松手结束；左滑取消，上滑锁定。
-public enum MicGesture: Sendable, Equatable {
+public enum HiMicGesture: Sendable, Equatable {
     case tap            // 轻点：idle → 开始并锁定；录音中 → 停止
     case holdBegan      // 按住 ≥0.28s：开始录音（未锁定）
     case holdEnded      // 未锁定时松手：结束并保存
@@ -125,7 +125,7 @@ public struct HiComposer: View {
     @Binding var mode: Mode
     let level: Float
     let elapsed: TimeInterval
-    let onMic: (MicGesture) -> Void
+    let onMic: (HiMicGesture) -> Void
     let onSend: () -> Void
     let onAsk: () -> Void
     let onPlus: (PlusVerb) -> Void
@@ -151,7 +151,7 @@ public struct HiComposer: View {
     @State private var suppressNewline = false
 
     public init(text: Binding<String>, mode: Binding<Mode>, level: Float, elapsed: TimeInterval,
-                onMic: @escaping (MicGesture) -> Void, onSend: @escaping () -> Void, onAsk: @escaping () -> Void,
+                onMic: @escaping (HiMicGesture) -> Void, onSend: @escaping () -> Void, onAsk: @escaping () -> Void,
                 onPlus: @escaping (PlusVerb) -> Void, pasteChip: PasteChipModel?, chips: [ParseChip],
                 attachments: [HiAttachment] = [], attachLimitReached: Bool = false,
                 showsAgentChip: Bool = false, onAgent: (() -> Void)? = nil,

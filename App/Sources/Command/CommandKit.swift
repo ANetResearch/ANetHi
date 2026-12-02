@@ -5,7 +5,7 @@ import SwiftUI
 // WP4 共用的小零件：取串、章映射、步骤图标、风险刻度、键值行。仅在 Command/ 内使用。
 
 /// 取 Command 表内文案（源码写英文，译文在 App/Resources/Command.xcstrings，en + zh-Hans）。
-nonisolated func cL(_ key: String.LocalizationValue) -> String { String(localized: key, table: "Command") }
+nonisolated func cL(_ key: String.LocalizationValue) -> String { String(localized: key, table: "Command", bundle: .main.hi, locale: .hi) }
 
 enum CKFormat {
     /// `周五 12-05` / `Fri 12-05`。

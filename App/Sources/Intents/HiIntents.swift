@@ -55,7 +55,7 @@ struct AskHiIntent: AppIntent {
     @MainActor
     func perform() async throws -> some IntentResult & ReturnsValue<String> & ProvidesDialog & ShowsSnippetView {
         let raw = await HiRuntime.shared.ask?(question)
-        let answer = (raw?.isEmpty == false ? raw : nil) ?? String(localized: "Nothing found in your memories yet.", comment: "Siri answer when Ask finds nothing")
+        let answer = (raw?.isEmpty == false ? raw : nil) ?? String(localized: "Nothing found in your memories yet.", bundle: .main.hi, locale: .hi, comment: "Siri answer when Ask finds nothing")
         let short = HiIntentSupport.shorten(answer, to: 280)
         return .result(value: short, dialog: IntentDialog(stringLiteral: short), view: AskSnippet(answer: short, question: question))
     }
