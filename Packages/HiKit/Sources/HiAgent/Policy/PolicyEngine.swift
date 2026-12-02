@@ -40,8 +40,10 @@ public enum PolicyEngine {
         return .allow
     }
 
-    public static func approvalID(tool: String, args: JSONObject) -> String {
-        "appr_" + String(Digest.sha256Hex(tool + "\n" + JSONValue.object(args).canonicalString).prefix(24))
+    /// Bound to the run and the tool call as well as the arguments: a replay of the same call finds its own decision, but a later call
+    /// (same run or another) with identical arguments always asks again. Only grants (`ApprovalPolicy`) outlive a call.
+    public static func approvalID(runID: String, toolCallID: String, tool: String, args: JSONObject) -> String {
+        "appr_" + String(Digest.sha256Hex(runID + "\n" + toolCallID + "\n" + tool + "\n" + JSONValue.object(args).canonicalString).prefix(24))
     }
 }
 
@@ -103,7 +105,7 @@ public extension PolicyEngine {
             case .needsApproval(var spec):
                 var preview = JSONValue.object(call.args).canonicalString
                 if tool.name == "send_task", let id = call.args["task_id"]?.stringValue, let t = await host.task(id) { preview = t.title; spec.summary = "Send task to " + (t.agent ?? "an agent") }
-                let id = approvalID(tool: tool.name, args: call.args)
+                let id = approvalID(runID: ctx.runID, toolCallID: call.toolCall.id, tool: tool.name, args: call.args)
                 switch await flow.resolve(id: id, spec: spec, runID: ctx.runID, goal: ctx.goal, trustCap: ctx.trustCap, preview: preview) {
                 case .allowed: return .allow
                 case .denied: return .block(reason: "Not approved by user")

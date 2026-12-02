@@ -60,7 +60,7 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
                     let hub = HarnessHost.shared.kernelHub()
                     return try? HiKernelFactory.make(directory: HiPaths.harnessDirectory(), vault: hub.vault, host: CommandHubHost(hub: hub),
                                                      auth: HarnessHost.gatewayAuth, transport: HarnessHost.modelTransport,
-                                                     configuration: HarnessHost.kernelConfiguration)
+                                                     configuration: HarnessHost.kernelConfiguration, privacy: HarnessHost.privacyProvider)
                 }
                 guard let k = made else { return nil }
                 lock.withLock {

@@ -1,3 +1,4 @@
+import HiAgent
 import HiCore
 import SwiftUI
 
@@ -6,6 +7,12 @@ enum CommandBootstrap {
     @MainActor static func start(model: AppModel) {
         HarnessHost.shared.configure(vault: model.vault)
         HarnessHost.llmConfigProvider = { [weak model] in await MainActor.run { model?.settings.llmConfig } }
+        let privacy = model.privacy
+        HarnessHost.privacyProvider = {
+            // UserDefaults is thread-safe; the key and its default (on) are HiSettings.allowSensitive's.
+            let allow = UserDefaults.standard.object(forKey: "privacy.allowSensitive") as? Bool ?? true
+            return HiKernelFactory.PrivacyInputs(policy: SensitivePolicy(sendRedactedSensitive: allow), detectors: privacy.detectors())
+        }
         let hub = HarnessHost.shared.adoptHub { CommandHub(vault: model.vault, client: makeClient(vault: model.vault), texts: CommandStrings.texts) }
         hub.onChange = { [weak model] days in
             guard let model else { return }

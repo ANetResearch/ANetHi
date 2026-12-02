@@ -109,6 +109,10 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         return c
     }
 
+    /// Read at the start of every run (like `gatewayAuth`): the owner's "send redacted sensitive text" toggle and the on-device detectors.
+    /// Set by `CommandBootstrap`; until then the safe defaults (regex only, the product default for the toggle).
+    nonisolated(unsafe) static var privacyProvider: @Sendable () -> HiKernelFactory.PrivacyInputs = { HiKernelFactory.PrivacyInputs() }
+
     static var kernelConfiguration: HiKernelFactory.Configuration { HiKernelFactory.Configuration() }
 
     static var modelTransport: HTTPTransport {

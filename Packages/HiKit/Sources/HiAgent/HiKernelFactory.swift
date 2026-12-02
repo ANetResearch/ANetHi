@@ -12,14 +12,22 @@ public enum HiKernelFactory {
         public init() {}
     }
 
+    /// What the privacy guard is built from, read once per run (like `auth`): the owner's Settings toggle and the on-device detectors.
+    public struct PrivacyInputs: Sendable {
+        public var policy: SensitivePolicy
+        public var detectors: [any PrivacyDetector]
+        public init(policy: SensitivePolicy = .init(), detectors: [any PrivacyDetector] = [RegexDetector()]) { self.policy = policy; self.detectors = detectors }
+    }
+
     /// `auth` reads the user's LLM settings on each request (never cached, never logged).
     public static func make(directory: URL, vault: Vault, host: any HiHost, auth: @escaping GatewayAuth, transport: @escaping HTTPTransport = DeepSeekProvider.urlSessionTransport(),
-                            configuration: Configuration = .init(), clock: @escaping @Sendable () -> Date = { Date() }) throws -> HarnessKernel {
+                            configuration: Configuration = .init(), privacy: @escaping @Sendable () -> PrivacyInputs = { PrivacyInputs() }, clock: @escaping @Sendable () -> Date = { Date() }) throws -> HarnessKernel {
         let database = try HarnessDatabase(url: directory.appendingPathComponent("harness.sqlite"))
         let signals = SignalStore(database: database, clock: clock)
         let wakes = WakeScheduler(database: database, clock: clock)
         let provider = DeepSeekProvider(auth: auth, transport: transport)
         let cfg = configuration
+        let guards = GuardCache()
         @Sendable func env(_ ctx: RunContext) -> HiToolEnv { HiToolEnv(vault: vault, host: host, signals: signals, wakes: wakes, clock: clock, run: ctx, sendTaskReplaySafe: cfg.sendTaskReplaySafe) }
         let services = KernelServices(
             tools: { ctx in HiToolSet.make(env(ctx)) },
@@ -29,16 +37,15 @@ public enum HiKernelFactory {
             },
             stream: { ctx in
                 // One redaction table per harness session; the guard is the only road to the provider.
-                let guardBox = GuardBox(database: database, sessionID: ctx.sessionID)
-                return { model, context, options in
-                    guard let g = guardBox.guardValue else {
-                        return AsyncStream { c in c.yield(.error(.error, AssistantMessage(provider: model.provider, model: model.id, stopReason: .error, errorMessage: "outbound_blocked"))); c.finish() }
-                    }
-                    return await g.streamFn { m, t, o in await provider.stream(model: m, transcript: t, options: o) }(model, context, options)
-                }
+                let guardBox = guards.box(for: ctx, database: database, privacy: privacy, refresh: true)
+                return guardedStream(guardBox, provider: provider)
+            },
+            summarizer: { ctx in
+                // Compaction summaries go through the same guard (same redaction table) as every other request (spec 8.5).
+                makeSummarizer(guardBox: guards.box(for: ctx, database: database, privacy: privacy), provider: provider, model: cfg.model)
             },
             effectiveTrust: { ctx in await effective(ctx, host: host) },
-            runEnded: { ctx, _ in await host.retireRunTask(runID: ctx.runID, now: clock()) })
+            runEnded: { ctx, _ in guards.release(ctx); await host.retireRunTask(runID: ctx.runID, now: clock()) })
         var kc = HarnessKernelConfig(model: cfg.model)
         kc.thinking = cfg.thinking
         return HarnessKernel(database: database, services: services, config: kc, clock: clock)
@@ -53,6 +60,55 @@ public enum HiKernelFactory {
 
     final class GuardBox: @unchecked Sendable {
         let guardValue: RedactingRequestGuard?
-        init(database: HarnessDatabase, sessionID: String) { guardValue = try? RedactingRequestGuard(database: database, sessionID: sessionID) }
+        init(database: HarnessDatabase, sessionID: String, privacy: PrivacyInputs = PrivacyInputs()) {
+            guardValue = try? RedactingRequestGuard(database: database, sessionID: sessionID, policy: privacy.policy, detectors: privacy.detectors)
+        }
     }
+
+    /// One guard per run, shared by the loop's requests and the compaction summarizer, so both use one redaction table and the settings read at run start.
+    final class GuardCache: @unchecked Sendable {
+        private let lock = NSLock()
+        private var boxes: [String: GuardBox] = [:]
+        /// `refresh` (a new drive of the run) rebuilds the guard so the settings are read again; the redaction table is restored from `h_redaction`.
+        func box(for ctx: RunContext, database: HarnessDatabase, privacy: @Sendable () -> PrivacyInputs, refresh: Bool = false) -> GuardBox {
+            lock.withLock {
+                if !refresh, let b = boxes[ctx.runID] { return b }
+                let b = GuardBox(database: database, sessionID: ctx.sessionID, privacy: privacy())
+                boxes[ctx.runID] = b
+                return b
+            }
+        }
+        func release(_ ctx: RunContext) { lock.withLock { boxes[ctx.runID] = nil } }
+    }
+
+    static func guardedStream(_ guardBox: GuardBox, provider: DeepSeekProvider) -> StreamFn {
+        { model, context, options in
+            guard let g = guardBox.guardValue else {
+                return AsyncStream { c in c.yield(.error(.error, AssistantMessage(provider: model.provider, model: model.id, stopReason: .error, errorMessage: "outbound_blocked"))); c.finish() }
+            }
+            return await g.streamFn { m, t, o in await provider.stream(model: m, transcript: t, options: o) }(model, context, options)
+        }
+    }
+
+    /// The Compactor's request carries the whole serialized conversation in `prompt`; it goes out as one user message through the guard.
+    static func makeSummarizer(guardBox: GuardBox, provider: DeepSeekProvider, model: ModelInfo) -> Summarizer {
+        makeSummarizer(stream: guardedStream(guardBox, provider: provider), model: model)
+    }
+
+    static func makeSummarizer(stream: @escaping StreamFn, model: ModelInfo) -> Summarizer {
+        { _, prompt in
+            let context = TranscriptContext(messages: [.system(SystemMessage(content: "You summarize conversations so work can continue. Follow the requested format exactly.")),
+                                                       .user(UserMessage(text: prompt))], tools: [])
+            var opts = StreamOptions(); opts.maxTokens = 2048
+            for await e in await stream(model, context, opts) {
+                switch e {
+                case .done(_, let m): return (m.text, m.usage)
+                case .error(_, let m): throw SummarizerError.failed(m.errorMessage ?? "summary_failed")
+                default: continue
+                }
+            }
+            throw SummarizerError.failed("summary_incomplete")
+        }
+    }
+    enum SummarizerError: Error { case failed(String) }
 }

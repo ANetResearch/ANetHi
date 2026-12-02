@@ -111,6 +111,19 @@ final class HubRig {
         guard case .allow = await gate(call) else { Issue.record("expected allow"); return }
     }
 
+    @MainActor @Test func aDecisionDoesNotLeakToALaterCallWithTheSameArguments() async throws {
+        let rig = try HubRig(); let ctx = rig.ctx()
+        let draft = rig.hub.draftTask(from: nil, text: "email the report")
+        func call(_ cid: String) -> BeforeToolCallContext { BeforeToolCallContext(assistantMessage: AssistantMessage(), toolCall: ToolCall(id: cid, name: "send_task", arguments: ["task_id": .string(draft.id)]), args: ["task_id": .string(draft.id)], context: AgentContext()) }
+        let gate = PolicyEngine.gate(ctx: ctx, tools: rig.tools(ctx), host: rig.host, signals: rig.signals, clock: { rig.clock.now }, effectiveTrust: { .askEveryStep })
+        rig.hub.setApprovalObserver(SignalObserver(signals: rig.signals))
+        guard case .park(.signal(let k1, _, _)) = await gate(call("c1")) else { Issue.record("park"); return }
+        _ = await rig.hub.resolve(String(k1[0].dropFirst(9)), .allow, scope: .once)
+        guard case .allow = await gate(call("c1")) else { Issue.record("the same call is allowed after the decision"); return }
+        guard case .park(.signal(let k2, _, _)) = await gate(call("c2")) else { Issue.record("a later identical call must ask again"); return }
+        #expect(k2 != k1)
+    }
+
     @MainActor @Test func denialAndExpiryBlock() async throws {
         let rig = try HubRig(); let ctx = rig.ctx()
         let d1 = rig.hub.draftTask(from: nil, text: "a"), d2 = rig.hub.draftTask(from: nil, text: "b")
