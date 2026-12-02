@@ -37,8 +37,28 @@ public final class RedactingRequestGuard: @unchecked Sendable {
         let tools = context.tools
         let s = session
         return RedactedTranscript(messages: out, tools: tools, findingCount: session.snapshot.count) { body in
-            do { try s.verifyOutbound([body]) } catch let v as OutboundViolation { throw OutboundBlocked.blocked(kind: v.kind.rawValue) }
+            // The raw body has quotes, backslashes and newlines JSON-escaped (twice inside a tool call's `arguments`), so a known original with any of
+            // them would slip past a plain `contains`: the decoded strings are checked as well.
+            do { try s.verifyOutbound([body] + Self.decodedStrings(body)) } catch let v as OutboundViolation { throw OutboundBlocked.blocked(kind: v.kind.rawValue) }
         }
+    }
+
+    /// Every string in a JSON body, and, for strings that are themselves JSON objects or arrays (tool-call arguments), the strings inside those.
+    static func decodedStrings(_ body: String, depth: Int = 0) -> [String] {
+        guard depth < 4, let data = body.data(using: .utf8), let root = try? JSONSerialization.jsonObject(with: data, options: [.fragmentsAllowed]) else { return [] }
+        var out: [String] = []
+        func walk(_ x: Any) {
+            switch x {
+            case let s as String:
+                out.append(s)
+                if let f = s.first, f == "{" || f == "[" { out.append(contentsOf: decodedStrings(s, depth: depth + 1)) }
+            case let a as [Any]: a.forEach(walk)
+            case let d as [String: Any]: d.values.forEach(walk)
+            default: break
+            }
+        }
+        walk(root)
+        return out
     }
 
     private func redact(_ m: Message) async throws -> Message {

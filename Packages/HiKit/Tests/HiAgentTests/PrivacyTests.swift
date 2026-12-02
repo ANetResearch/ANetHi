@@ -105,6 +105,24 @@ private func wireJSON(_ t: RedactedTranscript) -> String {
         #expect(texts[1] == "call ⟦PHONE_1⟧", "contact kinds are not sensitive categories")
     }
 
+    @Test func theOutboundCheckSeesKnownOriginalsThatJSONEscapingHides() async throws {
+        struct Pem: PrivacyDetector {
+            var id: DetectorID { .financeModel }
+            func detect(_ text: String) async throws -> [PrivacySpan] {
+                let ns = text as NSString; let r = ns.range(of: "BEGIN\nabc \"q\" xyz")
+                return r.location == NSNotFound ? [] : [PrivacySpan(range: r.location..<(r.location + r.length), kind: .secret, source: .financeModel)]
+            }
+        }
+        let db = try HarnessDatabase(url: nil)
+        let g = try makeGuard(db, detectors: [RegexDetector(), Pem()])
+        let t = try await g.prepare(TranscriptContext(messages: [.user(UserMessage(text: "key BEGIN\nabc \"q\" xyz end"))], tools: []))
+        // a body that still carries the original: plain, and inside a tool call's arguments string (escaped twice)
+        let args = String(decoding: try JSONSerialization.data(withJSONObject: ["k": "BEGIN\nabc \"q\" xyz"]), as: UTF8.self)
+        let body = String(decoding: try JSONSerialization.data(withJSONObject: ["messages": [["tool_calls": [["function": ["arguments": args]]]]]]), as: UTF8.self)
+        #expect(!body.contains("BEGIN\nabc"), "the raw body hides the original behind escapes")
+        #expect(throws: (any Error).self) { try t.verifyBody(body) }
+    }
+
     @Test func responseSideRehydratesTextAndToolArguments() async throws {
         let db = try HarnessDatabase(url: nil)
         let g = try makeGuard(db)
