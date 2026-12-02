@@ -32,10 +32,11 @@ enum StreamFixtures {
     #if DEBUG
     /// `-HiFixture` 的名字 -> 夹具库（UX v3 §13.8）。WP1 在此补全 `dense-day` / `six-months`（含周摘要）等。
     @MainActor static func named(_ name: String) -> NoteStore {
-        switch name {
-        case "dense-day", "every-state", "waiting-low", "waiting-high", "unpaired", "paired-demo": everyState()
+        if ThreadFixtures.names.contains(name) { return ThreadFixtures.store(name) }
+        return switch name {
+        case "every-state": everyState()
         case "first-run": NoteDebug.firstRun()
-        case "large", "six-months": large(now: referenceNow)
+        case "large", "five-thousand": large(now: referenceNow)
         case "empty": empty()
         default: NoteDebug.typicalDay()      // typical-day
         }
