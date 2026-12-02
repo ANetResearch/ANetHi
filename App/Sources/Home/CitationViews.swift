@@ -96,6 +96,7 @@ struct SourcesBlock: View {
                     }
                 }
             }
+            .padding(.leading, -12)      // 幽灵按钮自带 12 pt 内边距：文字与上面的来源行共用左边
             .accessibilityLabel(V4.home("sent.title"))
             Spacer(minLength: 0)
         }

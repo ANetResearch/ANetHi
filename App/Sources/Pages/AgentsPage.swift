@@ -96,6 +96,7 @@ struct AgentsPage: View {
                 MorphIcon(asTable ? .chartNoAxesColumn : .table2, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table")).foregroundStyle(Color.sh.mutedForeground)
             }
+            .padding(.leading, -12)      // 幽灵按钮自带 12 pt 内边距：与上面的标签共用左边
             .accessibilityLabel(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table"))
         }
     }
