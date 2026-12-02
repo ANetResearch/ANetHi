@@ -9,10 +9,20 @@ enum LiveSpeechScript {
     enum Step: Sendable { case volatile(String), final(String), fail }
     struct Entry: Sendable { var t: Double; var step: Step }
 
-    static let names = ["kv-cache", "fail-midway", "en-only"]
+    static let names = ["kv-cache", "fail-midway", "en-only", "long-60s-en", "long-60s-zh", "short-en"]
 
     static func entries(_ name: String) -> [Entry] {
         switch name {
+        case "short-en":
+            return [
+                .init(t: 0.4, step: .volatile("Remind me")),
+                .init(t: 0.9, step: .volatile("Remind me to call Aria")),
+                .init(t: 1.5, step: .volatile("Remind me to call Aria about the con")),
+            ]
+        case "long-60s-en":
+            return longScript(enLong, step: 2)
+        case "long-60s-zh":
+            return longScript(zhLong, step: 4)
         case "en-only":
             return [
                 .init(t: 0.4, step: .volatile("Okay")),
@@ -43,6 +53,44 @@ enum LiveSpeechScript {
             ]
         }
     }
+
+    /// 60 秒口述：每句分段变长（易变），句末定稿；最后一句停在易变态（尾巴还没定）。
+    static func longScript(_ sentences: [String], step: Int) -> [Entry] {
+        var out: [Entry] = []
+        var t = 0.4
+        let total = sentences.count
+        for (i, sent) in sentences.enumerated() {
+            let units: [String] = sent.contains(" ") && !sent.unicodeScalars.contains(where: { $0.value > 0x2E80 })
+                ? sent.split(separator: " ").map(String.init) : sent.map(String.init)
+            let join = units.count > 0 && sent.contains(" ") && !sent.unicodeScalars.contains(where: { $0.value > 0x2E80 }) ? " " : ""
+            var k = step
+            while k < units.count { out.append(.init(t: t, step: .volatile(units[..<k].joined(separator: join)))); t += 0.7; k += step }
+            if i < total - 1 { out.append(.init(t: t, step: .final(sent + (join.isEmpty ? "" : " ")))); t += 0.5 }
+            else { out.append(.init(t: t, step: .volatile(sent.dropLast(units.count > 3 ? 1 : 0).description))); t += 0.4 }
+        }
+        return out
+    }
+
+    static let enLong = [
+        "Okay so I want to get this down before I forget it, because the call with Aria went longer than I planned.",
+        "She said the contract deadline moves to Friday, and that the final numbers will arrive on Thursday morning.",
+        "I should read clause nine again before the review, because the renewal terms changed from twelve months to twenty four.",
+        "Also remind me to ask whether the deposit goes to the old account or the new one, since the email mentioned both.",
+        "The review on Friday is at two in the afternoon, and Marcus wants to join, so I need to forward him the signed copy.",
+        "One more thing, the cost table for Mia is still open, and she wants it by the end of next week.",
+        "If the numbers change on Thursday, I will call Aria before the review instead of waiting, and I will write down what she says.",
+        "And finally, I keep thinking that we should stop sending drafts by email, and put everything in one place.",
+    ]
+    static let zhLong = [
+        "好的，我想趁还没忘记先记下来，因为和 Aria 的电话比我预想的要长。",
+        "她说合同的截止日期改到了周五，最终的数字会在周四早上发过来。",
+        "评审之前我应该再读一遍第九条，因为续约期限从十二个月改成了二十四个月。",
+        "另外提醒我问一下定金是打到旧账号还是新账号，因为邮件里两个都提到了。",
+        "周五的评审在下午两点，马库斯想参加，所以我得把签字版转发给他。",
+        "还有一件事，给小米的成本表还没做完，她希望下周末之前拿到。",
+        "如果周四的数字有变化，我会在评审之前直接给 Aria 打电话，而不是干等着，并且把她说的话记下来。",
+        "最后，我一直觉得我们不应该再用邮件发草稿了，应该把所有东西放在一个地方。",
+    ]
 
     /// 脚本播到 `t` 秒时的状态（确定性，截图用）。
     static func state(_ name: String, at t: Double) -> (text: StableText, failed: Bool) {

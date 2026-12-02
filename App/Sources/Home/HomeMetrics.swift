@@ -1,0 +1,40 @@
+import HiCore
+import HiDesign
+import SwiftUI
+
+/// UX v4 Home 的版面常数（规格 2.2 / 3.1）。所有数值都是 428 x 926（iPhone 13 Pro Max）下的值；
+/// 版面用安全区相对规则，所以其它机型按同一规则跟随。
+nonisolated enum HomeMetrics {
+    /// 正文水平边距（Stage / Trace 文字 x 24..404）。
+    static let gutter: CGFloat = 24
+    /// 输入区 / 顶栏的边距。
+    static let chromeInset: CGFloat = 16
+    static let topBarHeight: CGFloat = 44
+    static let traceHeight: CGFloat = 44
+    static let composerRest: CGFloat = 56
+    static let composerMaxLines = 5
+    /// Stage 底边到输入区顶的间距。
+    static let stageToComposer: CGFloat = 32
+    /// 主圆按钮 40，命中 44；`plus` 同。
+    static let primarySize: CGFloat = 40
+    /// 引用标记：布局 16，命中 44。
+    static let markerSize: CGFloat = 16
+    static let markerHit: CGFloat = 44
+    /// 顶部渐隐（Stage 内容比区域高时）。
+    static let topFade: CGFloat = 24
+    /// 松手后交接给 Trace 之前的停留（规格 5.3 / 3.3 S7）。
+    static let handoffDelay: Double = 1.2
+    /// 高风险按住批准的时长（规格 S12）。
+    static let holdSeconds: Double = 1.2
+    /// 审批通过后的 Stage 停留（对勾可见）。
+    static let approvedLinger: Double = 0.6
+}
+
+extension StageSize {
+    /// 字重：Stage / M = 500，L / XL = 400（规格 2.3）。
+    var weightFace: String { self <= .m ? "Geist-Medium" : "Geist-Regular" }
+    /// 字距（em）。
+    var trackingEm: CGFloat { [-0.02, -0.015, -0.01, 0][rawValue] }
+    /// Dynamic Type 的相对样式（上限 AX1：见 `HiStageText`）。
+    var textStyle: Font.TextStyle { [.largeTitle, .title, .title2, .title3][rawValue] }
+}

@@ -1,6 +1,7 @@
 import Foundation
 
-/// 谁占 Stage（规格 5.5）。纯函数、可测。WP2 拥有，补全 5.5 每一行与队列顺序；WP0 只给签名与最小优先级逻辑。
+/// 谁占 Stage（规格 5.5）。纯函数、可测。WP2 拥有。
+/// 事件由视图层 / 会话翻译而来；仲裁器只回答「现在谁在 Stage、谁被挤成 Trace、谁在排队」。
 public enum StageEvent: Equatable, Sendable {
     case recordingStarted(StageRecording)
     /// 松手后 1.2 s 交接结束（录音让位）。
@@ -30,27 +31,118 @@ public struct StageDecision: Equatable, Sendable {
 public enum StageArbiter {
     /// 审批队列顺序：风险降序，再创建时间升序（确定）。
     public static func orderedApprovals(_ a: [StageApproval]) -> [StageApproval] {
-        a.sorted { $0.risk != $1.risk ? $0.risk > $1.risk : ($0.createdAt != $1.createdAt ? $0.createdAt < $1.createdAt : $0.id < $1.id) }
+        a.sorted(by: before)
     }
 
-    /// 最小实现：高优先级占用者不被低优先级挤掉；其余替换。WP2 替换为 5.5 全表。
-    public static func resolve(current: StageOccupant, waiting: [StageOccupant] = [], event: StageEvent) -> StageDecision {
-        func incoming(_ o: StageOccupant) -> StageDecision {
-            if current.rank > o.rank || (current.rank == 5 && o.rank != 5) { return StageDecision(occupant: current, waiting: waiting + [o]) }
-            return StageDecision(occupant: o, demoted: current == .none ? nil : current, waiting: waiting)
+    static func before(_ a: StageApproval, _ b: StageApproval) -> Bool {
+        a.risk != b.risk ? a.risk > b.risk : (a.createdAt != b.createdAt ? a.createdAt < b.createdAt : a.id < b.id)
+    }
+
+    /// 答案正在思考 / 流式（审批不打断它）。
+    static func isBusyAnswer(_ o: StageOccupant) -> Bool {
+        if case .answer(let a) = o {
+            switch a.phase { case .thinking, .streaming: return true; default: return false }
         }
+        return false
+    }
+
+    static func isAnswer(_ o: StageOccupant) -> Bool { if case .answer = o { true } else { false } }
+
+    static func headApproval(_ waiting: [StageOccupant]) -> StageApproval? {
+        waiting.compactMap { o -> StageApproval? in if case .approval(let a) = o { a } else { nil } }.min(by: before)
+    }
+
+    /// 排队里下一个：审批（按队列顺序）先于其余（答案先于通知）。
+    static func promote(_ waiting: [StageOccupant]) -> (next: StageOccupant, rest: [StageOccupant])? {
+        if let head = headApproval(waiting) {
+            var rest = waiting
+            if let i = rest.firstIndex(of: .approval(head)) { rest.remove(at: i) }
+            return (.approval(head), rest)
+        }
+        if let next = waiting.max(by: { $0.rank < $1.rank }) {
+            var rest = waiting
+            if let i = rest.firstIndex(of: next) { rest.remove(at: i) }
+            return (next, rest)
+        }
+        return nil
+    }
+
+    /// 5.5 全表。
+    /// - 录音永不被挤；审批只让位给录音；思考 / 流式中的答案不被审批打断（等 `askFinished`）。
+    /// - 审批到达时当前占用者 -> Trace（`demoted`）；审批被录音 / 流式挡住时排队，**不丢**。
+    public static func resolve(current: StageOccupant, waiting: [StageOccupant] = [], event: StageEvent) -> StageDecision {
         switch event {
-        case .recordingStarted(let r): return incoming(.recording(r))
-        case .approvalArrived(let a): return incoming(.approval(a))
-        case .askStarted(let a): return incoming(.answer(a))
-        case .notice(let n): return incoming(.notice(n))
-        case .greeting(let g): return incoming(.greeting(g))
-        case .recordingHandedOff, .approvalResolved, .askFinished, .userSent:
-            if let next = waiting.max(by: { $0.rank < $1.rank }) {
-                var rest = waiting; if let i = rest.firstIndex(of: next) { rest.remove(at: i) }
-                return StageDecision(occupant: next, demoted: nil, waiting: rest)
+        case .recordingStarted(let r):
+            // 录音取走 Stage。当前若是审批：回到队列（不丢）；其余变 Trace。
+            if case .approval = current { return StageDecision(occupant: .recording(r), waiting: waiting + [current]) }
+            return StageDecision(occupant: .recording(r), demoted: current == .none ? nil : current, waiting: waiting)
+
+        case .recordingHandedOff:
+            guard case .recording = current else { return StageDecision(occupant: current, waiting: waiting) }
+            if let p = promote(waiting) { return StageDecision(occupant: p.next, demoted: current, waiting: p.rest) }
+            return StageDecision(occupant: .none, demoted: current)
+
+        case .approvalArrived(let a):
+            switch current {
+            case .recording:
+                return StageDecision(occupant: current, waiting: waiting + [.approval(a)])
+            case .approval(let cur):
+                // 已有一个审批在 Stage：风险高 / 更早的在前，另一个排队。
+                if before(a, cur) { return StageDecision(occupant: .approval(a), waiting: waiting + [current]) }
+                return StageDecision(occupant: current, waiting: waiting + [.approval(a)])
+            default:
+                if isBusyAnswer(current) { return StageDecision(occupant: current, waiting: waiting + [.approval(a)]) }
+                return StageDecision(occupant: .approval(a), demoted: current == .none ? nil : current, waiting: waiting)
             }
-            return StageDecision(occupant: .none, demoted: current == .none ? nil : current)
+
+        case .approvalResolved(let id):
+            if case .approval(let a) = current, a.id == id {
+                if let p = promote(waiting) { return StageDecision(occupant: p.next, waiting: p.rest) }
+                return StageDecision(occupant: .none)
+            }
+            // 排队里的那条被处理（过期 / 别处决定）：只出队。
+            let rest = waiting.filter { if case .approval(let a) = $0 { a.id != id } else { true } }
+            return StageDecision(occupant: current, waiting: rest)
+
+        case .askStarted(let ans):
+            switch current {
+            case .recording:
+                return StageDecision(occupant: current, waiting: waiting + [.answer(ans)])
+            case .approval:
+                // 提问在审批期间被允许：答案排在审批后面（Trace 显示 `Asking…`，由调用方处理）。
+                return StageDecision(occupant: current, waiting: waiting.filter { !isAnswer($0) } + [.answer(ans)])
+            default:
+                return StageDecision(occupant: .answer(ans), demoted: current == .none ? nil : current, waiting: waiting)
+            }
+
+        case .askFinished:
+            // 流式期间到达的审批现在接管；答案变成 Trace `Answer ready`（Peek 读它）。
+            if isAnswer(current), let head = headApproval(waiting) {
+                var rest = waiting
+                if let i = rest.firstIndex(of: .approval(head)) { rest.remove(at: i) }
+                return StageDecision(occupant: .approval(head), demoted: current, waiting: rest)
+            }
+            return StageDecision(occupant: current, waiting: waiting)
+
+        case .notice(let n):
+            switch current {
+            case .recording, .approval: return StageDecision(occupant: current, waiting: waiting + [.notice(n)])
+            default: return StageDecision(occupant: .notice(n), demoted: current == .none ? nil : current, waiting: waiting)
+            }
+
+        case .greeting(let g):
+            // 问候只在 Stage 空时出现（冷启），从不挤别人。
+            if case .none = current { return StageDecision(occupant: .greeting(g), waiting: waiting) }
+            return StageDecision(occupant: current, waiting: waiting)
+
+        case .userSent:
+            // 录音 / 审批在场：Keep / Ask 都允许，Stage 不变（5.5 第 5、6 行）。
+            switch current {
+            case .recording, .approval: return StageDecision(occupant: current, waiting: waiting)
+            default:
+                if let p = promote(waiting) { return StageDecision(occupant: p.next, demoted: current == .none ? nil : current, waiting: p.rest) }
+                return StageDecision(occupant: .none, demoted: current == .none ? nil : current)
+            }
         }
     }
 }

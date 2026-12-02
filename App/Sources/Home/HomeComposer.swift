@@ -1,0 +1,263 @@
+import AVFoundation
+import HiCore
+import HiDesign
+import SwiftUI
+import UIKit
+
+/// 输入区（规格 3.2）：`ShInputGroup` = 左 `plus`、中输入框 / 录音电平、右主圆按钮。
+/// 主圆按钮的中心在 mic / send / stop 之间不动（A12）：它贴着输入组的底边，输入框长高时中心不变。
+struct HomeComposer: View {
+    let session: NoteSession
+    let driver: StageDriver
+    @FocusState private var focused: Bool
+    @State private var ghost: String?
+    @State private var down = false
+    @State private var downGlyph: Glyph = .mic
+    @State private var holdTimer: Task<Void, Never>?
+    @State private var menuShownThisTouch = false
+    @GestureState private var touching = false
+
+    enum Glyph: Equatable { case mic, micOff, send, stop }
+
+    private var stage: StageState { session.stage }
+    private var capture: CaptureState { session.capture }
+    private var recording: Bool { switch capture { case .recording, .showAndTell: true; default: false } }
+    private var askBusy: Bool {
+        if case .answer(let a) = stage.occupant { switch a.phase { case .thinking, .streaming: return true; default: return false } }
+        return false
+    }
+    private var micDenied: Bool { AVAudioApplication.shared.recordPermission == .denied }
+
+    private var glyph: Glyph {
+        if recording { return .stop }
+        if session.canSend { return .send }
+        if askBusy { return .stop }
+        return micDenied ? .micOff : .mic
+    }
+
+    private var icon: LucideIcon {
+        switch glyph { case .mic: .mic; case .micOff: .micOff; case .send: .arrowUp; case .stop: .stop }
+    }
+
+    private var a11yLabel: String {
+        switch glyph { case .mic, .micOff: V4.home("a11y.primary.mic"); case .send: V4.home("a11y.primary.send"); case .stop: V4.home("a11y.primary.stop") }
+    }
+
+    private var placeholder: String { V4.home(askBusy ? "composer.placeholder.ask" : "composer.placeholder") }
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 8) {
+            if !session.attachments.isEmpty { attachmentRow }
+            ShInputGroup(radius: .xl, focused: focused) {
+                plus.padding(.bottom, 6)
+            } field: {
+                ZStack(alignment: .leading) {
+                    ShTextarea(text: Bindable(session).draft, placeholder: placeholder, lines: 1...5, focus: $focused)
+                        .opacity(recording ? 0 : 1).allowsHitTesting(!recording)
+                    if recording { recordingField }
+                    if let g = ghost { GhostText(text: g) { ghost = nil }.padding(.horizontal, 8) }
+                }
+            } end: {
+                primary.padding(.bottom, 6)
+            }
+        }
+        .padding(.horizontal, HomeMetrics.chromeInset)
+        .padding(.bottom, focused ? 8 : HomeMetrics.chromeInset)
+        .attachPickers(session)
+        .onAppear {
+            session.warmUpHandler = { [weak session] in session?.model.voice.warmUp() }
+            session.cancelWarmUpHandler = { [weak session] in session?.model.voice.cancelWarmUp() }
+        }
+        .onChange(of: focused) { _, f in session.isComposerFocused = f }
+        .onChange(of: session.focusRequest) { _, _ in focused = true }
+        .onChange(of: session.draft) { _, _ in session.updatePredictedIntent() }
+        .onChange(of: recording) { _, r in if r { focused = false; stage.attachMenuOpen = false } }
+        .onChange(of: touching) { _, now in
+            guard !now, down else { return }
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(60))
+                if down { down = false; holdTimer?.cancel(); if downGlyph != .send, downGlyph != .stop || recording { session.micTouchCancelled() } }
+            }
+        }
+    }
+
+    // MARK: 左：plus / x
+
+    private var plus: some View {
+        let open = session.isAttachMenuOpen
+        return ShButton(variant: .ghost, size: .iconLg, action: {
+            if recording { session.micDiscard() } else { HiHaptics.impactLight(); session.isAttachMenuOpen.toggle() }
+        }) {
+            MorphIcon(recording || open ? .x : .plus, size: 20)
+        }
+        .accessibilityLabel(V4.home(recording ? "a11y.discard" : (open ? "a11y.plus.close" : "a11y.plus")))
+        .disabled(askBusy && !recording)
+        .shDropdownMenu(isPresented: Bindable(session).isAttachMenuOpen, anchor: .trigger) { attachMenu }
+    }
+
+    @ViewBuilder private var attachMenu: some View {
+        ForEach(AttachVerb.allCases) { v in
+            ShDropdownMenuItem(icon: attachIcon(v), title: V4.home(attachKey(v))) { session.attach(v) }
+        }
+    }
+
+    private func attachKey(_ v: AttachVerb) -> String { "attach." + (v == .screenshot ? "shot" : v.rawValue) }
+    private func attachIcon(_ v: AttachVerb) -> LucideIcon {
+        switch v { case .photo: .image; case .screenshot: .scan; case .tell: .monitorPlay; case .camera: .camera; case .paste: .clipboardPaste; case .link: .link }
+    }
+
+    // MARK: 中：录音电平
+
+    private var recordingField: some View {
+        HStack(spacing: 12) {
+            TimelineView(.periodic(from: .now, by: 0.05)) { _ in
+                HiBarcodeLevel(level: Double(session.recordingLevel))
+            }
+            TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                Text(HomeFormat.clock(session.recordingElapsed(at: ctx.date)))
+                    .font(.shMono(.sm, .medium)).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
+            }
+        }
+        .padding(.horizontal, 8)
+        .frame(minHeight: 56)
+        .transition(.opacity)
+    }
+
+    // MARK: 右：主圆按钮
+
+    private var primary: some View {
+        ShButton(variant: .default, size: .iconLg, shape: .pill, action: {}) {
+            MorphIcon(icon, size: 20)
+        }
+        .allowsHitTesting(false)
+        .overlay {
+            Color.clear.frame(width: 44, height: 44).contentShape(Rectangle())
+                .gesture(touch)
+        }
+        .shDropdownMenu(isPresented: Bindable(stage).sendMenuOpen, anchor: .trigger) { sendMenu }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(a11yLabel)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { activate() }
+        .accessibilityAction(named: V4.home("send.ask")) { if glyph == .send { send(.ask) } }
+        .accessibilityAction(named: V4.home("send.keep")) { if glyph == .send { send(.keep) } }
+    }
+
+    private var touch: some Gesture {
+        DragGesture(minimumDistance: 0)
+            .updating($touching) { _, s, _ in s = true }
+            .onChanged { _ in
+                guard !down else { return }
+                down = true; downGlyph = glyph; menuShownThisTouch = false
+                switch downGlyph {
+                case .mic, .micOff: session.micTouchDown()
+                case .stop: if recording { session.micTouchDown() }
+                case .send:
+                    holdTimer?.cancel()
+                    holdTimer = Task { @MainActor in
+                        try? await Task.sleep(for: .milliseconds(400))
+                        guard !Task.isCancelled, down else { return }
+                        menuShownThisTouch = true
+                        HiHaptics.impactLight()
+                        stage.sendMenuOpen = true
+                    }
+                }
+            }
+            .onEnded { v in
+                guard down else { return }
+                down = false
+                holdTimer?.cancel()
+                switch downGlyph {
+                case .mic, .micOff: session.micTouchUp()
+                case .stop: if recording { session.micTouchUp() } else { driver.stopAsk() }
+                case .send:
+                    if !menuShownThisTouch, abs(v.translation.width) < 24, abs(v.translation.height) < 24 { send(nil) }
+                }
+            }
+    }
+
+    /// VoiceOver / Voice Control / 切换控制的默认动作。
+    private func activate() {
+        switch glyph {
+        case .send: send(nil)
+        case .stop: if recording { session.micDone() } else { driver.stopAsk() }
+        case .mic, .micOff: session.micTouchDown(); session.micTouchUp()
+        }
+    }
+
+    // MARK: 发送
+
+    @ViewBuilder private var sendMenu: some View {
+        ShDropdownMenuItem(icon: .penLine, title: V4.home("send.keep")) { send(.keep) }
+        ShDropdownMenuItem(icon: .quote, title: V4.home("send.ask")) { send(.ask) }
+        if session.isPaired || session.hub != nil {
+            ShDropdownMenuItem(icon: .bot, title: V4.home("send.hand")) { send(.handOver) }
+        }
+    }
+
+    /// 发送：Stage 上完成的东西让位（A3 的原因 = 这次发送）；输入文字「飞」进 Trace（Input clear dissolve 13）。
+    private func send(_ intent: SendIntent?) {
+        stage.sendMenuOpen = false
+        guard session.canSend else { return }
+        if let intent { session.selectIntent(intent) } else if !session.intentIsManual { session.updatePredictedIntent() }
+        let text = session.trimmedDraft
+        if !text.isEmpty { ghost = text }
+        driver.userSent()
+        focused = false
+        Task { await session.send() }
+    }
+}
+
+/// 发送后留在输入框原位的字：向上 12 pt、模糊 2、淡出（400 ms smooth-out），然后消失。减弱动效：只淡出 150 ms。
+private struct GhostText: View {
+    let text: String
+    let done: () -> Void
+    @State private var p: Double = 0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        Text(text).font(.custom("Geist-Regular", size: 17, relativeTo: .body)).foregroundStyle(Color.sh.foreground)
+            .lineLimit(3)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .offset(y: reduce ? 0 : -Motion.td.d12 * p)
+            .blur(radius: reduce ? 0 : Motion.td.blur2 * p)
+            .opacity(1 - p)
+            .allowsHitTesting(false)
+            .accessibilityHidden(true)
+            .task {
+                if let f = DebugHold.fraction("send-lift") { p = f; return }
+                withAnimation(reduce ? .linear(duration: 0.15) : Motion.td.smoothOut(Motion.td.slow)) { p = 1 }
+                try? await Task.sleep(for: .milliseconds(reduce ? 160 : 420))
+                done()
+            }
+    }
+}
+
+/// `-HiPause` 的读取（Release 恒为 nil）。
+enum DebugHold {
+    @MainActor static func fraction(_ name: String) -> Double? {
+        #if DEBUG
+        DebugScenes.pauseFraction(name)
+        #else
+        nil
+        #endif
+    }
+}
+
+// MARK: - 待发送附件
+
+extension HomeComposer {
+    /// 待发送的附件：`ShBadge(secondary)` + x（一行，不是 chip 墙）。
+    @ViewBuilder var attachmentRow: some View {
+        HStack(spacing: 8) {
+            ForEach(session.attachments) { a in
+                ShBadge(a.title, icon: a.icon, variant: .secondary)
+                    .onTapGesture { session.removeAttachment(a.id) }
+                    .accessibilityAddTraits(.isButton)
+                    .accessibilityLabel(V4.home("a11y.attach.remove", a.title))
+            }
+            Spacer(minLength: 0)
+        }
+    }
+}
