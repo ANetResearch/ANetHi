@@ -1,0 +1,295 @@
+{
+  "name": "follow_up",
+  "input": {
+    "prompt": "first",
+    "tools": [
+      "echo"
+    ],
+    "followUps": [
+      [
+        "and then this"
+      ],
+      []
+    ],
+    "script": [
+      {
+        "blocks": [
+          {
+            "text": "one"
+          }
+        ]
+      },
+      {
+        "blocks": [
+          {
+            "text": "two"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "type": "agent_start"
+    },
+    {
+      "type": "turn_start"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "user",
+        "text": "first"
+      }
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "user",
+        "text": "first"
+      }
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "assistant",
+        "content": []
+      }
+    },
+    {
+      "type": "message_update",
+      "event": "text_start",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_update",
+      "event": "text_delta",
+      "contentIndex": 0,
+      "delta": "one"
+    },
+    {
+      "type": "message_update",
+      "event": "text_end",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "one"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    },
+    {
+      "type": "turn_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "one"
+          }
+        ],
+        "stopReason": "stop"
+      },
+      "toolResults": []
+    },
+    {
+      "type": "turn_start"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "user",
+        "text": "and then this"
+      }
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "user",
+        "text": "and then this"
+      }
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "assistant",
+        "content": []
+      }
+    },
+    {
+      "type": "message_update",
+      "event": "text_start",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_update",
+      "event": "text_delta",
+      "contentIndex": 0,
+      "delta": "two"
+    },
+    {
+      "type": "message_update",
+      "event": "text_end",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "two"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    },
+    {
+      "type": "turn_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "two"
+          }
+        ],
+        "stopReason": "stop"
+      },
+      "toolResults": []
+    },
+    {
+      "type": "agent_end",
+      "messages": [
+        {
+          "role": "user",
+          "text": "first"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "one"
+            }
+          ],
+          "stopReason": "stop"
+        },
+        {
+          "role": "user",
+          "text": "and then this"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "two"
+            }
+          ],
+          "stopReason": "stop"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    [
+      {
+        "role": "system",
+        "content": "You are a test.",
+        "toolsAdded": [
+          "echo"
+        ]
+      },
+      {
+        "role": "user",
+        "text": "first"
+      }
+    ],
+    [
+      {
+        "role": "system",
+        "content": "You are a test.",
+        "toolsAdded": [
+          "echo"
+        ]
+      },
+      {
+        "role": "user",
+        "text": "first"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "one"
+          }
+        ],
+        "stopReason": "stop"
+      },
+      {
+        "role": "user",
+        "text": "and then this"
+      }
+    ]
+  ],
+  "entries": [
+    {
+      "type": "message",
+      "id": "e1",
+      "parentId": null,
+      "message": {
+        "role": "user",
+        "text": "first"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e2",
+      "parentId": "e1",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "one"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e3",
+      "parentId": "e2",
+      "message": {
+        "role": "user",
+        "text": "and then this"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e4",
+      "parentId": "e3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "two"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ]
+}
