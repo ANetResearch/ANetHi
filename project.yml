@@ -24,6 +24,8 @@ packages:
     path: Packages/HiKit
   HiDesign:
     path: Packages/HiDesign
+  ANetKit:
+    path: Packages/ANetKit
 targets:
   ANetHi:
     type: application
@@ -36,6 +38,7 @@ targets:
       - Assets/Icons.xcassets
       - Extensions/Widgets/Symbols.xcassets      # 仅 DEBUG 预览画廊显示控件图标
       - Extensions/Share/ShareSlip.swift         # 预览画廊复用分享便笺视图
+      - App/PrivacyInfo.xcprivacy                # 隐私清单（规格 4.3）
     dependencies:
       - package: HiKit
         product: HiCore
@@ -43,6 +46,14 @@ targets:
         product: HiLLM
       - package: HiKit
         product: HiPrivacyModel
+      - package: HiKit
+        product: HiAgentCore
+      - package: HiKit
+        product: HiAgent
+      - package: ANetKit
+        product: ANetNode
+      - package: ANetKit
+        product: ANetHiBridge
       - package: HiDesign
       - target: HiShare
       - target: HiWidgets
@@ -68,17 +79,40 @@ targets:
         UIApplicationSupportsIndirectInputEvents: true
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
-        UIBackgroundModes: [audio, screen-capture]
+        # audio: recording only; never keep-alive. fetch + processing: mailbox checks (规格 4.3, scripts/lint-bg.sh)
+        UIBackgroundModes: [audio, screen-capture, fetch, processing]
+        BGTaskSchedulerPermittedIdentifiers: [chat.anet.hi.harness.refresh, chat.anet.hi.harness.processing, "chat.anet.hi.run.*"]
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true      # 规格 D4：http 只在 DEBUG 由 HubURLPolicy 放行；WP-C 在模拟器上验证是否需要此键
+        NSLocalNetworkUsageDescription: ANet Hi connects to the hub you choose, which can be on your own network.
+        ITSAppUsesNonExemptEncryption: true  # 草案，规格 9.3 第 6 项由 owner 决定；不能留空
         NSMicrophoneUsageDescription: ANet Hi uses the microphone to record what you say, transcribe it, and save it as your memory. Recordings stay on this phone.
         NSSpeechRecognitionUsageDescription: ANet Hi turns your recordings into text on this phone so you can find them later.
         NSPhotoLibraryUsageDescription: ANet Hi reads your new screenshots and saves them as memories. Screenshots stay on this phone.
-        NSCameraUsageDescription: ANet Hi uses the camera to capture documents, whiteboards, devices and more, and saves them as memories.
+        NSCameraUsageDescription: ANet Hi uses the camera to capture documents, whiteboards, devices and more, and saves them as memories, and to scan a pairing code.
         NSFaceIDUsageDescription: ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own.
         NSScreenCaptureUsageDescription: "Show & Tell: records the screen you're viewing and what you say, to hand your intent to the Agent."
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi
             CFBundleURLSchemes: [anethi]
+  ANetHiTests:
+    type: bundle.unit-test
+    platform: iOS
+    sources:
+      - ANetHiTests
+    dependencies:
+      - target: ANetHi
+      - package: HiKit
+        product: HiCore
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.tests
+        GENERATE_INFOPLIST_FILE: YES
+        CODE_SIGN_STYLE: Automatic
+        SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
+        TEST_HOST: $(BUILT_PRODUCTS_DIR)/ANetHi.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ANetHi
+        BUNDLE_LOADER: $(TEST_HOST)
   HiShare:
     type: app-extension
     platform: iOS
@@ -155,3 +189,4 @@ schemes:
       config: Debug
     test:
       config: Debug
+      targets: [ANetHiTests]

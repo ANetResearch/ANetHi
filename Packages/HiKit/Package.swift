@@ -10,6 +10,8 @@ let package = Package(
         .library(name: "HiLLM", targets: ["HiLLM"]),
         .library(name: "HiTokenizer", targets: ["HiTokenizer"]),
         .library(name: "HiPrivacyModel", targets: ["HiPrivacyModel"]),
+        .library(name: "HiAgentCore", targets: ["HiAgentCore"]),
+        .library(name: "HiAgent", targets: ["HiAgent"]),
     ],
     targets: [
         // 记忆库（SQLite + FTS5）、采集 spool、隐私（鉴敏/脱敏/复敏）、数据模型。无第三方依赖。
@@ -22,5 +24,11 @@ let package = Package(
         // 金融隐私模型（Core ML）检测器：只给主 App 用。
         .target(name: "HiPrivacyModel", dependencies: ["HiCore", "HiTokenizer"]),
         .testTarget(name: "HiTokenizerTests", dependencies: ["HiTokenizer", "HiPrivacyModel", "HiCore"]),
+        // 常驻 harness 的 pi 内核（规格 1.2；WP-B 接手整个文件）。HiAgentCore：消息、事件、循环、Agent、工具、JSONSchema、FauxProvider（仅 Foundation）。
+        .target(name: "HiAgentCore"),
+        // 存储、持久化、provider、策略、工具（Provider/ Session/ Durable/ Policy/ Privacy/ Tools/）。
+        .target(name: "HiAgent", dependencies: ["HiAgentCore", "HiCore", "HiLLM"]),
+        .testTarget(name: "HiAgentCoreTests", dependencies: ["HiAgentCore"], resources: [.copy("Goldens")]),
+        .testTarget(name: "HiAgentTests", dependencies: ["HiAgent", "HiAgentCore", "HiCore"]),
     ]
 )

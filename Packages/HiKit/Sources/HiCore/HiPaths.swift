@@ -25,6 +25,25 @@ public enum HiPaths {
         return dir
     }
 
+    /// ANet 节点状态（`node.sqlite`）：Application Support，主 App 独占，排除出备份，数据保护级别 completeUntilFirstUserAuthentication（规格 1.5）。
+    public static func nodeDirectory() throws -> URL { try protectedSupportDirectory("ANetNode") }
+
+    /// 常驻 harness 日志（`harness.sqlite`、`harness.lock`）：同上。
+    public static func harnessDirectory() throws -> URL { try protectedSupportDirectory("Harness") }
+
+    private static func protectedSupportDirectory(_ name: String) throws -> URL {
+        var dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)
+            .appendingPathComponent(name, isDirectory: true)
+        try FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
+        var v = URLResourceValues()
+        v.isExcludedFromBackup = true
+        try? dir.setResourceValues(v)
+        #if os(iOS)
+        try? FileManager.default.setAttributes([.protectionKey: FileProtectionType.completeUntilFirstUserAuthentication], ofItemAtPath: dir.path)
+        #endif
+        return dir
+    }
+
     /// Vault 放在主 App 自己的 Application Support（不在 App Group），并排除出 iCloud 设备备份。
     public static func vaultDirectory() throws -> URL {
         var dir = try FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true)

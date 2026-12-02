@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # UX v3 + v4 文案 / 规则检查：hero 长度、P9「sent」规则、Locale.current 禁用、SF Symbols 禁用、emoji 禁用（所有 .xcstrings 与 Swift 字符串）、catalog en+zh-Hans 齐全、
-# V4 表（V4Home/V4Menu/V4Pages）：en+zh 齐全、占位符数一致、en 无 `!`、P9（排队类文案不得说 sent）、问候 ≤ 8 词 / ≤ 14 字、无命令式帮助（白名单：输入框占位符等）。
+# V4 表（V4Home/V4Menu/V4Pages/V4Node）：en+zh 齐全、占位符数一致、en 无 `!`、P9（排队类文案不得说 sent）、问候 ≤ 8 词 / ≤ 14 字、无命令式帮助（白名单：输入框占位符等）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -9,14 +9,19 @@ import json, re, glob, sys, os
 fail = []
 cats = {n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in ("V3Thread", "V3Composer", "V3Strip")}
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF☀-➿⌚-⏿⬀-⯿〰〽㊗㊙️]")
-V4NAMES = ("V4Home", "V4Menu", "V4Pages")
+V4NAMES = ("V4Home", "V4Menu", "V4Pages", "V4Node")
 cats.update({n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in V4NAMES})
 # 命令式帮助白名单（A9）：这些 V4Home key 本来就是按钮 / 占位符。
 IMPERATIVE = re.compile(r"^(Swipe|Tap|Press|Drag|Long.?press|Hold|Click|Try|Use|Slide|Pull)\b", re.I)
-IMPERATIVE_ALLOW = {"composer.placeholder", "composer.placeholder.ask", "openSettings", "pair", "retry", "approve.hold"}
+IMPERATIVE_ALLOW = {"composer.placeholder", "composer.placeholder.ask", "openSettings", "pair", "retry", "approve.hold", "pair.scan", "pair.paste"}
 # P9：这些 key 描述「排队 / 未配对」，不得声称已发出（否定句 "Nothing has been sent" 允许）。
 P9_KEYS = {"task.queued", "task.queued.sub", "task.queued.cap", "tasks.unpaired", "hero.queued",
            "unpaired.queued", "tasks.unpaired.d", "trace.queued"}
+# 规格 5.6：V4Node 的 P9 键（不得谎称已发出/已送达；task.delivered 本身就是「已送达」，只禁 sent）。
+P9_NODE_NO_DELIVERY = {"task.handed", "pair.notyet"}
+P9_NODE_NO_SENT = {"task.delivered"}
+# 规格 4.4：这些词永远不出现在界面文案里（V4Node en）。
+NEVER_WORDS = re.compile(r"always running|24/7|\binstant|real-time|\bresident|live connection", re.I)
 def lang_en_check(k, en):
     return k not in IMPERATIVE_ALLOW and bool(IMPERATIVE.match(en))
 for n, strs in cats.items():
@@ -42,7 +47,14 @@ for n, strs in cats.items():
             stripped = en.replace("Nothing has been sent", "")
             if re.search(r"\bsent\b|delivered|on its way", stripped, re.I): fail.append(f"{n}.{k}: P9 violated (en)")
             if re.search(r"已发送|已送达|正在路上", zh): fail.append(f"{n}.{k}: P9 violated (zh)")
-        if n in V4NAMES and n == "V4Home" and lang_en_check(k, en):
+        if n == "V4Node":
+            if k in P9_NODE_NO_DELIVERY:
+                if re.search(r"\bsent\b|delivered|on its way", en, re.I): fail.append(f"{n}.{k}: P9 violated (en)")
+                if re.search(r"已发送|已送达|正在路上", zh): fail.append(f"{n}.{k}: P9 violated (zh)")
+            if k in P9_NODE_NO_SENT:
+                if re.search(r"\bsent\b|on its way", en, re.I): fail.append(f"{n}.{k}: P9 violated (en)")
+            if NEVER_WORDS.search(en): fail.append(f"{n}.{k}: forbidden word in en")
+        if n in ("V4Home", "V4Node") and lang_en_check(k, en):
             fail.append(f"{n}.{k}: imperative help text")
         # same placeholder count in en and zh
         if sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", en)) != sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", zh)): fail.append(f"{n}.{k}: placeholder mismatch")
@@ -57,7 +69,7 @@ for f in glob.glob("**/*.xcstrings", recursive=True):
 newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell", "App/Sources/Thread", "App/Sources/Composer",
            "App/Sources/Strip", "App/Sources/Session", "App/Sources/Debug", "Packages/HiKit/Sources/HiCore/Conversation",
            # UX v4
-           "App/Sources/Home", "App/Sources/Menu", "App/Sources/Pages", "Packages/HiKit/Sources/HiCore/Stage", "Packages/HiKit/Sources/HiCore/Menu",
+           "App/Sources/Home", "App/Sources/Menu", "App/Sources/Pages", "App/Sources/Harness", "Packages/HiKit/Sources/HiCore/Stage", "Packages/HiKit/Sources/HiCore/Menu",
            "Packages/HiDesign/Sources/HiDesign/Components", "Packages/HiDesign/Sources/HiDesign/Charts", "Packages/HiDesign/Sources/HiDesign/Motion"]
 files = [f for d in newdirs for f in glob.glob(d + "/**/*.swift", recursive=True)]
 bans = [(r"Locale\.current\b", "Locale.current (use .hi)"), (r"systemName:|systemImage:|Image\(systemName", "SF Symbol"),
