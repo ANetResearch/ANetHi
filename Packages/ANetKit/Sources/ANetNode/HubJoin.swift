@@ -164,6 +164,7 @@ extension ANetNode {
                         if pow != nil { setState(.failed(code: "pow_required")); return false }
                         setState(.joining(.solvePow))
                         pow = (seed, try await RegPow.solve(hubAID: hubAID, aid: aid, seed: seed, want: bits))
+                        try? store.kvSet("pow_solved_bits", UInt64(bits))
                         continue
                     case .clockSkew: await checkClock(); setState(.clockSkew(seconds: Int(((await hub.dateOffsetMS) ?? 0) / 1000))); return false
                     case .quota, .transient: setState(.offline(since: Date())); return false
@@ -204,6 +205,7 @@ extension ANetNode {
                     if powProof != nil { setState(.failed(code: "pow_required")); return false }
                     setState(.joining(.solvePow))
                     powProof = (seed, try await RegPow.solve(hubAID: hubAID, aid: aid, seed: seed, want: bits))
+                    try? store.kvSet("pow_solved_bits", UInt64(bits))
                     setState(.joining(.register))
                     continue
                 case .keysRollback(let s) where storedSeq == nil: storedSeq = s; continue

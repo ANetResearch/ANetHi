@@ -63,6 +63,7 @@ enum Phases {
             try check(ok, "join did not reach the expected state")
             let s = await p.node.status()
             out("phone_aid", s.aid ?? "")
+            out("pow_bits", String(store(p).kvInt("pow_solved_bits") ?? 0))
             if s.state == .ready, let aid = s.aid {
                 // the hub serves our key set to anyone (GET /agents/{aid}/keys)
                 var req = URLRequest(url: Env.hubURL!.appendingPathComponent("agents/\(aid)/keys"))
@@ -88,10 +89,10 @@ enum Phases {
             if let s = env("ANET_EXPECT_STATE") { let stn = "\(await p.node.status().state)"; try check(stn == s, "state \(stn), want \(s)") }
 
         case "wait":
-            // pump until an event of the kind ANET_WAIT arrives (for task ANET_TASK_ID where it applies)
-            let p = try await InteropPhone.open()
-            let kind = env("ANET_WAIT") ?? "finished", tid = env("ANET_TASK_ID") ?? ""
-            let ok = await p.pump(Double(env("ANET_TIMEOUT") ?? "90") ?? 90) {
+            // pump until the events named in ANET_WAIT (joined with +) have all arrived (for task ANET_TASK_ID where it applies)
+            let kinds = (env("ANET_WAIT") ?? "finished").split(separator: "+").map(String.init), tid = env("ANET_TASK_ID") ?? ""
+            let kind = kinds.joined(separator: "+")
+            func has(_ kind: String, _ p: InteropPhone) -> Bool {
                 p.events.has { e in
                     switch (kind, e) {
                     case ("finished", .taskFinished(let t, _, let v, _)): return t == tid && (env("ANET_UNVERIFIED_OK") != nil || v)
@@ -106,6 +107,8 @@ enum Phases {
                     }
                 }
             }
+            let p = try await InteropPhone.open()
+            let ok = await p.pump(Double(env("ANET_TIMEOUT") ?? "90") ?? 90) { kinds.allSatisfy { has($0, p) } }
             await summary(p, nil)
             try check(ok, "no \(kind) event for \(tid)")
 
