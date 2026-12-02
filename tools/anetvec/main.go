@@ -7,7 +7,9 @@
 //	anetvec dir  [-n 4]                 dirbox hash / prefix / box cases
 //	anetvec session -epk HEX            hub side of L7 for a Swift one-time key
 //	anetvec sealto -pub HEX -aid AID    Go sender seals a message to a Swift recipient key
-//	anetvec openenv -sk HEX -aid AID -env HEX   Go receiver opens + verifies a Swift envelope
+//	anetvec openenv -sk HEX -aid AID -env HEX [-hubkel HEX]   Go receiver opens + verifies a Swift envelope
+//	anetvec signbodies | verifydelegate | verifyresult   signed bodies both ways (cross-check.sh)
+//	anetvec bodies                      golden bodies: DELEGATE-3, CHATMSG-3, RESULT-3, TASKDOC-3, VEC_STATUS_1 with negatives
 //
 // Every random input is SHA-256("anetvec/v1/<case>/<role>"), so output is reproducible, except
 // where HPKE draws its ephemeral key (sealto): there the Swift side opens, it does not compare.
@@ -264,6 +266,7 @@ func cmdOpenEnv(args []string) {
 	nb := fs.Uint64("nb", 0, "key not_before")
 	na := fs.Uint64("na", 0, "key not_after")
 	now := fs.Uint64("now", uint64(time.Now().UnixMilli()), "unix ms")
+	hubKEL := fs.String("hubkel", "", "hex hub KEL (default: the suite hub)")
 	fs.Parse(args)
 	res := map[string]any{}
 	fail := func(step string, err error) {
@@ -283,6 +286,10 @@ func cmdOpenEnv(args []string) {
 		fail("time", err)
 	}
 	hubKELs := func(string) ([]identity.SignedEvent, bool) { return identity.SuiteController().KEL(), true }
+	if *hubKEL != "" {
+		hk := must(identity.UnmarshalKEL(unhex(*hubKEL)))
+		hubKELs = func(string) ([]identity.SignedEvent, bool) { return hk, true }
+	}
 	if err := seal.CheckNotice(&op.Inner, op.KEL, hubKELs, *now); err != nil {
 		fail("notice", err)
 	}
@@ -351,6 +358,12 @@ func main() {
 		cmdOpenEnv(a)
 	case "hpke":
 		cmdHPKE(a)
+	case "signbodies":
+		cmdSignBodies(a)
+	case "verifydelegate":
+		cmdVerifyDelegate(a)
+	case "verifyresult":
+		cmdVerifyResult(a)
 	case "bodies":
 		cmdBodies()
 	case "padme":

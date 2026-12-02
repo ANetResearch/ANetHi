@@ -120,3 +120,13 @@ public enum Notice {
         return body
     }
 }
+
+extension Notice {
+    /// A hub signs a witness notice about `body.aid`'s tip (Doc10 5.5). The preimage is the body bytes; the wire is {1: body, 2: envelope}.
+    public static func sign(_ body: NoticeBody, signer: Signer) throws -> [UInt8] {
+        let bytes = try CoreDet.encodeBytes(body.cborValue())
+        let (sig, seq) = try signer.sign(bytes)
+        let env = SigEnvelope(signerAID: signer.aid, keyStateSeq: seq, sig: sig)
+        return try CoreDet.encodeBytes(.map([1: .bstr(bytes), 2: env.cborValue()]))
+    }
+}
