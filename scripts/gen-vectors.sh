@@ -21,4 +21,5 @@ gen pow12 pow -bits 12 -n 3
 gen dir dir
 gen padme padme
 gen hpke hpke
+gen bodies bodies
 echo "generated into $OUT"

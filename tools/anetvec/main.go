@@ -351,6 +351,8 @@ func main() {
 		cmdOpenEnv(a)
 	case "hpke":
 		cmdHPKE(a)
+	case "bodies":
+		cmdBodies()
 	case "padme":
 		cmdPadme(a)
 	default:
