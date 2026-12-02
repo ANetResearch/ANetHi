@@ -62,3 +62,16 @@ import Testing
         #expect(p.node.store.kvGet("pending_rot") == nil)
     }
 }
+
+@Suite(.serialized) struct ReplayPruneTests {
+    @Test func expiredReplayRowsAreDeletedAtTheMailboxPass() async throws {
+        let hub = try FakeHub()
+        let p = try await makePhone(hub)
+        let now = UInt64(Date().timeIntervalSince1970 * 1000)
+        try p.node.store.db.exec("INSERT INTO replay(from_aid,mid,exp) VALUES('old',x'01',?)", [.u(now - 3 * Limits.dayMS)])
+        try p.node.store.db.exec("INSERT INTO replay(from_aid,mid,exp) VALUES('live',x'02',?)", [.u(now + Limits.dayMS)])
+        _ = await drain(p.node)
+        #expect(try p.node.store.db.scalar("SELECT COUNT(*) FROM replay WHERE from_aid='old'") == 0)
+        #expect(try p.node.store.db.scalar("SELECT COUNT(*) FROM replay WHERE from_aid='live'") == 1)
+    }
+}

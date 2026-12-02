@@ -125,12 +125,18 @@ extension ANetNode {
         }
     }
 
+    /// A replay row only matters while `Envelope.checkTime` could still accept the message (now <= exp); one day of margin covers clock skew.
+    func pruneReplay() {
+        _ = try? store.db.exec("DELETE FROM replay WHERE exp < ?", [.u(now > Limits.dayMS ? now - Limits.dayMS : 0)])
+    }
+
     func mailboxPass(reason: NodeDrainReason, deadline: Date, report: inout DrainSummary) async {
         let limit = [.foreground, .launch, .manual, .continued, .processing].contains(reason) ? 100 : 20
         do {
             try await ackReady(&report, deadline: deadline)
             await republishKeysIfNeeded()
             expireHeld()
+            pruneReplay()
             var after: Int64 = 0
             var polls = 0
             var seen = Set<Int64>()
