@@ -2,50 +2,238 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// UX v4 Home：Stage + Trace + Composer（**WP2 拥有，替换本文件全部内容**；`init(session:)` 签名冻结）。
-/// 顶栏（`ShSidebarTrigger`）由 Home 自己画：`ShSidebarTrigger(showsDot: session.unreadOrWaiting)`。
-/// WP0 占位：问候 + 一个能看出组件的输入组，用来验证 `-HiV4 1` 根与侧栏接线。
+/// UX v4 Home：Stage + Trace + Composer（**WP2 拥有**；`init(session:)` 签名冻结）。
+/// 顶栏（`ShSidebarTrigger`）由 Home 自己画。版面见规格 3.1：顶栏 44、Trace 行 44、Stage 区（底部锚定）、输入区。
+/// 不是滚动的日志：Home 只显示现在（Stage）与至多一行过去（Trace）；其余在 Peek / Memory。
 struct HomeStage: View {
     let session: NoteSession
-    @State private var text = ""
+    @State private var driver: StageDriver
+    @State private var lastDrawer: HomeDrawer?
+    @Environment(\.dynamicTypeSize) private var dts
 
-    init(session: NoteSession) { self.session = session }
+    init(session: NoteSession) {
+        self.session = session
+        _driver = State(initialValue: StageDriver(session: session))
+    }
+
+    private var stage: StageState { session.stage }
+    private var typing: Bool { session.isComposerFocused || !session.trimmedDraft.isEmpty }
 
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
-            HStack {
-                ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting)
-                Spacer()
-            }
-            .frame(height: 44).padding(.leading, 8)
+            topBar
+            traceRow.padding(.top, 8)
+            StageZone(session: session, driver: driver, typing: typing)
+                .padding(.top, 9)
+                .padding(.bottom, HomeMetrics.stageToComposer)
+            HomeComposer(session: session, driver: driver)
+        }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.sh.background)
+        .previewCard(session: session)
+        .shDrawer(isPresented: drawerPresented, detents: .mediumLarge) { drawerHost }
+        .shAlertDialog(isPresented: confirmBinding, title: confirmTitle, description: V4.home("approve.confirm.d"), cancel: V4.home("action.cancel"),
+                       action: ShAlertAction(V4.home("approve")) { confirmApprove() })
+        .task {
+            driver.start()
+            consumeRoute()
+            #if DEBUG
+            await applyLaunchDrawer()
+            #endif
+        }
+        .onChange(of: session.route) { _, _ in consumeRoute() }
+        .accessibilityAction(named: V4.menu("trigger")) { session.menu.open() }
+    }
+
+    // MARK: 顶栏
+
+    private var topBar: some View {
+        HStack {
+            ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting, dotLabel: V4.home("toast.approval"))
             Spacer(minLength: 0)
-            greeting
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.horizontal, 24).padding(.bottom, 32)
-            composer.padding(.horizontal, 16).padding(.bottom, 16)
         }
+        .padding(.leading, 8)
+        .frame(height: HomeMetrics.topBarHeight)
+        .opacity(typing ? 0.4 : 1)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
     }
 
-    @ViewBuilder private var greeting: some View {
-        if let g = session.greeting {
-            Text(V4.render(g)).font(.custom("Geist-Medium", size: 32, relativeTo: .largeTitle)).tracking(-0.64).foregroundStyle(Color.sh.foreground)
-        } else {
-            Text(V4.home("first.hi")).font(.custom("Geist-Medium", size: 32, relativeTo: .largeTitle)).tracking(-0.64).foregroundStyle(Color.sh.foreground)
-        }
-    }
+    // MARK: Trace（唯一的一行过去）
 
-    private var composer: some View {
-        ShInputGroup(radius: .xl) {
-            ShButton(icon: .plus, variant: .ghost, size: .iconLg) {}
-        } field: {
-            ShTextarea(text: $text, placeholder: V4.home("composer.placeholder"))
-        } end: {
-            ShButton(variant: .default, size: .iconLg, shape: .pill, action: {}) {
-                MorphIcon(text.isEmpty ? .mic : .arrowUp, size: 20)
+    @ViewBuilder private var traceRow: some View {
+        ZStack(alignment: .leading) {
+            if let t = stage.trace {
+                traceButton(t)
+                    .id(t.id)
+                    .transition(.blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))
             }
-                .accessibilityLabel(text.isEmpty ? V4.home("a11y.primary.mic") : V4.home("a11y.primary.send"))
-                .padding(.bottom, 4)
         }
+        .frame(maxWidth: .infinity, minHeight: HomeMetrics.traceHeight, alignment: .leading)
+        .opacity(typing ? 0.5 : 1)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: stage.trace?.id)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+        .opacity(stage.occupant.isRecording ? 0 : 1)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: stage.occupant.isRecording)
+    }
+
+    private func traceButton(_ t: TraceItem) -> some View {
+        let glyph: LucideIcon = stage.keptPulse == t.id ? .check : (LucideIcon.all[t.glyph.lucideName] ?? .penLine)
+        let text = V4.render(t.text)
+        return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
+            HStack(spacing: 8) {
+                MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                Text(text).font(.custom("Geist-Regular", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sh.mutedForeground)
+                    .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+        }
+        .padding(.leading, HomeMetrics.gutter - 12)
+        .padding(.trailing, HomeMetrics.gutter - 12)
+        .accessibilityLabel(V4.home("trace.a11y", text))
+    }
+
+    private func openTrace(_ t: TraceItem) {
+        HiHaptics.selection()
+        if t.mergedIDs.count > 1 { stage.open(.peekList(ids: t.mergedIDs)) }
+        else if let id = t.entryID { stage.open(.peek(entryID: id)) }
+    }
+
+    // MARK: 抽屉
+
+    private var drawerPresented: Binding<Bool> {
+        Binding(get: { stage.topDrawer != nil }, set: { if !$0 { stage.closeAllDrawers() } })
+    }
+
+    @ViewBuilder private var drawerHost: some View {
+        let d = stage.topDrawer ?? lastDrawer
+        VStack(spacing: 0) {
+            if stage.drawers.count > 1 {
+                HStack {
+                    ShButton(icon: .chevronLeft, variant: .ghost, size: .iconSm) { stage.closeDrawer() }.accessibilityLabel(V4.home("drawer.back"))
+                    Spacer(minLength: 0)
+                }
+                .padding(.horizontal, 8)
+            }
+            ScrollView {
+                Group {
+                    switch d {
+                    case .peek(let id)?: EntryPeekDrawer(session: session, entryID: id)
+                    case .peekList(let ids)?: PeekList(session: session, ids: ids)
+                    case .source(let a, let i)?: SourceDrawerContent(session: session, askID: a, index: i)
+                    case .sent(let a)?: SentDrawerContent(session: session, askID: a)
+                    case nil: Color.clear
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .previewCard(session: session)
+        .hiLanguage()
+        .onChange(of: stage.topDrawer) { _, new in if let new { lastDrawer = new } }
+        .onAppear { lastDrawer = stage.topDrawer }
+    }
+
+    // MARK: 高风险批准的确认框（VoiceOver / 切换控制）
+
+    private var confirmBinding: Binding<Bool> {
+        Binding(get: { stage.confirmApproval != nil }, set: { if !$0 { stage.confirmApproval = nil } })
+    }
+    private var confirmTitle: String {
+        if case .approval(let a) = stage.occupant { return a.sentence }
+        return V4.home("approve")
+    }
+    private func confirmApprove() {
+        guard let id = stage.confirmApproval else { return }
+        stage.confirmApproval = nil
+        HiHaptics.success()
+        Task { await session.decide(id, allow: true); driver.decided(id) }
+    }
+
+    // MARK: 路由（WP0 契约：`.peek .ask .note(jumpTo:)`）
+
+    private func consumeRoute() {
+        guard let r = session.route else { return }
+        switch r {
+        case .peek(let id): stage.open(.peek(entryID: id)); session.routeHandled()
+        case .note(let id): stage.open(.peek(entryID: id)); session.routeHandled()
+        case .ask(let q):
+            driver.userSent(pulse: false)
+            session.ask(q)
+            session.routeHandled()
+        default: break
+        }
+    }
+
+    #if DEBUG
+    /// `-HiDrawer peek:<id|last> | source:<n> | sent`（`marker:<n>` 由 `AnswerStage` 处理）。
+    private func applyLaunchDrawer() async {
+        guard let l = DebugScenes.launch.drawer else { return }
+        try? await Task.sleep(for: .milliseconds(900))
+        switch l.kind {
+        case "peek":
+            if let a = l.arg, a != "last" { stage.open(.peek(entryID: a)) }
+            else if let t = stage.trace {
+                if t.mergedIDs.count > 1 { stage.open(.peekList(ids: t.mergedIDs)) } else if let id = t.entryID { stage.open(.peek(entryID: id)) }
+            }
+        case "source":
+            if let id = stage.currentAskID { stage.open(.source(askID: id, index: max(0, (Int(l.arg ?? "1") ?? 1) - 1))) }
+        case "sent":
+            if let id = stage.currentAskID { stage.open(.sent(askID: id)) }
+        default: break
+        }
+    }
+    #endif
+}
+
+extension StageOccupant {
+    var isRecording: Bool { if case .recording = self { true } else { false } }
+}
+
+// MARK: - 引用预览卡（整页层，不被 Stage 滚动区裁切）
+
+private struct PreviewCardModifier: ViewModifier {
+    let session: NoteSession
+    private var stage: StageState { session.stage }
+
+    func body(content: Content) -> some View {
+        content.shHoverCard(isPresented: Binding(get: { stage.preview != nil }, set: { if !$0 { stage.preview = nil } }),
+                            anchorID: HiFlowText.anchorID(stage.preview?.occurrence ?? 0)) {
+            if let p = stage.preview {
+                MarkerPreviewContent(info: p.info) {
+                    stage.preview = nil
+                    stage.open(.source(askID: p.askID, index: p.index))
+                }
+            }
+        }
+    }
+}
+
+extension View {
+    func previewCard(session: NoteSession) -> some View { modifier(PreviewCardModifier(session: session)) }
+}
+
+// MARK: - 合并回执的列表
+
+struct PeekList: View {
+    let session: NoteSession
+    let ids: [String]
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 8) {
+            ShDrawerHeader { ShDrawerTitle(V4.home("trace.kept.n", ids.count)) }.padding(.horizontal, -16)
+            ShItemGroup(spacing: 4) {
+                ForEach(ids, id: \.self) { id in
+                    let t = session.entry(id).flatMap { TraceMaker.item(for: $0, session: session) }
+                    ShItem(size: .xs, action: { session.stage.open(.peek(entryID: id)) }) {
+                        ShItemMedia(.icon(t.flatMap { LucideIcon.all[$0.glyph.lucideName] } ?? .penLine))
+                        ShItemContent { ShItemTitle(t.map { V4.render($0.text) } ?? id) }
+                        ShItemActions { HiMonoCaption((t?.at ?? Date()).formatted(.dateTime.hour().minute().locale(.hi))) }
+                    }
+                }
+            }
+        }
+        .padding(.horizontal, 16).padding(.bottom, 16)
     }
 }

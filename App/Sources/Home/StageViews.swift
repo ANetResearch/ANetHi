@@ -1,0 +1,490 @@
+import AVFoundation
+import HiCore
+import HiDesign
+import SwiftUI
+import UIKit
+
+// MARK: - 顶部渐隐
+
+/// Stage 内容比区域高时，顶部 24 pt 渐隐（规格 2.4）。
+struct HiTopFade: ViewModifier {
+    var active: Bool
+    func body(content: Content) -> some View {
+        content.mask {
+            VStack(spacing: 0) {
+                LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: active ? HomeMetrics.topFade : 0)
+                Color.black
+            }
+        }
+    }
+}
+
+// MARK: - Stage 区
+
+/// 底部锚定的滚动区：内容向上长，贴底；比区域高时才可滚、顶部渐隐。只滚当前这一个占用者（Home 不滚历史，A2）。
+struct StageZone: View {
+    let session: NoteSession
+    let driver: StageDriver
+    /// 输入中：问候淡出，答案压到 40 %（规格 5.1）。
+    let typing: Bool
+
+    @State private var contentHeight: CGFloat = 0
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var stage: StageState { session.stage }
+
+    private var identity: String {
+        switch stage.occupant {
+        case .none: "none"
+        case .greeting: "greeting"
+        case .notice(let n): "notice:\(n.kind.rawValue)"
+        case .answer(let a): "answer:" + (a.entryID ?? "")
+        case .approval(let a): "approval:" + a.id
+        case .recording: "recording"
+        }
+    }
+
+    var body: some View {
+        GeometryReader { g in
+            ScrollView {
+                occupantView
+                    .id(identity)
+                    .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
+                    .padding(.horizontal, HomeMetrics.gutter)
+                    .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
+            }
+            .scrollIndicators(.hidden)
+            .defaultScrollAnchor(.bottom)
+            .scrollBounceBehavior(.basedOnSize)
+            .modifier(HiTopFade(active: contentHeight > g.size.height + 1))
+            .motion(Motion.td.smoothOut(Motion.td.verySlow), value: identity)
+        }
+    }
+
+    @ViewBuilder private var occupantView: some View {
+        switch stage.occupant {
+        case .none:
+            Color.clear.frame(height: 0)
+        case .greeting(let g):
+            GreetingStage(sentence: g).opacity(typing ? 0 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+        case .notice(let n):
+            NoticeStage(session: session, driver: driver, notice: n)
+        case .answer(let a):
+            AnswerStage(session: session, answer: a, size: stage.scaleSize)
+                .opacity(typing ? 0.4 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+        case .approval(let a):
+            ApprovalStage(session: session, driver: driver, approval: a, size: stage.scaleSize)
+        case .recording(let r):
+            RecordingStage(session: session, recording: r, size: stage.scaleSize)
+        }
+    }
+}
+
+// MARK: - 问候
+
+struct GreetingStage: View {
+    let sentence: V4Sentence
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 12) {
+            HiStageText(V4.render(sentence))
+            if sentence.key == "first.hi" { HiMetaText(V4.home("first.sub")) }
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
+// MARK: - 录音
+
+struct RecordingStage: View {
+    let session: NoteSession
+    let recording: StageRecording
+    let size: StageSize
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        let live = session.capture != .idle
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 8) {
+                ShDot(size: 8, pulsing: live).accessibilityLabel(V4.home(recording.isShowAndTell ? "watching" : "listening"))
+                TimelineView(.periodic(from: .now, by: 1)) { ctx in
+                    let t = live && session.recordingStartedAt != nil ? session.recordingElapsed(at: ctx.date) : recording.elapsed
+                    HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening") + " · " + HomeFormat.clock(t))
+                        .contentTransition(.numericText())
+                }
+            }
+            if !recording.isShowAndTell { transcript }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .combine)
+    }
+
+    /// 已确认的字 foreground；最后还没定的一段 muted（Shimmer 的静态版）。大小只降不升。
+    @ViewBuilder private var transcript: some View {
+        if !(recording.transcript + recording.pendingTail).isEmpty {
+            (Text(recording.transcript).foregroundStyle(Color.sh.foreground) + Text(recording.pendingTail).foregroundStyle(Color.sh.mutedForeground))
+                .font(HiStageFont.font(size))
+                .tracking(size.points * size.trackingEm)
+                .lineSpacing(size.leading - size.points * 1.2)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+        }
+    }
+}
+
+// MARK: - 答案
+
+struct AnswerStage: View {
+    let session: NoteSession
+    let answer: StageAnswer
+    let size: StageSize
+
+    @State private var sources: AnswerSources?
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var stage: StageState { session.stage }
+
+    private var isThinking: (step: Int, notes: Int)? {
+        if case .thinking(let s, let n) = answer.phase { return (s, n) }
+        return nil
+    }
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 0) {
+            if let t = isThinking {
+                ThinkingStatus(step: t.step, notes: t.notes)
+            } else {
+                let markup = AnswerMarkup.parse(answer.text, citationCount: answer.citationIDs.count)
+                HiFlowText(markup: markup, size: size, selected: stage.preview?.occurrence,
+                           markerLabel: { markerLabel($0, markup) }, onMarker: { occ, display in openPreview(occ, display, markup) },
+                           animatesArrival: answer.phase == .streaming)
+                    .onLongPressGesture(minimumDuration: 0.4) { HiHaptics.impactLight(); stage.answerMenuOpen = true }
+                    .shDropdownMenu(isPresented: Bindable(stage).answerMenuOpen, anchor: .trigger) { answerMenu(markup) }
+                if answer.phase == .done || answer.phase == .stopped, !answer.citationIDs.isEmpty, let sources, let snap = AskSnapshot.read(answer.entryID ?? "", session: session) {
+                    SourcesBlock(session: session, snapshot: snap, sources: sources, isLocal: answer.isLocal || snap.model.isEmpty)
+                        .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
+                }
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .task(id: signature) { await loadSources() }
+        .onChange(of: answer.phase) { _, p in
+            if p == .done { AccessibilityNotification.Announcement(V4.home("a11y.answer.ready", answer.citationIDs.count)).post() }
+        }
+    }
+
+    private var signature: String { "\(answer.entryID ?? ""):\(answer.phase == .done):\(answer.citationIDs.count):\(answer.text.count)" }
+
+    @ViewBuilder private func answerMenu(_ markup: AnswerMarkup) -> some View {
+        ShDropdownMenuItem(icon: .copy, title: V4.home("action.copy")) {
+            UIPasteboard.general.string = markup.plain
+            session.model.toaster.show(V4.home("toast.copied"))
+        }
+        ShDropdownMenuItem(icon: .share, title: V4.home("action.share")) { ShareSheet.present(markup.plain) }
+        if let id = answer.entryID {
+            ShDropdownMenuItem(icon: .refreshCw, title: V4.home("peek.askAgain")) { session.redoAsk(id) }
+            ShDropdownMenuSeparator()
+            ShDropdownMenuItem(icon: .trash, title: V4.home("action.forget"), role: .destructive) {
+                session.delete(id)
+                stage.currentAskID = nil
+                session.model.toaster.show(V4.home("toast.forgot"), action: (V4.home("toast.undo"), { [weak session] in session?.undoDelete(id) }))
+            }
+        }
+    }
+
+    private func loadSources() async {
+        guard answer.phase == .done || answer.phase == .stopped, let id = answer.entryID, let snap = AskSnapshot.read(id, session: session) else { sources = nil; return }
+        sources = AnswerSources.make(snapshot: snap, text: answer.text, session: session)
+        #if DEBUG
+        if let d = DebugScenes.launch.drawer, d.kind == "marker", let n = Int(d.arg ?? ""), stage.preview == nil {
+            try? await Task.sleep(for: .milliseconds(500))
+            let markup = AnswerMarkup.parse(answer.text, citationCount: answer.citationIDs.count)
+            var occ = 0
+            for t in markup.tokens { if case .marker(let disp, _) = t { if disp == n { openPreview(occ, disp, markup); break }; occ += 1 } }
+        }
+        #endif
+    }
+
+    private func markerLabel(_ display: Int, _ markup: AnswerMarkup) -> String {
+        guard display - 1 < markup.sources.count, let id = answer.entryID, let snap = AskSnapshot.read(id, session: session) else { return "\(display)" }
+        let c = snap.citations[markup.sources[display - 1]]
+        return V4.home("cite.a11y", display, c.title, c.at?.formatted(.dateTime.day().month(.wide).locale(.hi)) ?? "")
+    }
+
+    private func openPreview(_ occurrence: Int, _ display: Int, _ markup: AnswerMarkup) {
+        guard display - 1 < markup.sources.count, let id = answer.entryID, let snap = AskSnapshot.read(id, session: session) else { return }
+        if stage.preview?.occurrence == occurrence { stage.preview = nil; return }
+        let idx = markup.sources[display - 1]
+        let query = AnswerSources.sentences(for: markup)[display].flatMap { $0.isEmpty ? nil : $0 } ?? markup.plain
+        let info = CitationInfo.make(snap.citations[idx], query: query, session: session)
+        HiHaptics.selection()
+        withAnimation(reduce ? nil : Motion.td.smoothOut(Motion.td.quick)) {
+            stage.preview = .init(occurrence: occurrence, display: display, info: info, askID: id, index: idx)
+        }
+    }
+}
+
+/// 思考中的一行状态（规格 S8）：Stage 字号、muted -> foreground 的 Shimmer；步骤由真实状态驱动，换行用 Text swap 04。
+struct ThinkingStatus: View {
+    let step: Int
+    let notes: Int
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var text: String {
+        switch step {
+        case 1: V4.home("thinking.1")
+        case 2: V4.home("thinking.2", max(notes, 1))
+        default: V4.home("thinking.3")
+        }
+    }
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        HiStageText(text, size: .stage, muted: true)
+            .overlay { if !reduce { ShimmerSweep(text: text) } }
+            .id(step)
+            .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
+            .motion(Motion.td.easeInOut(Motion.td.quick), value: step)
+            .accessibilityLabel(text)
+    }
+}
+
+/// Shimmer text 15：一道高光（foreground）从左扫过 muted 文字，2000 ms 线性循环。减弱动效：静态。
+struct ShimmerSweep: View {
+    let text: String
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
+            HiStageText(text, size: .stage)
+                .mask {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.5)
+                            .offset(x: -g.size.width * 0.5 + (g.size.width * 1.5) * t)
+                    }
+                }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
+    }
+}
+
+// MARK: - 审批
+
+struct ApprovalStage: View {
+    let session: NoteSession
+    let driver: StageDriver
+    let approval: StageApproval
+    let size: StageSize
+
+    private var stage: StageState { session.stage }
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    private var info: (trust: Int, line: String?) {
+        let rec = ((try? session.store.vault.approval(id: approval.id)) ?? nil)
+        let payload = rec.map { ApprovalPayloadInfo.decode($0.payload) }
+        let trust = rec.flatMap { r in ((try? session.store.vault.task(id: r.taskID)) ?? nil)?.trust } ?? 1
+        let parts = [payload?.detail, payload?.reason].compactMap { $0 }.filter { !$0.isEmpty }
+        return (trust, parts.first)
+    }
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        let meta = info
+        let lingering = stage.approvedLinger == approval.id
+        VStack(alignment: .leading, spacing: 16) {
+            HiStageText(approval.sentence, size: size)
+            HStack(spacing: 8) {
+                ShBadge("T\(meta.trust)", variant: .outline)
+                if approval.count > 1 {
+                    HiMetaText(V4.home("approval.of", approval.position, approval.count)).contentTransition(.numericText())
+                        .motion(Motion.td.smoothOut(0.455), value: approval.position)
+                    if meta.line != nil { HiMetaText("·") }
+                }
+                if let l = meta.line { HiMetaText(l).lineLimit(2) }
+            }
+            ZStack(alignment: .leading) {
+                HStack(spacing: 12) {
+                    if approval.requiresHold {
+                        HoldApproveButton(title: V4.home("approve.hold"), pressing: Bindable(stage).isHolding, progress: Bindable(stage).holdProgress) { approve() }
+                            .accessibilityAction(named: V4.home("approve")) { stage.confirmApproval = approval.id }
+                    } else {
+                        ShButton(V4.home("approve"), variant: .default, size: .lg) { approve() }
+                    }
+                    ShButton(V4.home("deny"), variant: .ghost, size: .lg) { deny() }
+                }
+                .opacity(lingering ? 0 : 1)
+                .allowsHitTesting(!lingering)
+                if lingering { AnimatedCheck(size: 28, color: Color.sh.foreground).transition(.opacity) }
+            }
+            .padding(.top, 4)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+
+    private func approve() {
+        guard stage.approvedLinger != approval.id else { return }
+        HiHaptics.success()
+        withAnimation(reduce ? nil : Motion.td.smoothOut(Motion.td.slow)) { stage.approvedLinger = approval.id }
+        let id = approval.id
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(HomeMetrics.approvedLinger))
+            await session.decide(id, allow: true)
+            stage.approvedLinger = nil
+            stage.holdProgress = 0
+            stage.isHolding = false
+            driver.decided(id)
+        }
+    }
+
+    private func deny() {
+        let id = approval.id
+        Task { @MainActor in
+            await session.decide(id, allow: false)
+            driver.decided(id)
+        }
+    }
+}
+
+/// 按住批准（规格 S12）：`ShButton(outline, lg)` + 环形 `ShProgress` 1.2 s 填满；早放手取消；期间触觉渐密、完成 success。
+/// 按下时置 `pressing`，菜单手势因此锁定（A13）。VoiceOver：默认动作改为确认框（由调用方挂 `accessibilityAction`）。
+struct HoldApproveButton: View {
+    let title: String
+    @Binding var pressing: Bool
+    @Binding var progress: Double
+    let onComplete: () -> Void
+
+    @State private var ticker: Task<Void, Never>?
+    @State private var fired = false
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        ShButton(variant: .outline, size: .lg, action: {}) {
+            HStack(spacing: 8) {
+                ShProgress(value: progress, style: .ring(diameter: 20))
+                Text(title)
+            }
+        }
+        .allowsHitTesting(false)
+        .overlay {
+            Color.clear.contentShape(Rectangle())
+                .gesture(DragGesture(minimumDistance: 0).onChanged { _ in begin() }.onEnded { _ in end() })
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title)
+        .accessibilityAddTraits(.isButton)
+    }
+
+    private func begin() {
+        guard !pressing, !fired else { return }
+        pressing = true
+        let start = Date()
+        ticker = Task { @MainActor in
+            var lastTick = 0.0
+            while !Task.isCancelled {
+                let t = Date().timeIntervalSince(start)
+                progress = min(1, t / HomeMetrics.holdSeconds)
+                // 触觉渐密：间隔 0.28 s -> 0.08 s
+                let gap = 0.28 - 0.2 * progress
+                if t - lastTick >= gap { HiHaptics.selection(); lastTick = t }
+                if progress >= 1 {
+                    fired = true
+                    pressing = false
+                    HiHaptics.success()
+                    onComplete()
+                    return
+                }
+                try? await Task.sleep(for: .milliseconds(16))
+            }
+        }
+    }
+
+    private func end() {
+        guard !fired else { return }
+        ticker?.cancel(); ticker = nil
+        pressing = false
+        withAnimation(reduce ? nil : Motion.td.smoothOut(Motion.td.fast)) { progress = 0 }
+    }
+}
+
+// MARK: - 通知
+
+struct NoticeStage: View {
+    let session: NoteSession
+    let driver: StageDriver
+    let notice: StageNotice
+
+    private var heavy: Bool { notice.kind == .taskDraft }
+    private var muted: Bool {
+        switch notice.kind { case .micDenied, .askOffline, .taskQueued: true; default: false }
+    }
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 12) {
+            HiStageText(V4.render(notice.title), size: notice.kind == .askOffline ? .m : .stage, muted: muted)
+            if let d = notice.detail { HiMetaText(V4.render(d)).lineLimit(3) }
+            if !notice.actions.isEmpty {
+                HStack(spacing: 12) {
+                    ForEach(Array(notice.actions.enumerated()), id: \.offset) { i, a in
+                        if heavy {
+                            ShButton(V4.render(a.title), variant: i == 0 ? .default : .ghost, size: .lg) { driver.perform(a.id) }
+                        } else {
+                            ShButton(V4.render(a.title), variant: .outline, size: .sm) { driver.perform(a.id) }
+                        }
+                    }
+                }
+                .padding(.top, 4)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+    }
+}
+
+extension StageDriver {
+    /// 通知上的按钮（规格 S14–S18）。
+    func perform(_ id: String) {
+        let parts = id.split(separator: ":", maxSplits: 1).map(String.init)
+        switch parts[0] {
+        case "retry":
+            if let a = session.stage.currentAskID { session.redoAsk(a) }
+        case "openSettings": PermissionCoordinator.shared.openSettings()
+        case "pair": session.navigate(.pairing)
+        case "retrySave", "dismiss": session.notice = nil; userSent(pulse: false)
+        case "send":
+            guard parts.count > 1, let hub = session.hub, let rec = hub.task(parts[1]) else { userSent(pulse: false); return }
+            let tid = parts[1]
+            userSent(pulse: false)
+            Task {
+                let draft = TaskDraft(id: tid, sourceMemoryID: rec.sourceMemoryID, text: rec.title, agent: rec.agent, trust: rec.trust, dueAt: rec.dueAt)
+                _ = await hub.submit(draft)
+                HiHaptics.impactLight()
+                session.refreshToday()
+            }
+        case "edit":
+            let title = parts.count > 1 ? (session.hub?.task(parts[1])?.title ?? "") : ""
+            userSent(pulse: false)
+            session.draft = title
+            session.requestFocus()
+        default: break
+        }
+    }
+}
+
+/// 系统分享面板（文档化的原生例外：share sheet）。
+@MainActor enum ShareSheet {
+    static func present(_ text: String) {
+        guard let scene = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first,
+              var top = scene.keyWindow?.rootViewController else { return }
+        while let p = top.presentedViewController { top = p }
+        let vc = UIActivityViewController(activityItems: [text], applicationActivities: nil)
+        vc.popoverPresentationController?.sourceView = top.view
+        top.present(vc, animated: true)
+    }
+}
