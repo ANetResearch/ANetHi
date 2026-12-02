@@ -35,7 +35,7 @@ public extension View {
 // MARK: Toast（Sonner 风格）
 
 public struct ShToast: Identifiable, Equatable, Sendable {
-    public enum Kind: Sendable { case normal, success, error, info }
+    public enum Kind: Sendable { case normal, success, error, info, loading }
     public let id = UUID()
     public var kind: Kind
     public var title: String
@@ -74,12 +74,15 @@ public final class Toaster {
     }
 }
 
-private struct ToastView: View {
+/// Toast 卡片本体（Sonner：w ≤ 356、p 16、半径 lg、`popover`、border、shadow-lg）。画廊直接画它。
+public struct ShToastCard: View {
     let t: ShToast
-    var body: some View {
+    public init(_ t: ShToast) { self.t = t }
+    public var body: some View {
         HStack(alignment: .center, spacing: 8) {
             switch t.kind {
-            case .success: AnimatedCheck(size: 16)
+            case .success: AnimatedCheck(size: 16, color: Color.sh.foreground)          // 规格 2.1：成功图标用 foreground（单色）
+            case .loading: ShSpinner()
             case .error: Icon(.circleAlert, size: 16).foregroundStyle(Color.sh.destructive)
             case .info: Icon(.info, size: 16).foregroundStyle(Color.sh.mutedForeground)
             case .normal: EmptyView()
@@ -90,12 +93,12 @@ private struct ToastView: View {
             }
             Spacer(minLength: 0)
             if let at = t.actionTitle, let act = t.action {
-                ShButton(at, variant: .outline, size: .sm) { act() }
+                ShButton(at, variant: .outline, size: .sm) { act() }.padding(.vertical, -6)
             }
         }
         .padding(16)
         .frame(maxWidth: 356, alignment: .leading)
-        .background { RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous).fill(Color.sh.popover).shadow(color: .black.opacity(0.10), radius: 6, y: 4) }
+        .background { RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous).fill(Color.sh.popover).shShadow(.lg) }
         .overlay(RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous).strokeBorder(Color.sh.border))
         .accessibilityElement(children: .combine)
     }
@@ -103,17 +106,26 @@ private struct ToastView: View {
 
 private struct ToasterHost: ViewModifier {
     let toaster: Toaster
+    @State private var drag: CGFloat = 0
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
             ZStack {
                 if let t = toaster.current {
-                    ToastView(t: t).id(t.id)
-                        .transition(.asymmetric(insertion: .blurFade(blur: Motion.blurSm, dy: 16, scale: 0.97), removal: .blurFade(blur: Motion.blurSm, dy: 16, scale: 0.97)))
-                        .onTapGesture { toaster.dismiss() }
+                    ShToastCard(t).id(t.id)
+                        .transition(.tdToast)
+                        .offset(y: max(0, drag))
+                        .opacity(1 - Double(min(1, max(0, drag) / 80)))
+                        .gesture(DragGesture(minimumDistance: 8)
+                            .onChanged { drag = $0.translation.height }
+                            .onEnded { v in
+                                if v.translation.height > 30 || v.predictedEndTranslation.height > 80 { toaster.dismiss() }
+                                withAnimation(Motion.td.smoothOut(Motion.td.quick)) { drag = 0 }
+                            })
+                        .onTapGesture { if t.action == nil { toaster.dismiss() } }
                 }
             }
             .padding(.horizontal, ShSpace.s4).padding(.bottom, ShSpace.s4)
-            .motion(Motion.smoothOut(toaster.current == nil ? 0.25 : 0.35), value: toaster.current)
+            .motion(Motion.td.smoothOut(toaster.current == nil ? Motion.td.fast : Motion.td.medium), value: toaster.current)
         }
     }
 }

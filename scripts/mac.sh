@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Linux → Mac 开发闭环。用法：
 #   scripts/mac.sh sync                 同步代码到 Mac
-#   scripts/mac.sh test                 在 Mac 上跑 HiKit 包测试
+#   scripts/mac.sh test [kit|design]    在 Mac 上跑 HiKit（swift test）与 HiDesign（xcodebuild test，模拟器）测试
 #   scripts/mac.sh gen                  XcodeGen 生成工程
 #   scripts/mac.sh build-sim            编译模拟器版
 #   scripts/mac.sh run-sim [shot.png]   编译+装到模拟器+启动+截图回传
@@ -68,7 +68,12 @@ xb() { # xcodebuild 公共参数
 
 case "${1:-}" in
   sync) sync ;;
-  test) sync; remote "cd Packages/HiKit && swift test 2>&1 | tail -40" ;;
+  test)   # HiKit（swift test）+ HiDesign（xcodebuild test 在模拟器上跑；UIKit 依赖）。`mac.sh test kit|design` 只跑一个。
+    sync
+    if [[ "${2:-all}" != design ]]; then remote "cd Packages/HiKit && swift test 2>&1 | tail -40"; fi
+    if [[ "${2:-all}" != kit ]]; then
+      remote "cd Packages/HiDesign && xcodebuild test -scheme HiDesign -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath ../../build/DDpkg 2>&1 | grep -E 'Test run with|error:|\\*\\* TEST|failed|passed after' | tail -60"
+    fi ;;
   gen) sync; remote "xcodegen generate --quiet" ;;
   build-sim)
     sync; remote "xcodegen generate --quiet && $(xb -destination "'platform=iOS Simulator,name=$SIM_NAME'" build) 2>&1 | grep -E 'error|warning: unre|BUILD' | tail -40" ;;

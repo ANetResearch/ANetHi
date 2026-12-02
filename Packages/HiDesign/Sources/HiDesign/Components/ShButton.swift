@@ -1,6 +1,6 @@
 import SwiftUI
 
-public enum ShButtonVariant: Sendable { case `default`, secondary, outline, ghost, destructive, link, brand }   // `.brand` 由 WP1 删除（规格 2.6）
+public enum ShButtonVariant: Sendable { case `default`, secondary, outline, ghost, destructive, link }   // 红色只属于 `ShDot` / logo（规格 2.6）
 public enum ShButtonShape: Sendable { case rounded, pill }
 public enum ShButtonSize: Sendable {
     case sm, `default`, lg, icon, iconSm, iconLg
@@ -48,7 +48,7 @@ public struct ShButtonStyle: ButtonStyle {
         case .default: Color.sh.primaryForeground
         case .secondary: Color.sh.secondaryForeground
         case .outline, .ghost: Color.sh.foreground
-        case .destructive, .brand: .white
+        case .destructive: .white
         case .link: Color.sh.primary
         }
     }
@@ -60,7 +60,6 @@ public struct ShButtonStyle: ButtonStyle {
         case .outline: p ? (scheme == .dark ? Color.sh.accent.opacity(0.5) : Color.sh.accent) : (scheme == .dark ? Color.sh.input.opacity(0.3) : Color.sh.background)
         case .ghost: p ? (scheme == .dark ? Color.sh.accent.opacity(0.5) : Color.sh.accent) : .clear
         case .destructive: (scheme == .dark ? Color.sh.destructive.opacity(0.6) : Color.sh.destructive).opacity(p ? 0.9 : 1)
-        case .brand: Color.sh.brand.opacity(p ? 0.9 : 1)
         case .link: .clear
         }
     }
@@ -95,7 +94,7 @@ public struct ShButton: View {
     public var body: some View {
         Button(action: action) {
             HStack(spacing: 8) {
-                if loading { ShSpinner() }
+                if loading { ShSpinner(inherits: true) }
                 else if let custom { custom }
                 else {
                     if let icon { Icon(icon, size: size.isIcon && size != .iconSm ? 20 : 16) }

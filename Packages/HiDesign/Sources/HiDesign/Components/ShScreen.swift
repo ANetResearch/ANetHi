@@ -67,14 +67,16 @@ extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
 public struct ShEmpty: View {
     let icon: LucideIcon?, title: Text?, message: Text?
     let custom: AnyView?
+    var dashed = false
     public init(icon: LucideIcon, title: LocalizedStringKey, message: LocalizedStringKey) { self.icon = icon; self.title = Text(title); self.message = Text(message); custom = nil }
     @_disfavoredOverload
     public init(icon: LucideIcon, title: String, message: String) { self.icon = icon; self.title = Text(verbatim: title); self.message = Text(verbatim: message); custom = nil }
-    public init<C: View>(@ViewBuilder content: () -> C) { icon = nil; title = nil; message = nil; custom = AnyView(content()) }
+    public init<C: View>(dashed: Bool = false, @ViewBuilder content: () -> C) { icon = nil; title = nil; message = nil; custom = AnyView(content()); self.dashed = dashed }
     public var body: some View {
         if let custom {
             VStack(spacing: 24) { custom }
                 .padding(24).frame(maxWidth: 320)
+                .overlay { if dashed { RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous).strokeBorder(Color.sh.border, style: StrokeStyle(lineWidth: 1, dash: [4, 4])) } }
                 .accessibilityElement(children: .contain)
         } else if let icon, let title, let message {
             VStack(spacing: 12) {

@@ -41,6 +41,10 @@ public struct ShCalendar: View {
         }
     }
 
+    /// `DateComponents` 带 calendar / timeZone 字段，直接 `contains` 会因这些字段不同而失配：统一成 yyyymmdd 整数键。
+    static func key(_ c: DateComponents) -> Int { (c.year ?? 0) * 10_000 + (c.month ?? 0) * 100 + (c.day ?? 0) }
+    private var markedKeys: Set<Int> { Set(markedDays.map(Self.key)) }
+
     private var weekdaySymbols: [String] {
         let s = calendar.veryShortStandaloneWeekdaySymbols
         let f = calendar.firstWeekday - 1
@@ -60,7 +64,7 @@ public struct ShCalendar: View {
         let sel = selection.map { calendar.isDate($0, inSameDayAs: d) } ?? false
         let today = calendar.isDateInToday(d)
         let comps = calendar.dateComponents([.year, .month, .day], from: d)
-        let marked = markedDays.contains(comps)
+        let marked = markedKeys.contains(Self.key(comps))
         Button {
             Haptics.select()
             selection = d

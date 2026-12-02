@@ -76,6 +76,10 @@ public struct ShakeEffect: GeometryEffect {
     public init(shakes: CGFloat) { self.shakes = shakes }
     /// transitions.dev Error shake：+6, -6, +4, 0 pt；段长 80/60/80/60 ms（总 280ms），按 trigger 的小数部分分段线性插值。
     public func effectValue(size: CGSize) -> ProjectionTransform {
+        ProjectionTransform(CGAffineTransform(translationX: Self.dx(shakes), y: 0))
+    }
+    /// 小数部分对应的水平位移（pt）。
+    public static func dx(_ shakes: CGFloat) -> CGFloat {
         let f = shakes - floor(shakes)
         let knots: [(t: CGFloat, x: CGFloat)] = [(0, 0), (80.0/280, 6), (140.0/280, -6), (220.0/280, 4), (1, 0)]
         var x: CGFloat = 0
@@ -83,7 +87,7 @@ public struct ShakeEffect: GeometryEffect {
             let a = knots[i - 1], b = knots[i]
             x = a.x + (b.x - a.x) * (f - a.t) / (b.t - a.t); break
         }
-        return ProjectionTransform(CGAffineTransform(translationX: x, y: 0))
+        return x
     }
 }
 

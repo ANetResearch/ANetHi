@@ -26,7 +26,7 @@ public struct ShDrawer<Content: View>: View {
             .sheet(isPresented: $isPresented) {
                 VStack(spacing: 0) {
                     ShDrawerHandle()
-                    content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+                    ShDrawerReveal { content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top) }
                 }
                 .background(Color.sh.popover)
                 .presentationDetents(detents.set)
@@ -74,4 +74,17 @@ public struct ShDrawerDescription: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+}
+
+/// Panel reveal 07：抽屉内层内容在容器滑入的同时 400 ms smooth-out 从 blur 2 / 透明淡入（减弱动效：只淡入 150 ms）。
+struct ShDrawerReveal<Content: View>: View {
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    @State private var shown = false
+    @ViewBuilder let content: Content
+    var body: some View {
+        content
+            .opacity(shown ? 1 : 0)
+            .blur(radius: shown || reduce ? 0 : Motion.td.blur2)
+            .onAppear { withAnimation(Motion.td.smoothOut(reduce ? Motion.td.quick : Motion.td.slow)) { shown = true } }
+    }
 }

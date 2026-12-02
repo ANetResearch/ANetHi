@@ -3,7 +3,7 @@
 ## transitions.dev（参数参考）
 Copyright (c) 2026 Jakub Antalik / Transitions.dev
 许可：见 `refs/transitions.dev/LICENSE`（transitions 与 skills 为自定义许可，允许商业使用与修改，禁止作为竞品动效库再分发；工具链为 MIT）。
-使用方式：仅参考 free 过渡的时长、缓动与行为参数，用自有 Swift 代码实现；不含 Pro 内容，不拷贝其 CSS 原文。详见 `docs/design/visual/motion-spec.md` 第 1 节。
+使用方式：仅参考 free 过渡的时长、缓动、位移、缩放、模糊等**参数**，用自有 Swift 代码实现（`HiDesign/Motion/MotionTD.swift`、`MotionTransitions.swift`）；不含 Pro 内容，不拷贝其 CSS 原文。详见 `docs/design/visual/motion-spec.md` 第 1 节与 `docs/design/ux-v4/00-spec.md` 第 9 节。
 
 ## Lucide（图标数据）
 Copyright (c) Lucide Contributors; portions (c) Cole Bemis 2013-2022 (Feather).
@@ -58,7 +58,7 @@ SOFTWARE.
 
 ## morphicons（图标变形思路与弹簧预设）
 Copyright (c) 2026 Guillermo
-许可：MIT。移植 snappy/smooth/bouncy 弹簧参数与路径插值思路。
+许可：MIT。移植 snappy/smooth/bouncy 弹簧参数与路径插值思路（弧长采样、子路径配对、方向 / 起点对齐）。UX v4 增加的旋转感知对齐（Procrustes 式：chevron / plus-x 成对时整体旋转最短转向）是本项目自写的扩展，不来自 morphicons。
 LICENSE 全文：
 
 ```
@@ -87,7 +87,15 @@ SOFTWARE.
 
 ## shadcn/ui（视觉语言参考）
 Copyright (c) shadcn
-许可：MIT。仅参考令牌与组件结构，用 SwiftUI 自行实现。
+许可：MIT。仅参考 new-york-v4 的令牌、组件结构与尺寸（Button、Badge、Item、Sidebar、Drawer、HoverCard、DropdownMenu、AlertDialog、Collapsible、Accordion、ToggleGroup、Command、Calendar、Field、InputOTP、Table、Progress、Spinner、Tooltip、Empty、Sonner 等），用 SwiftUI 自行实现，未拷贝其源码。
+
+## lieflat-charts（图表与表格的风格参考；**不含任何代码**）
+larashero3-dotcom/lieflat-charts，许可：PolyForm Noncommercial License 1.0.0。
+使用方式：Style reference: lieflat-charts (PolyForm Noncommercial 1.0.0)。只借用其风格纪律与数值（灰阶梯、0.5–0.7 pt 发丝线、胶囊端、四件套：结论式标题 / 图例副标题 / 图 / 全大写来源线、揭示节奏），在 SwiftUI 里用 Swift Charts 与 Canvas 自行重写（`HiDesign/Charts/**`、`ShTable`）。未复制其代码、模板或 SVG，也未捆绑其字体与数据。
+**需要产品方决策：PolyForm Noncommercial 禁止商业使用；在任何商业发布前，请确认「仅风格参考、不含代码」是否满足授权要求，或联系作者取得商业许可，或把图表风格换成自有设计。**
+
+## Swift Charts（系统框架）
+Apple 系统框架，不随应用捆绑；`HiHairlineLine` 与图表的可访问性描述使用它。
 
 ## Geist / Geist Mono（字体）
 

@@ -133,7 +133,7 @@ public struct ShTabs<Value: Hashable>: View {
                     }
                     .font(.sh(.sm, .medium))
                     .foregroundStyle(on ? Color.sh.foreground : Color.sh.mutedForeground)
-                    .frame(maxWidth: .infinity, minHeight: 30)
+                    .frame(maxWidth: .infinity, minHeight: 38)
                     .background {
                         if on {
                             RoundedRectangle(cornerRadius: ShRadius.md - 2, style: .continuous)

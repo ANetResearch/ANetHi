@@ -61,8 +61,9 @@ public struct ShSeparator: View {
     }
 }
 
-/// shadcn Badge：border px-2 py-0.5 text-xs font-medium。`.marker` = 引用角标 16 × 16、半径 4、Geist Mono 11/600（规格 2.6）。
-public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive, brand }   // `.brand` 由 WP1 删除
+/// shadcn Badge：`rounded-md border px-2 py-0.5 text-xs font-medium`（new-york-v4：半径 md，不是胶囊）。
+/// `.marker` = 引用角标 16 × 16、半径 4、Geist Mono 11/600，outline；按下 `muted`/60 底；点击热区 44 × 44（布局仍是 16，见 `shMarkerHitArea`）。
+public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive }
 public enum ShBadgeSize: Sendable { case `default`, marker }
 
 public struct ShBadge: View {
@@ -70,12 +71,15 @@ public struct ShBadge: View {
     let icon: LucideIcon?
     let variant: ShBadgeVariant
     let size: ShBadgeSize
+    /// 角标被按住时 `muted/60` 底（由 `ShMarkerButtonStyle` 或调用方写入）。
+    @Environment(\.shMarkerPressed) private var pressed
     public init(_ text: String? = nil, icon: LucideIcon? = nil, variant: ShBadgeVariant = .default, size: ShBadgeSize = .default) {
         self.text = text; self.icon = icon; self.variant = variant; self.size = size
     }
     public var body: some View {
         switch size {
         case .default:
+            let shape = RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous)
             HStack(spacing: 4) {
                 if let icon { Icon(icon, size: 12) }
                 if let text { Text(text).lineLimit(1) }
@@ -83,13 +87,17 @@ public struct ShBadge: View {
             .font(.sh(.xs, .medium))
             .foregroundStyle(fg)
             .padding(.horizontal, 8).padding(.vertical, 2)
-            .background(bg, in: Capsule())                      // WP1：改为 radius md（规格 2.6）
-            .overlay { if variant == .outline { Capsule().strokeBorder(Color.sh.border) } }
+            .frame(minHeight: 22)
+            .background(bg, in: shape)
+            .overlay { shape.strokeBorder(variant == .outline ? Color.sh.border : .clear, lineWidth: 1) }
         case .marker:
+            let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
             Text(text ?? "").font(.custom("GeistMono-Medium", fixedSize: 11)).fontWeight(.semibold)
                 .foregroundStyle(Color.sh.mutedForeground)
                 .frame(width: 16, height: 16)
-                .overlay(RoundedRectangle(cornerRadius: 4, style: .continuous).strokeBorder(Color.sh.border, lineWidth: 1))
+                .background(pressed ? Color.sh.muted.opacity(0.6) : .clear, in: shape)
+                .overlay(shape.strokeBorder(Color.sh.border, lineWidth: 1))
+                .motion(Motion.td.smoothOut(Motion.td.micro), value: pressed)
         }
     }
     private var fg: Color {
@@ -97,7 +105,7 @@ public struct ShBadge: View {
         case .default: Color.sh.primaryForeground
         case .secondary: Color.sh.secondaryForeground
         case .outline: Color.sh.foreground
-        case .destructive, .brand: .white
+        case .destructive: .white
         }
     }
     private var bg: Color {
@@ -106,8 +114,27 @@ public struct ShBadge: View {
         case .secondary: Color.sh.secondary
         case .outline: .clear
         case .destructive: Color.sh.destructive
-        case .brand: Color.sh.brand
         }
+    }
+}
+
+private struct ShMarkerPressedKey: EnvironmentKey { static let defaultValue = false }
+extension EnvironmentValues { var shMarkerPressed: Bool { get { self[ShMarkerPressedKey.self] } set { self[ShMarkerPressedKey.self] = newValue } } }
+
+/// 引用角标的按钮样式：按下 → `ShBadge(.marker)` 变 `muted`/60；点按与长按（≥ 0.25 s）都由调用方的 action 处理。
+public struct ShMarkerButtonStyle: ButtonStyle {
+    public init() {}
+    public func makeBody(configuration: Configuration) -> some View {
+        configuration.label.environment(\.shMarkerPressed, configuration.isPressed).shMarkerHitArea()
+    }
+}
+
+public extension View {
+    /// 强制显示角标「按下」态（画廊 / 引用角标被预览卡片锚定时保持按下）。
+    func shMarkerPressed(_ on: Bool) -> some View { environment(\.shMarkerPressed, on) }
+    /// 16 × 16 的角标布局不变，点击热区扩到 44 × 44（负内边距的 `contentShape` 叠层）。
+    func shMarkerHitArea() -> some View {
+        overlay { Color.clear.frame(width: 44, height: 44).contentShape(.rect) }
     }
 }
 
@@ -132,10 +159,13 @@ public struct ShSkeleton: View {
 /// shadcn Avatar：圆形，图片或 fallback 文字。
 public struct ShAvatar<Content: View>: View {
     var size: CGFloat
+    var rounded: Bool
     let content: Content
-    public init(size: CGFloat = 32, @ViewBuilder content: () -> Content) { self.size = size; self.content = content() }
+    /// `rounded`：半径 md 的方形头像（缺省全圆）。尺寸 20 / 24 / 32（规格 2.6）。
+    public init(size: CGFloat = 32, rounded: Bool = false, @ViewBuilder content: () -> Content) { self.size = size; self.rounded = rounded; self.content = content() }
     public var body: some View {
-        content.frame(width: size, height: size).background(Color.sh.muted).clipShape(Circle())
+        let shape = RoundedRectangle(cornerRadius: rounded ? ShRadius.md : size / 2, style: .continuous)
+        content.frame(width: size, height: size).background(Color.sh.muted).clipShape(shape)
     }
 }
 
