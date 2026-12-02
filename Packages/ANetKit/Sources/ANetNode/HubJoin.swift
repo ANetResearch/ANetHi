@@ -150,9 +150,12 @@ extension ANetNode {
             if ident.isWitnessed && !witnessed { setState(.failed(code: "witness_other_hub")); return false }
 
             if !witnessed {
-                // 2. probe: would the hub take this AID? (icp only, no key set, signed by k0 at seq 0)
-                setState(.joining(.probe))
+                // 2. probe: would the hub take this AID? (icp only, no key set, signed by k0 at seq 0). Skipped when a witness rot is already
+                // pending: the hub may hold [icp, rot1] from an interrupted join, and it would refuse the shorter KEL as kel_rollback. Registering
+                // [icp, rot1] again is idempotent there.
                 var pow: (seed: [UInt8], nonce: [UInt8])?
+                if store.kvGet("pending_rot") == nil {
+                setState(.joining(.probe))
                 for _ in 0..<2 {
                     var body: [String: Any] = ["aid": aid, "kel": B64URL.encode(try KELCodec.marshal(kel)), "check_only": true]
                     if let p = pow { body["pow"] = ["seed": B64URL.encode(p.seed), "nonce": B64URL.encode(p.nonce)] }
@@ -168,10 +171,12 @@ extension ANetNode {
                         continue
                     case .clockSkew: await checkClock(); setState(.clockSkew(seconds: Int(((await hub.dateOffsetMS) ?? 0) / 1000))); return false
                     case .quota, .transient: setState(.offline(since: Date())); return false
+                    case .refused(let c) where c == "kel_rollback" || c == "kel_invalid": break   // the hub holds a longer KEL: try [icp, rot1]
                     case .refused(let c): setState(.failed(code: c)); return false
                     case .keysRollback: setState(.failed(code: "keys_rollback")); return false
                     }
                     break
+                }
                 }
                 // 3. the witness rot, prepared once and kept until the hub has it (rebuilt only when its time was refused)
                 if let raw = store.kvGet("pending_rot"), let ev = try? KELCodec.unmarshal(raw).first { rot = ev }

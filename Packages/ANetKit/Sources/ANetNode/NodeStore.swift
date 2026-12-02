@@ -125,6 +125,9 @@ final class SQLiteDB: @unchecked Sendable {
 
 /// `node.sqlite` (spec 1.5): protocol state, inbox, outbox. WAL, synchronous FULL, one writer (the node actor; the hub client writes only
 /// the timestamp floor, through the lock above).
+/// A stored KEL row that does not decode: corruption, not emptiness.
+struct KELDecodeFailure: Error {}
+
 final class NodeStore: @unchecked Sendable {
     let db: SQLiteDB
     static let schemaVersion = 1
@@ -209,10 +212,13 @@ final class NodeStore: @unchecked Sendable {
 
     // MARK: own KEL
 
-    func ownKEL() -> [SignedEvent] {
-        let rows = (try? db.query("SELECT event FROM kel ORDER BY seq")) ?? []
-        return rows.flatMap { (try? KELCodec.unmarshal($0.blob(0))) ?? [] }
+    /// The own KEL. A query error and an undecodable row both throw: only a successful read that yields zero rows is an empty KEL (spec 1.5a item 4).
+    func readKEL() throws -> [SignedEvent] {
+        let rows = try db.query("SELECT event FROM kel ORDER BY seq")
+        do { return try rows.flatMap { try KELCodec.unmarshal($0.blob(0)) } } catch { throw KELDecodeFailure() }
     }
+    /// Convenience for callers that only look (signing, registration). Identity decisions use `readKEL`.
+    func ownKEL() -> [SignedEvent] { (try? readKEL()) ?? [] }
     func appendKEL(_ e: SignedEvent) throws {
         try db.exec("INSERT OR REPLACE INTO kel(seq,event,sig,id) VALUES(?,?,?,?)", [.u(e.event.seq), .blob(try KELCodec.marshal([e])), .blob(e.sig), .text(e.eventID)])
     }

@@ -25,6 +25,9 @@ public actor FakeHub: HubTransport {
     public private(set) var log: [String] = []
     public private(set) var sendCount = 0
     public var datePolicy: (() -> Date)?
+    /// Tests: the next successful /register is applied, then answered with a 503 (a lost response).
+    public var loseNextRegisterResponse = false
+    public func loseRegisterResponse() { loseNextRegisterResponse = true }
 
     public init(clock: NodeClock = SystemNodeClock(), closed: Bool = false) throws {
         self.clock = clock
@@ -73,7 +76,13 @@ public actor FakeHub: HubTransport {
         switch (r.method, r.path) {
         case ("GET", "/hub/identity"):
             return respond(200, ["aid": hubAID, "kel": B64URL.encode((try? KELCodec.marshal(hubKEL)) ?? []), "wire": 3, "dir_max_bits": 0])
-        case ("POST", "/register"): return register(r)
+        case ("POST", "/register"):
+            let out = register(r)
+            if loseNextRegisterResponse, (200..<300).contains(out.status), (JSONCodec.object(r.body)?["check_only"] as? Bool) != true {
+                loseNextRegisterResponse = false
+                return fail(503, "hub_error")
+            }
+            return out
         case ("POST", "/directory:bucket"): return directory(r)
         case ("POST", "/relay/session"): return session(r)
         case ("POST", "/relay/send"): return relaySend(r)
@@ -126,6 +135,7 @@ public actor FakeHub: HubTransport {
             if ps == seed, let pn { ok = RegPow.check(hubAID: hubAID, aid: aid, seed: seed, nonce: pn, want: 8) }
             if !ok { return fail(402, "pow_required", ["challenge": ["seed": B64URL.encode(seed), "bits": 8, "not_after": clock.nowMS() + 3_600_000]]) }
         }
+        if let old = agents[aid], kel.count < old.kel.count { return fail(409, "kel_rollback") }   // the hub holds a longer KEL (ExtendsKEL)
         if (j["check_only"] as? Bool) == true { return respond(200, ["status": "admitted"]) }
         guard let states = try? KEL.replay(kel), let tip = states.last, tip.toad == 1, tip.witness == hubAID else { return fail(400, "witness_not_this_hub") }
         if let old = agents[aid] { do { try KEL.extends(old: old.kel, next: kel) } catch { return fail(409, "kel_fork") } }

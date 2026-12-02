@@ -140,6 +140,7 @@ public actor ANetNode {
     /// Creates the identity when (and only when) the table of spec 1.5a says so. Never regenerates in response to an error.
     @discardableResult
     func ensureIdentity() throws -> String {
+        NodeIdentity.repair(keystore: keystore, store: store)
         switch NodeIdentity.check(keystore: keystore, store: store) {
         case .ok: return ident.aid ?? ""
         case .unavailable: throw NodeError.protectedDataUnavailable

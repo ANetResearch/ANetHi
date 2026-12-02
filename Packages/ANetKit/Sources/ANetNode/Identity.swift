@@ -31,7 +31,10 @@ struct NodeIdentity {
         let sign: Data?, rs: Data?, install: Data?
         do { sign = try keystore.get(.signCurrent); rs = try keystore.get(.rs); install = try keystore.get(.install) }
         catch { return .unavailable }
-        let kel = store.ownKEL()
+        let kel: [SignedEvent]
+        do { kel = try store.readKEL() }
+        catch is KELDecodeFailure { return .mismatch }
+        catch { return .unavailable }                      // a read error never means "empty": nothing is created or wiped
         let haveKeys = sign != nil || rs != nil || install != nil
         if kel.isEmpty {
             return haveKeys ? .reinstall : .fresh
@@ -112,8 +115,18 @@ struct NodeIdentity {
     /// The hub accepted [icp, rot1]: persist the rot, make k1 the current key, drop k0 (spec 1.5).
     func adoptRot(_ rot: SignedEvent) throws {
         guard let k1 = try seed(.k1) else { throw NodeError.identityKeysMissing }
-        try putVerified(.signCurrent, k1)
+        // Order matters for a kill between steps: KEL first, then the signing key, then k0. `repair` finishes whatever was interrupted.
         try store.db.transaction { try store.appendKEL(rot) }
+        try putVerified(.signCurrent, k1)
         try keystore.delete(.k0)
+    }
+
+    /// Finishes an interrupted `adoptRot`: the tip is the rot (seq 1) but sign.current still holds k0 or k0 is still stored.
+    /// Idempotent; touches nothing unless the rot is in the KEL and k1 matches its key.
+    static func repair(keystore: Keystore, store: NodeStore) {
+        guard let kel = try? store.readKEL(), let tip = kel.last, tip.event.seq == 1, let tipKey = tip.event.keys.first,
+              let k1 = try? keystore.get(.k1), (try? Ed25519.publicKey(seed: Array(k1))) == tipKey else { return }
+        if let sign = try? keystore.get(.signCurrent), Array(sign) != Array(k1) { try? keystore.put(.signCurrent, k1) }
+        if (try? keystore.get(.k0)) != nil { try? keystore.delete(.k0) }
     }
 }
