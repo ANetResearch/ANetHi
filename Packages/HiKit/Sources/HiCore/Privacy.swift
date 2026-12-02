@@ -156,6 +156,7 @@ public struct PrivacyFinding: Sendable, Hashable {
     public var kind: PrivacyKind
     public var original: String
     public var placeholder: String
+    public init(kind: PrivacyKind, original: String, placeholder: String) { self.kind = kind; self.original = original; self.placeholder = placeholder }
 }
 
 public struct OutboundViolation: Error, CustomStringConvertible {
@@ -182,28 +183,111 @@ public final class RedactionSession: @unchecked Sendable {
     private var byPlaceholder: [String: String] = [:]   // placeholder → original
     private var counters: [PrivacyKind: Int] = [:]
     private var findingsAll: [PrivacyFinding] = []
+    /// Opt-in (set by `init(restoring:)`): replace originals seen earlier before running the detectors (Doc12 s8.2). Off by default so
+    /// that the existing callers (`HiBrain`, `Redactor`, the Share extension) keep their exact behaviour.
+    private var knownFirst = false
+    private var newFindingHandler: (@Sendable (PrivacyFinding) -> Void)?
 
     public init(policy: SensitivePolicy = .init(), detectors: [any PrivacyDetector] = [RegexDetector()]) {
         self.policy = policy
         self.detectors = detectors
     }
 
+    /// Rebuilds a session from persisted findings (creation order): placeholders stay identical and the counters continue the sequence,
+    /// so a restored session never re-issues `⟦PHONE_1⟧` for a different number. Enables the known-originals-first pass.
+    public convenience init(policy: SensitivePolicy = .init(), detectors: [any PrivacyDetector] = [RegexDetector()], restoring: [PrivacyFinding], knownFirst: Bool = true) {
+        self.init(policy: policy, detectors: detectors)
+        for f in restoring {
+            byOriginal[Self.canonical(f.original, kind: f.kind)] = f.placeholder
+            byPlaceholder[f.placeholder] = f.original
+            findingsAll.append(f)
+            if let n = Self.index(of: f.placeholder, kind: f.kind) { counters[f.kind] = max(counters[f.kind] ?? 0, n) }
+        }
+        self.knownFirst = knownFirst
+    }
+
+    /// `⟦KIND_n⟧` -> n
+    static func index(of placeholder: String, kind: PrivacyKind) -> Int? {
+        let prefix = "⟦\(kind.rawValue)_"
+        guard placeholder.hasPrefix(prefix), placeholder.hasSuffix("⟧") else { return nil }
+        return Int(placeholder.dropFirst(prefix.count).dropLast())
+    }
+
     public var findings: [PrivacyFinding] { lock.withLock { findingsAll } }
+
+    /// All findings in creation order (what the harness persists).
+    public var snapshot: [PrivacyFinding] { lock.withLock { findingsAll } }
+
+    /// Called once per NEW original, after the session's lock is released and before `redact` returns, so a persisted table is on disk
+    /// before the placeholder can leave the device.
+    public var onNewFinding: (@Sendable (PrivacyFinding) -> Void)? {
+        get { lock.withLock { newFindingHandler } }
+        set { lock.withLock { newFindingHandler = newValue } }
+    }
 
     public func redact(_ text: String) async throws -> Result {
         var spans: [PrivacySpan] = []
         for d in detectors { spans += try await d.detect(text) }
-        return apply(SpanMerger.merge(spans), to: text)
+        return apply(mergeWithKnown(spans, text), to: text)
     }
 
     /// 同步版本：只用规则层（扩展与旧 API）。
     public func redactSync(_ text: String) -> Result {
         let spans = detectors.compactMap { $0 as? RegexDetector }.flatMap { $0.detectSync(text) }
-        return apply(SpanMerger.merge(spans), to: text)
+        return apply(mergeWithKnown(spans, text), to: text)
+    }
+
+    /// Default path: `SpanMerger.merge(spans)`, unchanged. With `knownFirst`, spans of originals seen before win over detector spans.
+    private func mergeWithKnown(_ spans: [PrivacySpan], _ text: String) -> [PrivacySpan] {
+        let known: [PrivacyFinding] = lock.withLock { knownFirst ? findingsAll : [] }
+        guard !known.isEmpty else { return SpanMerger.merge(spans) }
+        let ks = Self.knownSpans(known, in: text)
+        guard !ks.isEmpty else { return SpanMerger.merge(spans) }
+        let rest = spans.filter { s in !ks.contains { $0.range.overlaps(s.range) } }
+        return (ks + SpanMerger.merge(rest)).sorted { $0.range.lowerBound < $1.range.lowerBound }
+    }
+
+    /// Occurrences of known originals, longest original first, never overlapping. Digit-like kinds match formatted variants
+    /// (`138 1234 5678` for `13812345678`), e-mail ignores case; everything else is an exact match.
+    static func knownSpans(_ known: [PrivacyFinding], in text: String) -> [PrivacySpan] {
+        let ns = text as NSString
+        var out: [PrivacySpan] = []
+        for f in known.sorted(by: { $0.original.count > $1.original.count }) where !f.original.isEmpty {
+            let pattern: String
+            var options: NSString.CompareOptions = []
+            switch f.kind {
+            case .phone, .bankCard, .idCard:
+                let digits = f.original.filter { $0.isNumber || $0 == "X" || $0 == "x" }
+                guard digits.count >= 4 else { continue }
+                pattern = digits.map { NSRegularExpression.escapedPattern(for: String($0)) }.joined(separator: "[ \\-]?")
+                options = []
+                guard let re = try? NSRegularExpression(pattern: "(?<![0-9A-Za-z])" + pattern + "(?![0-9A-Za-z])", options: [.caseInsensitive]) else { continue }
+                for m in re.matches(in: text, range: NSRange(location: 0, length: ns.length)) {
+                    let r = m.range.location..<(m.range.location + m.range.length)
+                    if !out.contains(where: { $0.range.overlaps(r) }) { out.append(.init(range: r, kind: f.kind, source: .lexicon)) }
+                }
+                continue
+            case .email: options = [.caseInsensitive]
+            default: break
+            }
+            var search = NSRange(location: 0, length: ns.length)
+            while search.length > 0 {
+                let r = ns.range(of: f.original, options: options, range: search)
+                if r.location == NSNotFound { break }
+                let rr = r.location..<(r.location + r.length)
+                if !out.contains(where: { $0.range.overlaps(rr) }) { out.append(.init(range: rr, kind: f.kind, source: .lexicon)) }
+                search = NSRange(location: r.location + max(r.length, 1), length: ns.length - r.location - max(r.length, 1))
+            }
+        }
+        return out
     }
 
     private func apply(_ spans: [PrivacySpan], to text: String) -> Result {
+        var created: [PrivacyFinding] = []
+        var handler: (@Sendable (PrivacyFinding) -> Void)?
+        defer { if let handler { for f in created { handler(f) } } }
         lock.lock(); defer { lock.unlock() }
+        handler = newFindingHandler
         let ns = text as NSString
         var out = ""
         var cursor = 0
@@ -219,6 +303,7 @@ public final class RedactionSession: @unchecked Sendable {
                 byOriginal[key] = ph
                 byPlaceholder[ph] = original
                 findingsAll.append(.init(kind: s.kind, original: original, placeholder: ph))
+                created.append(findingsAll[findingsAll.count - 1])
             }
             if !found.contains(where: { $0.placeholder == ph }) { found.append(.init(kind: s.kind, original: original, placeholder: ph)) }
             out += ph
