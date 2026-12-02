@@ -111,7 +111,7 @@ case "${1:-}" in
       cp tokexport/xlmr-tok.bin /tmp/pm/
       xcrun devicectl device copy to --device $DEVICE --domain-type appDataContainer --domain-identifier $BUNDLE --source /tmp/pm --destination 'Library/Application Support/PrivacyModel' 2>&1 | tail -1" ;;
   sim-ensure)
-    ssh "$HOST" "xcrun simctl list devices | grep -q \"$SIM_NAME (\" || xcrun simctl create \"$SIM_NAME\" 'iPhone 18 Pro' >/dev/null; xcrun simctl boot \"$SIM_NAME\" 2>/dev/null; xcrun simctl list devices | grep \"$SIM_NAME (\"" ;;
+    ssh "$HOST" "xcrun simctl list devices | grep -q \"$SIM_NAME (\" || xcrun simctl create \"$SIM_NAME\" \"${ANETHI_SIM_TYPE:-iPhone 18 Pro}\" >/dev/null; xcrun simctl boot \"$SIM_NAME\" 2>/dev/null; xcrun simctl list devices | grep \"$SIM_NAME (\"" ;;
   sh) shift; sync; remote "$*" ;;
   *) sed -n '2,13p' "$0"; exit 1 ;;
 esac
