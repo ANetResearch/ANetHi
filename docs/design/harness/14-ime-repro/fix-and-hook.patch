@@ -1,0 +1,45 @@
+--- Packages/HiDesign/Sources/HiDesign/Components/ShInputGroup.swift	2026-12-02 13:17:53.332861453 +0000
++++ /tmp/claude-1001/-data-projs-anet-ios/1c091f57-9ad8-401f-91d3-5cbc1d28b7e6/scratchpad/ime/repo/Packages/HiDesign/Sources/HiDesign/Components/ShInputGroup.swift	2026-12-02 15:29:02.674931751 +0000
+@@ -62,8 +62,8 @@
+     let lines: ClosedRange<Int>
+     let onSubmit: (() -> Void)?
+     let returnSends: Bool
+-    var focus: FocusState<Bool>.Binding?
+-    public init(text: Binding<String>, placeholder: String, lines: ClosedRange<Int> = 1...5, focus: FocusState<Bool>.Binding? = nil,
++    var focus: Binding<Bool>?
++    public init(text: Binding<String>, placeholder: String, lines: ClosedRange<Int> = 1...5, focus: Binding<Bool>? = nil,
+                 returnSends: Bool? = nil, onSubmit: (() -> Void)? = nil) {
+         self._text = text; self.placeholder = placeholder; self.lines = lines; self.focus = focus; self.onSubmit = onSubmit
+         self.returnSends = returnSends ?? (onSubmit != nil)
+@@ -139,7 +139,9 @@
+         let c = context.coordinator
+         if isFocused != c.lastFocus {                    // 只在绑定「变化」时驱动第一响应者，避免与用户点按竞争
+             c.lastFocus = isFocused
+-            DispatchQueue.main.async { if isFocused { v.becomeFirstResponder() } else { v.resignFirstResponder() } }
++            if isFocused != v.isFirstResponder {
++                DispatchQueue.main.async { if isFocused { v.becomeFirstResponder() } else { v.resignFirstResponder() } }
++            }
+         }
+     }
+ 
+--- App/Sources/Home/HomeComposer.swift	2026-12-02 14:26:40.713149211 +0000
++++ /tmp/claude-1001/-data-projs-anet-ios/1c091f57-9ad8-401f-91d3-5cbc1d28b7e6/scratchpad/ime/repo/App/Sources/Home/HomeComposer.swift	2026-12-02 15:29:02.675931739 +0000
+@@ -9,7 +9,7 @@
+ struct HomeComposer: View {
+     let session: NoteSession
+     let driver: StageDriver
+-    @FocusState private var focused: Bool
++    @State private var focused = false
+     @State private var ghost: String?
+     @State private var down = false
+     @State private var downGlyph: Glyph = .mic
+--- App/Sources/Debug/DebugScenes.swift	2026-12-02 13:29:12.011932883 +0000
++++ /tmp/claude-1001/-data-projs-anet-ios/1c091f57-9ad8-401f-91d3-5cbc1d28b7e6/scratchpad/ime/repo/App/Sources/Debug/DebugScenes.swift	2026-12-02 15:19:22.921319917 +0000
+@@ -116,6 +116,7 @@
+         V4MenuScenes.register()       // WP3
+         V4PageScenes.register()       // WP3
+         V4GalleryScenes.register()    // WP1
++        ImeSelfTest.register()
+         register(name: "stub-root") { _ in }
+     }
+ 
