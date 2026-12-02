@@ -1,3 +1,4 @@
+import SwiftUI      // outside #if DEBUG: `extension View { v3DebugHooks }` below is compiled in Release too
 #if DEBUG
 import Foundation
 import HiCore
