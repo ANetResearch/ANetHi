@@ -13,8 +13,8 @@ import Testing
         var keys: [EncKey] = []
         for k in v.arr("keys") {
             let kp = try EncKeyPair.derive(ikm: seed(k.str("role")), notBefore: k.int("not_before"), notAfter: k.int("not_after"))
-            #expect(hexs(kp.pub.pub) == k.str("pub"), c(k.str("role")))
-            #expect(hexs(kp.pub.kid) == k.str("kid"), c(k.str("role")))
+            #expect(hexs(kp.pub.pub) == k.str("pub"), cm(k.str("role")))
+            #expect(hexs(kp.pub.kid) == k.str("kid"), cm(k.str("role")))
             keys.append(kp.pub)
         }
         #expect(keys.count == 15)
@@ -50,7 +50,7 @@ import Testing
         }
         for a in v.arr("accepted") {
             let s = SignedEncKeySet(set: hx(a.str("set")), keyStateSeq: 0, sig: hx(a.str("sig")))
-            #expect(Ed25519.verify(pub: identityPub, message: s.set, sig: s.sig), c(a.str("name")))
+            #expect(Ed25519.verify(pub: identityPub, message: s.set, sig: s.sig), cm(a.str("name")))
             let ok = try KeySets.verifyContent(s, expectAID: aid, now: v.int("issued_at"))
             #expect(ok.keys.count >= 1)
             if a.str("name") == "keys_32" { #expect(ok.keys.count == 32) }
