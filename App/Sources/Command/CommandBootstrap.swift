@@ -1,12 +1,9 @@
 import HiCore
 import SwiftUI
 
-/// WP4 入口：创建 CommandHub（指令中心）、选择 ANet 客户端、注册条内容 provider。
-///
-/// provider 返回的是**整张条**（含 `HiSlip` 外框：标签栏、章、动作 chip）。WP3 只负责外面的页边栏时间/来源图标与条下方的批注。
-/// 覆盖 `.taskDraft / .task / .approve / .result`。
-enum CommandSlips {
-    @MainActor static func register(into registry: SlipRegistry, model: AppModel) {
+/// 指令中心的创建：`CommandHub` + ANet 客户端 + 本地化的落库批注文字。v3 的线程把它的状态画成句子（`Thread/SlipContent.swift`）。
+enum CommandBootstrap {
+    @MainActor static func start(model: AppModel) {
         let hub = CommandHub(vault: model.vault, client: makeClient(vault: model.vault), texts: CommandStrings.texts)
         hub.onChange = { [weak model] days in
             guard let model else { return }
@@ -14,8 +11,7 @@ enum CommandSlips {
         }
         model.commandCenter = hub
         hub.start()
-        LiveActivityBridge.shared.attach(hub)      // WP6：Agent / 审批 Live Activity（未配对不启动）
-        registry.register(CommandSlipProvider(hub: hub))
+        LiveActivityBridge.shared.attach(hub)      // Agent / 审批 Live Activity（未配对不启动）
     }
 
     /// 今天：未配对。DEBUG 且开启演示 Agent（启动参数 `-HiDemoAgent`，或档案里的 `demo_agent` 设置）时用演示客户端。
@@ -30,22 +26,7 @@ enum CommandSlips {
     }
 }
 
-@MainActor
-final class CommandSlipProvider: SlipContentProvider {
-    let hub: CommandHub
-    init(hub: CommandHub) { self.hub = hub }
-    func ownsChrome(for slip: SlipModel) -> Bool { true }
 
-    func content(for slip: SlipModel) -> AnyView? {
-        switch slip.kind {
-        case .taskDraft: AnyView(TaskDraftSlipView(slip: slip, hub: hub))
-        case .task: AnyView(TaskProgressSlipView(slip: slip, hub: hub))
-        case .approve: AnyView(ApprovalSlipView(slip: slip, hub: hub))
-        case .result: AnyView(ResultSlipView(slip: slip))
-        default: nil
-        }
-    }
-}
 
 /// 落库的批注文字与演示脚本（落盘时的语言）。
 enum CommandStrings {

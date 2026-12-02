@@ -38,14 +38,9 @@ struct ANetHiApp: App {
         }()
         if route == "icons" {
             IconGalleryView()
-        } else if route == "note-gallery" {
-            NoteGalleryView()
         } else if SystemSurfacesGallery.requested {     // WP6 系统表面预览
             SystemSurfacesGallery()
-        } else if CommandGalleryRoute.requested {      // WP4 画廊
-            CommandGalleryView()
-        } else if let v = OnboardingDebug.route() { v }   // WP5 预览宿主
-        else { HiView() }
+        } else { HiView() }
         #else
         HiView()
         #endif

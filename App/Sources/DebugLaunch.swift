@@ -8,8 +8,7 @@ import Darwin
 
 /// 仅 DEBUG：模拟器截图用。
 /// - `-HiDemoData` 注入示例记忆（旧）。
-/// - `-HiFixture typical-day|dense-day|first-run|large|empty`：便笺主屏换成夹具库（独立临时库，不碰真实记忆）。
-/// - `-HiScene idle|typing|recording|recording-locked|search|empty-search|filters|ask-done|ask-offline|ask-blocked|ask-streaming|undo|tray|calendar|attach|slash|expand-old|scroll-top|more`：直达某个状态。
+/// - `-HiFixture` / `-HiScene` 等见 `Debug/DebugScenes.swift`。
 /// - `-HiRoute note-gallery|icons`（见 ANetHiApp）。
 extension AppModel {
     func applyDebugLaunchArguments() {
@@ -39,96 +38,12 @@ extension AppModel {
     }
 }
 
-/// 便笺主屏的调试夹具（WP3）。夹具与线上走同一套 NoteStore 投影，只是库是临时的、时钟固定在 `StreamFixtures.referenceNow`。
+/// 调试夹具库（独立临时库，不碰真实记忆；时钟固定在 `StreamFixtures.referenceNow`）。
 enum NoteDebug {
-    struct Config {
-        var store: NoteStore
-        var apply: @MainActor (NoteViewModel) async -> Void
-    }
-
     static func arg(_ name: String) -> String? {
         let a = ProcessInfo.processInfo.arguments
         guard let i = a.firstIndex(of: name), i + 1 < a.count else { return nil }
         return a[i + 1]
-    }
-
-    @MainActor static func make() -> Config? {
-        guard let fx = arg("-HiFixture") else { return nil }
-        let scene = arg("-HiScene") ?? "idle"
-        let store = StreamFixtures.named(fx)
-        return Config(store: store) { vm in await run(scene, fixture: fx, vm: vm) }
-    }
-
-    // MARK: 场景
-
-    @MainActor private static func run(_ scene: String, fixture: String, vm: NoteViewModel) async {
-        let zh = NoteFormat.zh()
-        func settle() async { try? await Task.sleep(for: .milliseconds(350)) }
-        switch scene {
-        case "typing":
-            vm.text = zh ? "给小林发 demo" : "Send the demo to Xiaolin"
-            vm.mode = .typing
-        case "recording":
-            vm.debugElapsed = 12; vm.debugLevel = 0.6; vm.mode = .recording(locked: false)
-        case "recording-locked":
-            vm.debugElapsed = 47; vm.debugLevel = 0.55; vm.mode = .recording(locked: true)
-        case "attach":
-            vm.mode = .attach
-        case "slash":
-            vm.text = "/"; vm.mode = .typing
-        case "search":
-            vm.beginSearch(); vm.text = zh ? "报价" : "quote"
-            await settle(); await vm.reload()
-        case "empty-search":
-            vm.beginSearch(); vm.text = zh ? "月球上的事" : "moon base"
-            await settle(); await vm.reload()
-        case "filters":
-            vm.showFilters = true
-        case "ask-done": await settle(); vm.requestScroll("fx_ask_done", anchor: .center, animated: false)
-        case "ask-offline": await settle(); vm.requestScroll("fx_ask_local", anchor: .center, animated: false)
-        case "ask-blocked": await settle(); vm.requestScroll("fx_ask_blocked", anchor: .center, animated: false)
-        case "ask-streaming": await settle(); vm.requestScroll("fx_ask_streaming", anchor: .center, animated: false)
-        case "undo":
-            vm.undoSeconds = 600
-            await settle()
-            if let id = deletable(vm) { vm.delete(id) }
-        case "tray": vm.trayExpanded = false
-        case "calendar": vm.openCalendar()
-        case "more": vm.showMoreDialog = true
-        case "expand-old":
-            await settle()
-            if let d = vm.store.entries.compactMap({ e -> DayBreak? in if case .dayBreak(let d) = e, d.folded { d } else { nil } }).last {
-                vm.store.setDay(d.date, expanded: true)
-                try? await Task.sleep(for: .milliseconds(200))
-                vm.requestScroll("m_" + d.id, anchor: .top, animated: false)
-            }
-        case "autoscroll":
-            await settle()
-            let ids = vm.store.entries.map(\.id)
-            let meter = FrameMeter(); meter.start()
-            let t0 = Date()
-            var i = ids.count - 1, dir = -1
-            while Date().timeIntervalSince(t0) < 8, !ids.isEmpty {
-                vm.requestScroll(ids[i], anchor: .top, animated: false)
-                i += dir * 3
-                if i <= 0 { i = 0; dir = 1 } else if i >= ids.count - 1 { i = ids.count - 1; dir = -1 }
-                try? await Task.sleep(for: .milliseconds(16))
-            }
-            meter.report(entries: ids.count)
-        case "scroll-top": await settle(); vm.requestScroll(vm.store.entries.first?.id ?? "bottom", anchor: .top, animated: false)
-        default: break
-        }
-    }
-
-    @MainActor private static func deletable(_ vm: NoteViewModel) -> String? {
-        for e in vm.store.entries.reversed() {
-            switch e {
-            case .line(let l) where l.save == .saved: return l.id
-            case .slip(let s) where s.kind == .link || s.kind == .shot: return s.id
-            default: continue
-            }
-        }
-        return nil
     }
 
     // MARK: 夹具库
@@ -195,74 +110,6 @@ enum NoteDebug {
                             citationIDs: ["fx_v1", "fx_t1"], redactedCount: 2, usedCount: 2, model: "deepseek-flash", state: .done, createdAt: at(11, 20))
         try? vault.upsert(ask)
         return NoteStore(vault: vault, calendar: .current, clock: { now })
-    }
-}
-
-/// 粗略的帧率计：CADisplayLink 统计 >1.5 帧间隔的卡顿（模拟器上仅作相对参考）。
-@MainActor final class FrameMeter: NSObject {
-    private var link: CADisplayLink?
-    private var last: CFTimeInterval = 0
-    private var frames = 0, hitches = 0
-    private var worst: Double = 0
-    private var t0: CFTimeInterval = 0
-    func start() {
-        link = CADisplayLink(target: self, selector: #selector(tick(_:)))
-        link?.add(to: .main, forMode: .common)
-        t0 = CACurrentMediaTime()
-    }
-    @objc private func tick(_ l: CADisplayLink) {
-        let now = l.timestamp
-        if last > 0 {
-            let dt = now - last
-            frames += 1
-            worst = max(worst, dt)
-            if dt > l.duration * 1.5 { hitches += 1 }
-        }
-        last = now
-    }
-    func report(entries: Int) {
-        link?.invalidate()
-        let dur = CACurrentMediaTime() - t0
-        var info = mach_task_basic_info(); var c = mach_msg_type_number_t(MemoryLayout<mach_task_basic_info>.size / MemoryLayout<natural_t>.size)
-        _ = withUnsafeMutablePointer(to: &info) { $0.withMemoryRebound(to: integer_t.self, capacity: Int(c)) { task_info(mach_task_self_, task_flavor_t(MACH_TASK_BASIC_INFO), $0, &c) } }
-        let mb = Double(info.resident_size) / 1_048_576
-        log.info("WP3PERF autoscroll entries=\(entries) fps=\(Double(self.frames) / dur) hitches=\(self.hitches) worstMs=\(self.worst * 1000) residentMB=\(mb)")
-    }
-}
-
-/// 仅 DEBUG：`-HiLive "step;step;..."` 在**真实库**上跑一串动作（不是夹具），用来在模拟器里走真流程。
-/// 步骤：`say:文字` 保存 · `ask:问题` 问 · `task:文字` 交给 Agent 并提交（未配对=QUEUED）· `draft:文字` 只生成草稿 ·
-/// `slash:cloud|model|permissions|backup|deleted|archive` · `paste:文字` 写入剪贴板并粘贴到输入行 · `search:词` ·
-/// `wait:秒` · `bottom` · `index` 打开 E4。
-enum LiveScript {
-    @MainActor static func run(_ script: String, vm: NoteViewModel) async {
-        for raw in script.split(separator: ";") {
-            let step = raw.trimmingCharacters(in: .whitespaces)
-            let parts = step.split(separator: ":", maxSplits: 1).map(String.init)
-            let arg = parts.count > 1 ? parts[1] : ""
-            switch parts.first ?? "" {
-            case "say": vm.text = arg; vm.send()
-            case "ask": vm.ask(arg)
-            case "draft", "task":
-                let id = await vm.store.submitText(arg)
-                if let hub = vm.model.commandCenter {
-                    let d = hub.draftTask(from: id, text: arg)
-                    vm.refreshToday()
-                    if parts.first == "task" { _ = await hub.submit(d); vm.refreshToday() }
-                }
-            case "slash":
-                if let c = OnboardingCommands.slashCommands.first(where: { $0.id == arg }) {
-                    if OnboardingCommands.run(c) != nil { vm.refreshToday() }
-                }
-            case "paste": UIPasteboard.general.string = arg; vm.paste()
-            case "search": vm.beginSearch(); vm.text = arg
-            case "wait": try? await Task.sleep(for: .milliseconds(Int((Double(arg) ?? 1) * 1000)))
-            case "bottom": vm.requestScroll("bottom", anchor: .bottom, animated: false)
-            case "index": vm.showIndex = true
-            default: break
-            }
-            try? await Task.sleep(for: .milliseconds(250))
-        }
     }
 }
 #endif

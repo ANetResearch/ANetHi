@@ -220,54 +220,6 @@ final class ThumbCache: @unchecked Sendable {
     }
 }
 
-/// 缩略图：有文件则降采样加载，否则占位（用既有 token 画几条线，仅在素材缺失/加载中出现）。
-struct NoteThumb: View {
-    @Environment(NoteViewModel.self) private var vm
-    @Environment(\.displayScale) private var scale
-    let path: String?
-    let seed: String
-    var side: CGFloat = 56
-    @State private var image: UIImage?
-
-    var body: some View {
-        ZStack {
-            if let image {
-                Image(uiImage: image).resizable().scaledToFill()
-            } else {
-                ThumbPlaceholder(seed: seed)
-            }
-        }
-        .frame(width: side, height: side)
-        .clipped()
-        .clipShape(RoundedRectangle(cornerRadius: 4))
-        .overlay { RoundedRectangle(cornerRadius: 4).strokeBorder(Color.sh.border, lineWidth: 1) }
-        .task(id: path) {
-            guard let path else { return }
-            let url = vm.store.vault.filesDirectory.appendingPathComponent(path)
-            if let hit = ThumbCache.shared.cached("\(url.path)#\(Int(side * scale))") { image = hit; return }
-            image = await ThumbCache.shared.load(url: url, maxPixel: side * max(scale, 3))
-        }
-        .accessibilityHidden(true)
-    }
-}
-
-struct ThumbPlaceholder: View {
-    let seed: String
-    var body: some View {
-        let h = stableHash(seed)
-        ZStack(alignment: .topLeading) {
-            Color.sh.muted
-            VStack(alignment: .leading, spacing: 6) {
-                RoundedRectangle(cornerRadius: 2).fill(Color.sh.border).frame(width: 18 + CGFloat(h % 20), height: 4)
-                RoundedRectangle(cornerRadius: 2).fill(Color.sh.border).frame(width: 30, height: 4)
-                RoundedRectangle(cornerRadius: 2).fill(Color.sh.border).frame(width: 14 + CGFloat((h >> 3) % 16), height: 4)
-                RoundedRectangle(cornerRadius: 2).fill(Color.sh.border.opacity(0.7)).frame(width: 36, height: 12)
-            }
-            .padding(8)
-        }
-    }
-}
-
 /// 稳定的假波形（已完成语音；没有真实采样时按 id 生成）。
 func noteWaveform(seed: String, count: Int = 40) -> [Float] {
     var s = UInt64(truncatingIfNeeded: stableHash(seed)) | 1

@@ -56,7 +56,7 @@ final class AppModel {
         screenshots = ScreenshotIngestor(vault: vault)
         noteStore = NoteStore(vault: vault)
         wireNoteStore()
-        SlipRegistry.shared.bootstrap(model: self)
+        CommandBootstrap.start(model: self)
         voice.onFinished = { [weak self] item in self?.didCapture(item) }
         voice.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
         voice.onChange = { [weak self] in self?.noteStore.refreshTail() }

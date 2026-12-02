@@ -45,30 +45,11 @@ struct HiRootView: View {
         .v3DebugHooks(session: session)
     }
 
-    // MARK: 便笺页 = 对话页 + 顶行（logo、抽屉按钮）
+    // MARK: 便笺页（顶行 logo/抽屉按钮由 ConversationPage 绘制）
 
     private var notePage: some View {
         ConversationPage(session: session)
-            .overlay(alignment: .top) { topRow }
             .accessibilityAction(named: Text(verbatim: V3.strip("strip.show"))) { openStrip() }
-    }
-
-    /// §3.1：y = 47…91 的顶行。logo 左（x = 24，brand 红，不可点），抽屉按钮右（44 pt 命中区，x = 372…416）。
-    /// 聆听或键盘弹起时淡出（按钮仍可被 VoiceOver / 语音控制命中）。
-    private var topRow: some View {
-        let quiet = session.isListening || session.isComposerFocused
-        return HStack(spacing: 0) {
-            Icon(.smile, size: ConversationTokens.logoSize)
-                .foregroundStyle(Color.sh.brand)
-                .opacity(quiet ? 0 : 1)
-                .padding(.leading, ConversationTokens.margin)
-                .accessibilityLabel(V3.strip("strip.hi"))
-            Spacer(minLength: 0)
-            StripButton(label: V3.strip("strip.show"), showsDot: session.showsStripDot, visible: !quiet) { openStrip() }
-                .padding(.trailing, 12)
-        }
-        .frame(height: ConversationTokens.topRow)
-        .animation(reduce ? nil : Motion.smoothOut(Motion.fast), value: quiet)
     }
 
     // MARK: 动作

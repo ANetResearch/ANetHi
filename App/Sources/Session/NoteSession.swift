@@ -28,7 +28,7 @@ final class NoteSession {
     let thread = ThreadState()
     let composer = ComposerState()
     let shell = ShellState()
-    /// 语音播放（v2 `InlinePlayer`，WP1 可在收尾时挪进 `Thread/`）。
+    /// 语音播放（v2 `InlinePlayer`，`Thread/InlinePlayer.swift`）。
     let player = InlinePlayer()
 
     var now: Date { store.clock() }

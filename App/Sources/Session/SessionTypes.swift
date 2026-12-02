@@ -1,5 +1,7 @@
 import Foundation
 import HiCore
+import HiDesign
+import SwiftUI
 
 // UX v3 契约类型（WP0 拥有；WP1/2/3 只读）。
 
@@ -88,3 +90,18 @@ struct MemoryHit: Identifiable, Equatable, Sendable {
 
 /// 粘贴结果。
 enum PasteOutcome: Equatable, Sendable { case attached, appendedText, nothing }
+
+/// 待发送的附件（输入区上方一行行文字 + `x`）。
+struct PendingAttachment: Identifiable {
+    var id = UUID().uuidString
+    var title: String
+    var icon: LucideIcon
+    var value: Attachment
+}
+
+struct ScrollRequest: Equatable {
+    var id: String
+    var anchor: UnitPoint
+    var animated: Bool
+    var token: Int
+}
