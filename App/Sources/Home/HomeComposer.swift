@@ -9,7 +9,7 @@ import UIKit
 struct HomeComposer: View {
     let session: NoteSession
     let driver: StageDriver
-    @FocusState private var focused: Bool
+    @State private var focused = false
     @State private var ghost: String?
     @State private var down = false
     @State private var downGlyph: Glyph = .mic

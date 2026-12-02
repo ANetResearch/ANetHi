@@ -62,8 +62,8 @@ public struct ShTextarea: View {
     let lines: ClosedRange<Int>
     let onSubmit: (() -> Void)?
     let returnSends: Bool
-    var focus: FocusState<Bool>.Binding?
-    public init(text: Binding<String>, placeholder: String, lines: ClosedRange<Int> = 1...5, focus: FocusState<Bool>.Binding? = nil,
+    var focus: Binding<Bool>?   // 不能用 FocusState：UITextView 不是 SwiftUI 焦点目标，绑定会一直是 false 并在下一次更新时 resign（中文输入被打断）
+    public init(text: Binding<String>, placeholder: String, lines: ClosedRange<Int> = 1...5, focus: Binding<Bool>? = nil,
                 returnSends: Bool? = nil, onSubmit: (() -> Void)? = nil) {
         self._text = text; self.placeholder = placeholder; self.lines = lines; self.focus = focus; self.onSubmit = onSubmit
         self.returnSends = returnSends ?? (onSubmit != nil)
@@ -139,7 +139,9 @@ struct ShTextView: UIViewRepresentable {
         let c = context.coordinator
         if isFocused != c.lastFocus {                    // 只在绑定「变化」时驱动第一响应者，避免与用户点按竞争
             c.lastFocus = isFocused
-            DispatchQueue.main.async { if isFocused { v.becomeFirstResponder() } else { v.resignFirstResponder() } }
+            if isFocused != v.isFirstResponder, isFocused || v.markedTextRange == nil {
+                DispatchQueue.main.async { if isFocused { v.becomeFirstResponder() } else if v.markedTextRange == nil { v.resignFirstResponder() } }
+            }
         }
     }
 
