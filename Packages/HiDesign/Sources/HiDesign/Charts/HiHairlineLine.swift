@@ -36,10 +36,10 @@ public struct HiHairlineLine: View {
         return Chart {
             ForEach(Array(points.enumerated()), id: \.offset) { _, pt in
                 AreaMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
-                    .interpolationMethod(.catmullRom(alpha: 0.5))
+                    .interpolationMethod(.monotone)
                     .foregroundStyle(LinearGradient(colors: [ink.opacity(0.10), ink.opacity(0)], startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
-                    .interpolationMethod(.catmullRom(alpha: 0.5))
+                    .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: HiChartTokens.hairline, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(ink)
                 if isHighlighted(pt.0) {

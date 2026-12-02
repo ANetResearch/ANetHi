@@ -63,10 +63,10 @@ struct CitationInfo: Identifiable, Equatable {
                             sourceApp: item?.sourceApp, thumbnail: thumb, fullText: text)
     }
 
-    /// `02 DEC`
+    /// `Dec 2` / `12月2日`
     var shortDate: String {
         guard let at else { return "" }
-        return at.formatted(.dateTime.day(.twoDigits).month(.abbreviated).locale(.hi)).uppercased()
+        return at.formatted(.dateTime.day().month(.abbreviated).locale(.hi))
     }
     var longDate: String {
         guard let at else { return "" }
