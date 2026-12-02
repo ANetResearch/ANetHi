@@ -15,7 +15,9 @@ package main
 
 import (
 	"bytes"
+	"crypto/ecdh"
 	"crypto/ed25519"
+	"crypto/hpke"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -307,6 +309,23 @@ func cmdPadme(args []string) {
 	emit(map[string]any{"rule": "values[i-1] = Padme(i) for i in 1..n; padme(0) = 0", "n": *n, "values_csv": strings.Join(vals, ","), "big": bigOut})
 }
 
+// cmdHPKE emits Go crypto/hpke derive-key-pair outputs (RFC 9180 DeriveKeyPair, X25519) for fixed IKMs, so the hand-rolled
+// Swift provider is compared with Go's implementation and not only with the RFC vector.
+func cmdHPKE(args []string) {
+	var out []map[string]any
+	for i := 0; i < 6; i++ {
+		ikm := seedOf("hpke", fmt.Sprint("ikm", i))
+		if i == 0 {
+			ikm = nil // 32 zero bytes: the degenerate input
+			ikm = make([]byte, 32)
+		}
+		sk := must(hpke.DHKEM(ecdh.X25519()).DeriveKeyPair(ikm))
+		skb := must(sk.Bytes())
+		out = append(out, map[string]any{"ikm": hx(ikm), "sk": hx(skb), "pk": hx(sk.PublicKey().Bytes())})
+	}
+	emit(map[string]any{"about": "crypto/hpke DHKEM(X25519) DeriveKeyPair", "cases": out})
+}
+
 func main() {
 	if len(os.Args) < 2 {
 		fmt.Fprintln(os.Stderr, "usage: anetvec identity|coredet|relayauth|pow|dir|session|sealto|openenv [flags]")
@@ -330,6 +349,8 @@ func main() {
 		cmdSealTo(a)
 	case "openenv":
 		cmdOpenEnv(a)
+	case "hpke":
+		cmdHPKE(a)
 	case "padme":
 		cmdPadme(a)
 	default:
