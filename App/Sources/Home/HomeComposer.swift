@@ -132,7 +132,7 @@ struct HomeComposer: View {
 
     private var primary: some View {
         ShButton(variant: .default, size: .iconLg, shape: .pill, action: {}) {
-            MorphIcon(icon, size: 20)
+            MorphIcon(icon, size: 20, fillsStop: true)
         }
         .allowsHitTesting(false)
         .overlay {
@@ -235,7 +235,7 @@ private struct GhostText: View {
             .accessibilityHidden(true)
             .task {
                 if let f = DebugHold.fraction("send-lift") { p = f; return }
-                withAnimation(reduce ? .linear(duration: 0.15) : Motion.td.smoothOut(Motion.td.slow)) { p = 1 }
+                withAnimation(reduce ? Motion.td.smoothOut(Motion.td.quick) : Motion.td.smoothOut(Motion.td.slow)) { p = 1 }
                 try? await Task.sleep(for: .milliseconds(reduce ? 160 : 420))
                 done()
             }
@@ -260,10 +260,16 @@ extension HomeComposer {
     @ViewBuilder var attachmentRow: some View {
         HStack(spacing: 8) {
             ForEach(session.attachments) { a in
-                ShBadge(a.title, icon: a.icon, variant: .secondary)
-                    .onTapGesture { session.removeAttachment(a.id) }
-                    .accessibilityAddTraits(.isButton)
-                    .accessibilityLabel(V4.home("a11y.attach.remove", a.title))
+                Button { session.removeAttachment(a.id) } label: {
+                    HStack(spacing: 4) {
+                        ShBadge(a.title, icon: a.icon, variant: .secondary)
+                        Icon(.x, size: 12).foregroundStyle(Color.sh.mutedForeground)
+                    }
+                    .frame(minHeight: 44)
+                    .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .accessibilityLabel(V4.home("a11y.attach.remove", a.title))
             }
             Spacer(minLength: 0)
         }

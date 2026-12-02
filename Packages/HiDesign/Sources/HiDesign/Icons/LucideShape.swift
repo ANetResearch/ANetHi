@@ -24,16 +24,25 @@ public struct LucideShape: Shape {
     }
 }
 
-/// 静态图标。颜色取 `foregroundStyle`（默认 currentColor）。
+/// 静态图标（ICON-STD v1，规格 10.3）。颜色取 `foregroundStyle`（默认 currentColor）。
+/// 描边是绝对值（12/16 -> 1.5，20 -> 1.75，24 以上 -> 2.0）并按设备像素取整；`weight` 是以 pt 计的覆盖值。
+/// 12 与 16 pt 的图标随动态字体放大（上限 1.5 倍），描边跟随基准字号，不随放大漂移。
 public struct Icon: View {
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .body) private var factor: CGFloat = 1
     let icon: LucideIcon
     var size: CGFloat
-    var weight: CGFloat
-    public init(_ icon: LucideIcon, size: CGFloat = 16, weight: CGFloat = 2) { self.icon = icon; self.size = size; self.weight = weight }
+    var weight: CGFloat?
+    public init(_ icon: LucideIcon, size: CGFloat = 16, weight: CGFloat? = nil) {
+        IconStroke.check(size)
+        self.icon = icon; self.size = size; self.weight = weight
+    }
     public var body: some View {
+        let w = weight ?? IconStroke.forSize(size, displayScale: displayScale)
+        let d = IconStroke.scaledSize(size, factor: factor)
         LucideShape(icon)
-            .stroke(style: StrokeStyle(lineWidth: weight * size / 24, lineCap: .round, lineJoin: .round))
-            .frame(width: size, height: size)
+            .stroke(style: StrokeStyle(lineWidth: w, lineCap: .round, lineJoin: .round))
+            .frame(width: d, height: d)
             .accessibilityHidden(true)
     }
 }

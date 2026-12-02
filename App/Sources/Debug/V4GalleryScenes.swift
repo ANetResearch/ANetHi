@@ -21,6 +21,7 @@ enum V4GalleryScenes {
             ("gallery-command", { _ in AnyView(GalleryCommand()) }),
             ("gallery-charts", { _ in AnyView(GalleryCharts()) }),
             ("gallery-table", { _ in AnyView(GalleryTable()) }),
+            ("gallery-icons", { _ in AnyView(IconStandardGallery()) }),
             ("gallery-icons-morph", { _ in AnyView(GalleryIconsMorph(progress: DebugScenes.pauseFraction("morph") ?? 0.5)) }),
             ("gallery-toast", { _ in AnyView(GalleryToast()) }),
             ("gallery-empty", { _ in AnyView(GalleryEmpty()) }),
@@ -638,12 +639,7 @@ private struct GalleryTable: View {
 
 private struct GalleryIconsMorph: View {
     let progress: Double
-    private let pairs: [(LucideIcon, LucideIcon)] = [
-        (.chevronDown, .chevronUp), (.chevronRight, .chevronDown), (.plus, .x), (.panelLeft, .panelLeftClose),
-        (.mic, .stop), (.mic, .arrowUp), (.arrowUp, .stop), (.copy, .check), (.shieldCheck, .shieldAlert),
-        (.search, .x), (.eye, .eyeOff), (.lock, .lockOpen), (.play, .pause), (.wifi, .wifiOff), (.mic, .micOff), (.table2, .chartNoAxesColumn),
-        (.circleDashed, .loaderCircle), (.loaderCircle, .circleCheck),
-    ]
+    private var pairs: [(LucideIcon, LucideIcon)] { MorphPairs.all.map { ($0.from, $0.to) } }      // 封闭列表是数据（MorphPairs.swift）
     var body: some View {
         GalleryPage("Icon morph \u{00B7} 0 \u{00B7} \(String(format: "%.2f", progress)) \u{00B7} 1") {
             LazyVGrid(columns: [GridItem(.flexible(), spacing: 12), GridItem(.flexible(), spacing: 12)], alignment: .leading, spacing: 12) {

@@ -49,19 +49,14 @@ struct MemoryPage: View {
     // MARK: 搜索入口（只读输入组；点按打开 Search Drawer）
 
     private var searchField: some View {
-        ShInputGroup(radius: .md, minHeight: 44) {
+        ShButton(variant: .outline, size: .lg, fill: true, action: { session.menu.present(.search("")) }) {
             HStack(spacing: 8) {
                 Icon(.search, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(V4.pages("memory.search")).font(.custom("Geist-Regular", size: 15, relativeTo: .body)).foregroundStyle(Color.sh.mutedForeground)
                 Spacer(minLength: 0)
             }
-            .padding(.horizontal, 12)
         }
-        .contentShape(.rect)
-        .onTapGesture { session.menu.present(.search("")) }
-        .accessibilityElement(children: .ignore)
         .accessibilityLabel(V4.pages("memory.search"))
-        .accessibilityAddTraits(.isButton)
     }
 
     // MARK: 总览（M1）

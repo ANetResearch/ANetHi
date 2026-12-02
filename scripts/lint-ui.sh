@@ -10,6 +10,9 @@
 #
 # 范围 C  全部 App/Sources + HiDesign：FocusState 绑定不得进入 UIViewRepresentable（IME，规格 10.1 项 7）
 #
+# 范围 D  全部 App/Sources + HiDesign（Motion/ 除外）：不许字面动画曲线（withAnimation(.linear / .animation(.easeOut ...）与旧 `Motion.smoothOut` 令牌，一律 `Motion.td.*`（规格 10.2 P1）
+# 范围 A 另加：非按钮视图上不许 `onTapGesture`（用 Button / ShButton；规格 10.2 P1「假控件」）
+#
 # 例外：该行末尾写 `// lint-ui:allow <原因>`；或整文件列入下面的 ALLOW_FILES（文档化的原生例外：PhotosPicker 包装、分享面板包装、权限协调器、logo）。
 #
 # 用法：scripts/lint-ui.sh            # 全部
@@ -54,6 +57,7 @@ A_RULES=(
   'Image\(systemName:~~禁止 SF Symbols（用 Icon / MorphIcon）'
   'Color\.sh\.brand~~红色只属于 ShDot / logo（A10）'
   'Text\("[^"]*[A-Za-z]~~文案必须来自 String Catalog（V4.home/menu/pages）'
+  'onTapGesture~~假控件：用 Button / ShButton（点击热区 44 pt、无障碍按钮特征）'
 )
 B_RULES=(
   'Image\(systemName:~~禁止 SF Symbols（用 Icon / MorphIcon）'
@@ -106,27 +110,42 @@ focus_into_representable() {
       done
     fi
   done < <(find App/Sources Packages/HiDesign/Sources -name '*.swift' | sort)
-  names=$(grep -rhoE '@FocusState[[:space:]]+(private[[:space:]]+)?var[[:space:]]+[A-Za-z0-9_]+' App/Sources Packages/HiDesign/Sources --include=*.swift | awk '{print $NF}' | sort -u)
-  for n in $names; do
-    grep -rnE "(ShTextarea|ShTextView|Representable)\(.*(focus|isFocused)[A-Za-z]*:[[:space:]]*\\$$n\b" App/Sources Packages/HiDesign/Sources --include=*.swift | grep -v 'lint-ui:allow' | while IFS= read -r hit; do
-      echo "lint-ui: $hit  [FocusState 绑定 \$$n 传给 UIViewRepresentable]"
+  while IFS= read -r f; do
+    names=$(grep -hoE '@FocusState[[:space:]]+(private[[:space:]]+)?var[[:space:]]+[A-Za-z0-9_]+' "$f" | awk '{print $NF}' | sort -u)
+    for n in $names; do
+      grep -nE "(ShTextarea|ShTextView|Representable)\(.*(focus|isFocused)[A-Za-z]*:[[:space:]]*[$]${n}\b" "$f" | grep -v 'lint-ui:allow' | while IFS= read -r hit; do
+        echo "lint-ui: $f:$hit  [FocusState 绑定 $n 传给 UIViewRepresentable]"
+      done
     done
-  done
+  done < <(find App/Sources Packages/HiDesign/Sources -name '*.swift' | sort)
+}
+
+# 范围 D：字面动画曲线与旧动效令牌
+motion_curves() {
+  local f
+  while IFS= read -r f; do
+    case "$f" in */Motion/*) continue ;; esac
+    grep -nE '(withAnimation|\.animation|\.motion|Motion\.animate)(\(|\(.*[ (])\.(linear|easeIn|easeOut|easeInOut|spring|interactiveSpring|bouncy|snappy|smooth)([^A-Za-z]|$)|Motion\.(smoothOut|smooth|snappy|bouncy|bounce|lift|fast|base|medium|slow|slower)([^A-Za-z]|$)' "$f" \
+      | grep -v 'lint-ui:allow' | grep -vE '^[0-9]+:[[:space:]]*(//|///)' | while IFS= read -r hit; do
+      echo "lint-ui: $f:$hit  [动效只用 Motion.td.*，不写字面曲线]"
+    done
+  done < <(find App/Sources Packages/HiDesign/Sources -name '*.swift' | sort)
 }
 
 if [[ "${1:-}" == "--self-test" ]]; then
   tmp=App/Sources/Home/__lint_selftest.swift
   mkdir -p App/Sources/Home
-  printf 'import SwiftUI\nstruct X: View { var body: some View { RoundedRectangle(cornerRadius: 4); Text("Hello") ; Image(systemName: "star") } }\nstruct R: UIViewRepresentable { @FocusState var f: Bool }\n' > "$tmp"
+  printf 'import SwiftUI\nstruct X: View { var body: some View { RoundedRectangle(cornerRadius: 4); Text("Hello") ; Image(systemName: "star") } }\nstruct R: UIViewRepresentable { @FocusState var f: Bool }\nstruct T: View { var body: some View { Color.clear.onTapGesture {}.animation(.easeOut(duration: 0.2), value: 1) } }\n' > "$tmp"
   out=$("$0" 2>&1); rc=$?
   rm -f "$tmp"
-  if [[ $rc -ne 0 ]] && grep -q "RoundedRectangle" <<<"$out" && grep -q "SF Symbols" <<<"$out" && grep -q "FocusState 不许进入" <<<"$out"; then echo "lint-ui self-test: ok (planted violations were caught)"; exit 0; fi
+  if [[ $rc -ne 0 ]] && grep -q "RoundedRectangle" <<<"$out" && grep -q "SF Symbols" <<<"$out" && grep -q "FocusState 不许进入" <<<"$out" && grep -q "假控件" <<<"$out" && grep -q "不写字面曲线" <<<"$out"; then echo "lint-ui self-test: ok (planted violations were caught)"; exit 0; fi
   echo "lint-ui self-test: FAILED"; echo "$out"; exit 1
 fi
 
 scan A_RULES "${A_DIRS[@]}"
 scan B_RULES "${B_DIRS[@]}"
 fo=$(focus_into_representable); if [[ -n "$fo" ]]; then echo "$fo"; violations=$((violations + $(echo "$fo" | wc -l))); fi
+mc=$(motion_curves); if [[ -n "$mc" ]]; then echo "$mc"; violations=$((violations + $(echo "$mc" | wc -l))); fi
 b=$(brand_in_hidesign); if [[ -n "$b" ]]; then echo "$b"; violations=$((violations + $(echo "$b" | wc -l))); fi
 
 if [[ $violations -gt 0 ]]; then echo "lint-ui: $violations violation(s)"; exit 1; fi

@@ -93,7 +93,7 @@ struct AgentsPage: View {
         VStack(alignment: .leading, spacing: 4) {
             if !asTable { PageLabel(V4.pages("agents.source")) }
             ShButton(variant: .ghost, size: .sm, action: { Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { asTable.toggle() } }) {
-                MorphIcon(asTable ? .chartNoAxesColumn : .table2, size: 16)
+                MorphIcon(asTable ? .chartNoAxesColumn : .table2, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table")).foregroundStyle(Color.sh.mutedForeground)
             }
             .accessibilityLabel(asTable ? V4.pages("agents.show.list") : V4.pages("chart.table"))

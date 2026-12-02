@@ -193,37 +193,53 @@ public struct MorphShape: Shape {
 /// 图标变形视图：`icon` 变化时以弹簧把旧图标变成新图标；静止时画精确的 Lucide 曲线（零帧）。
 public struct MorphIcon: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.displayScale) private var displayScale
+    @ScaledMetric(relativeTo: .body) private var factor: CGFloat = 1
     let icon: LucideIcon
     var size: CGFloat
-    var weight: CGFloat
+    var weight: CGFloat?
     var spring: MorphSpring
+    /// 录音停止键用实心 `square`（规格 10.2 P1）：静止在 `square` 时多铺一层填充。
+    var fillsStop: Bool
 
     @State private var shown: LucideIcon
     @State private var flight: [[CGPoint]]?        // 飞行中的当前点
     @State private var flightClosed: [Bool] = []
 
-    public init(_ icon: LucideIcon, size: CGFloat = 16, weight: CGFloat = 2, spring: MorphSpring = .snappy) {
-        self.icon = icon; self.size = size; self.weight = weight; self.spring = spring
+    public init(_ icon: LucideIcon, size: CGFloat = 16, weight: CGFloat? = nil, spring: MorphSpring = .snappy, fillsStop: Bool = false) {
+        IconStroke.check(size)
+        self.icon = icon; self.size = size; self.weight = weight; self.spring = spring; self.fillsStop = fillsStop
         _shown = State(initialValue: icon)
     }
 
     public var body: some View {
-        let style = StrokeStyle(lineWidth: weight * size / 24, lineCap: .round, lineJoin: .round)
+        let style = StrokeStyle(lineWidth: weight ?? IconStroke.forSize(size, displayScale: displayScale), lineCap: .round, lineJoin: .round)
+        let d = IconStroke.scaledSize(size, factor: factor)
         ZStack {
             if let f = flight {
                 MorphShape(subs: f, closed: flightClosed).stroke(style: style)
             } else {
                 LucideShape(shown).stroke(style: style)
+                    .overlay { if fillsStop && shown.name == "square" { LucideShape(shown).fill() } }
+                    .id(shown.name)
+                    .transition(.opacity)
             }
         }
-        .frame(width: size, height: size)
+        .frame(width: d, height: d)
         .accessibilityHidden(true)
         .task(id: icon.name) { await run(to: icon) }
     }
 
     @MainActor private func run(to target: LucideIcon) async {
         guard flight != nil || target.name != shown.name else { return }
-        if reduce { shown = target; flight = nil; return }
+        // 允许的变形是封闭列表（MorphPairs）；其余一律 `Icon swap` 交叉淡入（150 ms）；减弱动效：列表内瞬时切换，其余同样淡入，无弹簧无旋转。
+        switch IconChange.resolve(from: shown, to: target, reduceMotion: reduce) {
+        case .instant: shown = target; flight = nil; return
+        case .swap:
+            withAnimation(Motion.td.smoothOut(Motion.td.quick)) { shown = target; flight = nil }
+            return
+        case .morph: break
+        }
         // 起点：飞行中取当前点，否则取静止图标的采样点。
         let start: (pts: [[CGPoint]], closed: [Bool]) = flight.map { ($0, flightClosed) }
             ?? (shown.subpaths.map { MorphPlan.sample($0) }, shown.subpaths.map(\.closed))
@@ -294,12 +310,14 @@ public struct MorphIconFrame: View {
     let from: LucideIcon, to: LucideIcon
     var progress: Double
     var size: CGFloat
-    var weight: CGFloat
-    public init(from: LucideIcon, to: LucideIcon, progress: Double, size: CGFloat = 32, weight: CGFloat = 2) {
+    var weight: CGFloat?
+    @Environment(\.displayScale) private var displayScale
+    public init(from: LucideIcon, to: LucideIcon, progress: Double, size: CGFloat = 32, weight: CGFloat? = nil) {
+        IconStroke.check(size)
         self.from = from; self.to = to; self.progress = progress; self.size = size; self.weight = weight
     }
     public var body: some View {
-        let style = StrokeStyle(lineWidth: weight * size / 24, lineCap: .round, lineJoin: .round)
+        let style = StrokeStyle(lineWidth: weight ?? IconStroke.forSize(size, displayScale: displayScale), lineCap: .round, lineJoin: .round)
         // 静止帧（0 / 1）画精确的 Lucide 曲线，与静态 `Icon` 逐像素一致；只有中间帧才用采样点插值。
         Group {
             if progress == 0 {

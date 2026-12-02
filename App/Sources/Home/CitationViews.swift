@@ -54,11 +54,7 @@ struct SourcesBlock: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         ShCollapsible(isOpen: Bindable(stage).sourcesOpen) {
-            HStack(spacing: 8) {
-                ShAvatarGroup(icons: sources.all.map(\.icon), size: 20, max: 3)
-                MorphIcon(privacyAlert ? .shieldAlert : .shieldCheck, size: 12, spring: .smooth).foregroundStyle(Color.sh.mutedForeground)
-                HiMetaText(lineText).lineLimit(1)
-            }
+            HiMetaText(lineText).lineLimit(1)
         } content: {
             VStack(alignment: .leading, spacing: 8) {
                 ShItemGroup(spacing: 8) {
@@ -89,15 +85,19 @@ struct SourcesBlock: View {
         .opacity(info.deleted ? 0.6 : 1)
     }
 
+    /// 一个控件：ghost `sm` 按钮，文字 `mutedForeground`，计数角标在按钮里面（角标本身不是控件）。
     @ViewBuilder private var privacyRow: some View {
         HStack(spacing: 8) {
-            if snapshot.redacted + snapshot.blocked > 0 {
-                ShBadge(V4.home("sent.badge", snapshot.redacted, snapshot.blocked), icon: privacyAlert ? .shieldAlert : .shieldCheck, variant: .secondary)
-                    .onTapGesture { stage.open(.sent(askID: snapshot.id)) }
-                    .accessibilityAddTraits(.isButton)
+            ShButton(variant: .ghost, size: .sm, action: { stage.open(.sent(askID: snapshot.id)) }) {
+                HStack(spacing: 8) {
+                    Text(V4.home("sent.title")).foregroundStyle(Color.sh.mutedForeground)
+                    if snapshot.redacted + snapshot.blocked > 0 {
+                        ShBadge(V4.home("sent.badge", snapshot.redacted, snapshot.blocked), icon: privacyAlert ? .shieldAlert : .shieldCheck, variant: .secondary)
+                    }
+                }
             }
+            .accessibilityLabel(V4.home("sent.title"))
             Spacer(minLength: 0)
-            ShButton(V4.home("sent.title"), icon: .shieldCheck, variant: .ghost, size: .sm) { stage.open(.sent(askID: snapshot.id)) }
         }
     }
 }

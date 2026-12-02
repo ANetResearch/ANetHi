@@ -151,7 +151,7 @@ public struct ShSkeleton: View {
             .fill(Color.sh.accent)
             .frame(width: width, height: height)
             .opacity(dim ? 0.5 : 1)
-            .onAppear { if !reduce { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true } } }
+            .onAppear { if !reduce { withAnimation(.easeInOut(duration: 1).repeatForever(autoreverses: true)) { dim = true } } } // lint-ui:allow continuous loop
             .accessibilityHidden(true)
     }
 }
@@ -174,11 +174,11 @@ public struct ShAvatarGroup: View {
     let icons: [LucideIcon]
     var size: CGFloat
     var max: Int
-    public init(icons: [LucideIcon], size: CGFloat = 20, max: Int = 3) { self.icons = icons; self.size = size; self.max = max }
+    public init(icons: [LucideIcon], size: CGFloat = 24, max: Int = 3) { self.icons = icons; self.size = size; self.max = max }
     public var body: some View {
         HStack(spacing: -6) {
             ForEach(Array(icons.prefix(max).enumerated()), id: \.offset) { _, ic in
-                ShAvatar(size: size) { Icon(ic, size: size * 0.55).foregroundStyle(Color.sh.mutedForeground) }
+                ShAvatar(size: size) { Icon(ic, size: 16).foregroundStyle(Color.sh.mutedForeground) }
                     .overlay(Circle().strokeBorder(Color.sh.background, lineWidth: 2))
             }
             if icons.count > max {

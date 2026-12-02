@@ -108,11 +108,7 @@ struct RecordingStage: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ShDot(size: 8, pulsing: live).accessibilityLabel(V4.home(recording.isShowAndTell ? "watching" : "listening"))
-                TimelineView(.periodic(from: .now, by: 1)) { ctx in
-                    let t = live && session.recordingStartedAt != nil ? session.recordingElapsed(at: ctx.date) : recording.elapsed
-                    HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening") + " · " + HomeFormat.clock(t))
-                        .contentTransition(.numericText())
-                }
+                HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening"))      // 计时只在输入区里出现（一个计时器）
             }
             if !recording.isShowAndTell { transcript }
         }

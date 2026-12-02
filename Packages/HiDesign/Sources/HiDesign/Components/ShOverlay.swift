@@ -27,7 +27,7 @@ public extension View {
                         .accessibilityAddTraits(.isModal)
                 }
             }
-            .motion(Motion.smoothOut(isPresented.wrappedValue ? 0.25 : 0.15), value: isPresented.wrappedValue)
+            .motion(Motion.td.smoothOut(isPresented.wrappedValue ? Motion.td.fast : Motion.td.quick), value: isPresented.wrappedValue)
         }
     }
 }
@@ -83,7 +83,7 @@ public struct ShToastCard: View {
             switch t.kind {
             case .success: AnimatedCheck(size: 16, color: Color.sh.foreground)          // 规格 2.1：成功图标用 foreground（单色）
             case .loading: ShSpinner()
-            case .error: Icon(.circleAlert, size: 16).foregroundStyle(Color.sh.destructive)
+            case .error: Icon(.circleAlert, size: 16).foregroundStyle(Color.sh.mutedForeground)
             case .info: Icon(.info, size: 16).foregroundStyle(Color.sh.mutedForeground)
             case .normal: EmptyView()
             }

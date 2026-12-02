@@ -131,7 +131,7 @@ public struct HiHoldToConfirm: View {
             HiHaptics.success()
             onConfirm()
         }
-        withAnimation(reduce ? .linear(duration: 0.1) : Motion.smoothOut(Motion.fast)) { progress = 0 }
+        withAnimation(reduce ? Motion.td.smoothOut(Motion.td.micro) : Motion.td.smoothOut(Motion.td.quick)) { progress = 0 }
     }
 
     // MARK: 辅助技术两步确认

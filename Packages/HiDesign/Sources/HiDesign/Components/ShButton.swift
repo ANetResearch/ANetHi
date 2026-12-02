@@ -42,7 +42,7 @@ public struct ShButtonStyle: ButtonStyle {
             .padding(.horizontal, size.isIcon ? max(0, (44 - size.height) / 2) : 0)
             .contentShape(.rect)
             .opacity(enabled ? 1 : 0.5)
-            .motion(Motion.smoothOut(Motion.fast), value: p)
+            .motion(Motion.td.smoothOut(Motion.td.quick), value: p)
     }
 
     private var fg: Color {
@@ -108,5 +108,6 @@ public struct ShButton: View {
         .buttonStyle(ShButtonStyle(variant, size: size, shape: shape, fill: fill))
         .disabled(loading)
         .accessibilityLabel(title ?? icon?.name ?? "")
+        .accessibilityShowsLargeContentViewer()      // 只有图标的控件：放大内容查看器显示标签（ICON-STD 10.3.10）
     }
 }

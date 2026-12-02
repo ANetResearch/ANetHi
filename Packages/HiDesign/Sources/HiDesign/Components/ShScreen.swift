@@ -1,66 +1,6 @@
 import SwiftUI
-import UIKit
 
-/// 页面骨架：隐藏系统导航栏，用 shadcn 风格页头（返回 ghost icon 按钮 + 标题 + 右侧操作）。
-public struct ShScreen<Trailing: View, Content: View>: View {
-    @Environment(\.dismiss) private var dismiss
-    let title: Text
-    let showsBack: Bool
-    let trailing: Trailing
-    let content: Content
-    /// Literals are localized in the caller's (main app) string catalog.
-    public init(_ title: LocalizedStringKey, showsBack: Bool = true, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
-        self.title = Text(title); self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
-    }
-    /// Already-localized or dynamic string.
-    @_disfavoredOverload
-    public init(_ title: String, showsBack: Bool = true, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
-        self.title = Text(verbatim: title); self.showsBack = showsBack; self.trailing = trailing(); self.content = content()
-    }
-    public var body: some View {
-        VStack(spacing: 0) {
-            HStack(spacing: 4) {
-                if showsBack {
-                    Button { dismiss() } label: { Icon(.chevronLeft, size: 20) }
-                        .buttonStyle(.sh(.ghost, size: .icon))
-                        .accessibilityLabel(Text("Back", bundle: .module, comment: "Accessibility label of the back button in the page header"))
-                }
-                title.font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.foreground)
-                    .accessibilityAddTraits(.isHeader)
-                    .padding(.leading, showsBack ? 0 : 20)
-                Spacer()
-                trailing
-            }
-            .padding(.horizontal, 8).frame(minHeight: 52)
-            ShSeparator()
-            content
-        }
-        .background(Color.sh.background)
-        .navigationBarBackButtonHidden()
-        .background(SwipeBackEnabler())
-        .toolbar(.hidden, for: .navigationBar)
-    }
-}
-
-public extension ShScreen where Trailing == EmptyView {
-    init(_ title: LocalizedStringKey, showsBack: Bool = true, @ViewBuilder content: () -> Content) {
-        self.init(title, showsBack: showsBack, trailing: { EmptyView() }, content: content)
-    }
-    @_disfavoredOverload
-    init(_ title: String, showsBack: Bool = true, @ViewBuilder content: () -> Content) {
-        self.init(title, showsBack: showsBack, trailing: { EmptyView() }, content: content)
-    }
-}
-
-/// 隐藏系统导航栏后保留边缘右滑返回。
-extension UINavigationController: @retroactive UIGestureRecognizerDelegate {
-    open override func viewDidLoad() {
-        super.viewDidLoad()
-        interactivePopGestureRecognizer?.delegate = self
-    }
-    public func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool { viewControllers.count > 1 }
-}
-
+// ShScreen（v3 页面骨架）已随 v3 删除（规格 10.2 / ICON-STD）；本文件只保留 Empty 家族与 `spinning`。
 /// 空状态（shadcn Empty）。两种写法：
 /// 1. 旧：`ShEmpty(icon:title:message:)`；
 /// 2. 新（规格 2.6）：`ShEmpty { ShEmptyHeader { ShEmptyMedia(.icon(.inbox)); ShEmptyTitle("…"); ShEmptyDescription("…") }; ShEmptyContent { … } }`。
@@ -80,7 +20,7 @@ public struct ShEmpty: View {
                 .accessibilityElement(children: .contain)
         } else if let icon, let title, let message {
             VStack(spacing: 12) {
-                Icon(icon, size: 20).foregroundStyle(Color.sh.foreground)
+                Icon(icon, size: 24).foregroundStyle(Color.sh.foreground)
                     .frame(width: 40, height: 40)
                     .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
                 title.font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
@@ -145,21 +85,8 @@ private struct Spinning: ViewModifier {
     func body(content: Content) -> some View {
         content.rotationEffect(.degrees(angle))
             .onChange(of: active, initial: true) { _, on in
-                if on && !reduce { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { angle = 360 } }
+                if on && !reduce { withAnimation(.linear(duration: 0.9).repeatForever(autoreverses: false)) { angle = 360 } } // lint-ui:allow continuous loop
                 else { withAnimation(nil) { angle = 0 } }
             }
-    }
-}
-
-/// 隐藏系统返回按钮后仍保留侧滑返回手势（规格 §9：保留系统手势）。
-private struct SwipeBackEnabler: UIViewControllerRepresentable {
-    func makeUIViewController(context: Context) -> Probe { Probe() }
-    func updateUIViewController(_ vc: Probe, context: Context) {}
-    final class Probe: UIViewController {
-        override func viewDidAppear(_ animated: Bool) {
-            super.viewDidAppear(animated)
-            navigationController?.interactivePopGestureRecognizer?.delegate = nil
-            navigationController?.interactivePopGestureRecognizer?.isEnabled = (navigationController?.viewControllers.count ?? 0) > 1
-        }
     }
 }

@@ -50,7 +50,7 @@ public struct ShToggleGroupMulti<T: Hashable>: View {
 private func segment(label: String, icon: LucideIcon?, on: Bool, ns: Namespace.ID?, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         HStack(spacing: 6) {
-            if let icon { Icon(icon, size: 14) }
+            if let icon { Icon(icon, size: 16) }
             Text(label).lineLimit(1)
         }
         .font(.custom(on ? "Geist-Medium" : "Geist-Regular", size: 14, relativeTo: .subheadline))
