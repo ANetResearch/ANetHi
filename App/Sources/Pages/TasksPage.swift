@@ -123,7 +123,7 @@ private struct TaskRow: View {
                 ShItemDescription(task.v4Detail)
             }
             ShItemActions {
-                if task.isLive { ShSpinner() }
+                
                 ShBadge(V4.pages(task.v4StateKey), variant: task.v4BadgeVariant)
             }
         }
