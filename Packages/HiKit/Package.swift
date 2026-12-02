@@ -29,6 +29,6 @@ let package = Package(
         // 存储、持久化、provider、策略、工具（Provider/ Session/ Durable/ Policy/ Privacy/ Tools/）。
         .target(name: "HiAgent", dependencies: ["HiAgentCore", "HiCore", "HiLLM"]),
         .testTarget(name: "HiAgentCoreTests", dependencies: ["HiAgentCore"], resources: [.copy("Goldens")]),
-        .testTarget(name: "HiAgentTests", dependencies: ["HiAgent", "HiAgentCore", "HiCore"]),
+        .testTarget(name: "HiAgentTests", dependencies: ["HiAgent", "HiAgentCore", "HiCore", "HiLLM"], resources: [.copy("Fixtures"), .copy("Goldens")]),
     ]
 )

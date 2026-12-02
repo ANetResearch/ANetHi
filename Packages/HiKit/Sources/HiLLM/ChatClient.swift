@@ -153,7 +153,7 @@ public struct ChatClient: Sendable {
     }
 
     /// 允许用户填 `https://host`、`https://host/v1` 两种写法。
-    static func endpoint(_ base: URL, _ path: String) -> URL {
+    public static func endpoint(_ base: URL, _ path: String) -> URL {
         let s = base.absoluteString.trimmingCharacters(in: CharacterSet(charactersIn: "/"))
         if s.hasSuffix("/" + path) { return URL(string: s)! }
         return URL(string: s + "/" + path)!

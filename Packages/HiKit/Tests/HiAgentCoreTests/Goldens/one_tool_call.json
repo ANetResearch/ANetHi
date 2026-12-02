@@ -1,0 +1,351 @@
+{
+  "name": "one_tool_call",
+  "input": {
+    "prompt": "say a",
+    "tools": [
+      "echo"
+    ],
+    "script": [
+      {
+        "blocks": [
+          {
+            "toolCall": {
+              "name": "echo",
+              "args": {
+                "text": "a"
+              }
+            }
+          }
+        ]
+      },
+      {
+        "blocks": [
+          {
+            "text": "done: echo:a"
+          }
+        ]
+      }
+    ]
+  },
+  "events": [
+    {
+      "type": "agent_start"
+    },
+    {
+      "type": "turn_start"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "user",
+        "text": "say a"
+      }
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "user",
+        "text": "say a"
+      }
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "assistant",
+        "content": []
+      }
+    },
+    {
+      "type": "message_update",
+      "event": "toolcall_start",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_update",
+      "event": "toolcall_delta",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_update",
+      "event": "toolcall_end",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_1",
+            "name": "echo",
+            "arguments": {
+              "text": "a"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "type": "tool_execution_start",
+      "toolCallId": "call_1",
+      "toolName": "echo",
+      "args": {
+        "text": "a"
+      }
+    },
+    {
+      "type": "tool_execution_end",
+      "toolCallId": "call_1",
+      "toolName": "echo",
+      "isError": false,
+      "text": "echo:a"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "toolResult",
+        "toolCallId": "call_1",
+        "toolName": "echo",
+        "isError": false,
+        "text": "echo:a"
+      }
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "toolResult",
+        "toolCallId": "call_1",
+        "toolName": "echo",
+        "isError": false,
+        "text": "echo:a"
+      }
+    },
+    {
+      "type": "turn_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_1",
+            "name": "echo",
+            "arguments": {
+              "text": "a"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      },
+      "toolResults": [
+        {
+          "role": "toolResult",
+          "toolCallId": "call_1",
+          "toolName": "echo",
+          "isError": false,
+          "text": "echo:a"
+        }
+      ]
+    },
+    {
+      "type": "turn_start"
+    },
+    {
+      "type": "message_start",
+      "message": {
+        "role": "assistant",
+        "content": []
+      }
+    },
+    {
+      "type": "message_update",
+      "event": "text_start",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_update",
+      "event": "text_delta",
+      "contentIndex": 0,
+      "delta": "done: echo:a"
+    },
+    {
+      "type": "message_update",
+      "event": "text_end",
+      "contentIndex": 0
+    },
+    {
+      "type": "message_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "done: echo:a"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    },
+    {
+      "type": "turn_end",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "done: echo:a"
+          }
+        ],
+        "stopReason": "stop"
+      },
+      "toolResults": []
+    },
+    {
+      "type": "agent_end",
+      "messages": [
+        {
+          "role": "user",
+          "text": "say a"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "toolCall",
+              "id": "call_1",
+              "name": "echo",
+              "arguments": {
+                "text": "a"
+              }
+            }
+          ],
+          "stopReason": "toolUse"
+        },
+        {
+          "role": "toolResult",
+          "toolCallId": "call_1",
+          "toolName": "echo",
+          "isError": false,
+          "text": "echo:a"
+        },
+        {
+          "role": "assistant",
+          "content": [
+            {
+              "type": "text",
+              "text": "done: echo:a"
+            }
+          ],
+          "stopReason": "stop"
+        }
+      ]
+    }
+  ],
+  "requests": [
+    [
+      {
+        "role": "system",
+        "content": "You are a test.",
+        "toolsAdded": [
+          "echo"
+        ]
+      },
+      {
+        "role": "user",
+        "text": "say a"
+      }
+    ],
+    [
+      {
+        "role": "system",
+        "content": "You are a test.",
+        "toolsAdded": [
+          "echo"
+        ]
+      },
+      {
+        "role": "user",
+        "text": "say a"
+      },
+      {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_1",
+            "name": "echo",
+            "arguments": {
+              "text": "a"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      },
+      {
+        "role": "toolResult",
+        "toolCallId": "call_1",
+        "toolName": "echo",
+        "isError": false,
+        "text": "echo:a"
+      }
+    ]
+  ],
+  "entries": [
+    {
+      "type": "message",
+      "id": "e1",
+      "parentId": null,
+      "message": {
+        "role": "user",
+        "text": "say a"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e2",
+      "parentId": "e1",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "toolCall",
+            "id": "call_1",
+            "name": "echo",
+            "arguments": {
+              "text": "a"
+            }
+          }
+        ],
+        "stopReason": "toolUse"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e3",
+      "parentId": "e2",
+      "message": {
+        "role": "toolResult",
+        "toolCallId": "call_1",
+        "toolName": "echo",
+        "isError": false,
+        "text": "echo:a"
+      }
+    },
+    {
+      "type": "message",
+      "id": "e4",
+      "parentId": "e3",
+      "message": {
+        "role": "assistant",
+        "content": [
+          {
+            "type": "text",
+            "text": "done: echo:a"
+          }
+        ],
+        "stopReason": "stop"
+      }
+    }
+  ]
+}

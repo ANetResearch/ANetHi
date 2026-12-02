@@ -1,0 +1,19 @@
+// The slice of @earendil-works/pi-ai that pi's agent core uses at runtime (avoids loading provider SDKs, which are not installed).
+const PI = process.env.PI_ROOT || "/data/projs/anet-ios/refs/pi";
+const src = `file://${PI}/packages/ai/src`;
+const ev = await import(`${src}/utils/event-stream.ts`);
+const tr = await import(`${src}/utils/transcript.ts`);
+const id = await import(`${src}/utils/identity.ts`);
+const va = await import(`${src}/utils/validation.ts`);
+export const EventStream = ev.EventStream;
+export const createAssistantMessageEventStream = ev.createAssistantMessageEventStream;
+export const getCurrentTools = tr.getCurrentTools;
+export const getToolStateChanges = tr.getToolStateChanges;
+export const normalizeContext = tr.normalizeContext;
+export const toToolDeclaration = tr.toToolDeclaration;
+export const createInitialSystemMessage = tr.createInitialSystemMessage;
+export const getCurrentSystemMessage = tr.getCurrentSystemMessage;
+export const getCurrentSystemPrompt = tr.getCurrentSystemPrompt;
+export const mergeClientIdentity = id.mergeClientIdentity;
+export const PI_ATTRIBUTION = id.PI_ATTRIBUTION;
+export const validateToolArguments = va.validateToolArguments;
