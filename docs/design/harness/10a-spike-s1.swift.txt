@@ -1,0 +1,125 @@
+import Foundation
+import CryptoKit
+
+func hex(_ d: some Sequence<UInt8>) -> String { d.map { String(format: "%02x", $0) }.joined() }
+func unhex(_ s: String) -> Data { var d = Data(); var i = s.startIndex; while i < s.endIndex { let j = s.index(i, offsetBy: 2); d.append(UInt8(s[i..<j], radix: 16)!); i = j }; return d }
+
+// ---- S1.1 Ed25519 determinism, RFC 8032 test 1, edge cases
+let seed = unhex("9d61b19deffd5a60ba844af492ec2cc44449c5697b326919703bac031cae7f60")
+let sk = try Curve25519.Signing.PrivateKey(rawRepresentation: seed)
+print("ed25519 pub:", hex(sk.publicKey.rawRepresentation))
+let msg = Data()
+let sig1 = try sk.signature(for: msg), sig2 = try sk.signature(for: msg)
+print("ed25519 rfc8032 test1 sig matches:", hex(sig1) == "e5564300c360ac729086e2cc806e828a84877f1eb8e5d974d873e065224901555fb8821590a33bacc61e39701cf9b46bd25bf5f0595bbe24655141438e7a100b")
+print("ed25519 deterministic (2 signs equal):", sig1 == sig2)
+let m2 = Data("hello".utf8)
+print("ed25519 deterministic msg2:", (try sk.signature(for: m2)) == (try sk.signature(for: m2)))
+// non-canonical S: S + L
+let L: [UInt8] = [0xed,0xd3,0xf5,0x5c,0x1a,0x63,0x12,0x58,0xd6,0x9c,0xf7,0xa2,0xde,0xf9,0xde,0x14,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0,0x10]
+var s = Array(sig1); var carry = 0
+for i in 0..<32 { let v = Int(s[32+i]) + Int(L[i]) + carry; s[32+i] = UInt8(v & 0xff); carry = v >> 8 }
+print("ed25519 verify valid:", sk.publicKey.isValidSignature(sig1, for: msg))
+print("ed25519 verify S+L (non-canonical S) accepted:", sk.publicKey.isValidSignature(Data(s), for: msg), "carry-out", carry)
+// small-order public key (identity point) with sig R=identity S=0
+var ident = Data(count: 32); ident[0] = 1
+do {
+    let pk = try Curve25519.Signing.PublicKey(rawRepresentation: ident)
+    var zsig = Data(count: 64); zsig[0] = 1
+    print("ed25519 identity pubkey constructed; verify(R=id,S=0) accepted:", pk.isValidSignature(zsig, for: Data("x".utf8)))
+} catch { print("ed25519 identity pubkey rejected at construction:", error) }
+// non-canonical A: y = p (0xed..7f is p; encode y=p, i.e. y+p form of 0)
+var ncA = Data([0xed] + [UInt8](repeating: 0xff, count: 30) + [0x7f])
+do { let pk = try Curve25519.Signing.PublicKey(rawRepresentation: ncA); print("ed25519 non-canonical A (y=p) constructed:", hex(pk.rawRepresentation)) } catch { print("ed25519 non-canonical A (y=p) rejected at construction:", error) }
+// wrong length
+do { _ = try Curve25519.Signing.PublicKey(rawRepresentation: Data(count: 31)); print("len31 accepted") } catch { print("ed25519 31-byte key throws: yes") }
+
+// ---- S1.2 X25519 all-zero output
+do {
+    let a = Curve25519.KeyAgreement.PrivateKey()
+    var low = Data(count: 32) // u = 0, low order
+    let pk = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: low)
+    do { let ss = try a.sharedSecretFromKeyAgreement(with: pk); print("x25519 low-order accepted, ss all zero:", ss.withUnsafeBytes { $0.allSatisfy { $0 == 0 } }) }
+    catch { print("x25519 low-order u=0 throws at DH:", error) }
+    low[0] = 1
+    let pk1 = try Curve25519.KeyAgreement.PublicKey(rawRepresentation: low)
+    do { let ss = try a.sharedSecretFromKeyAgreement(with: pk1); print("x25519 low-order u=1 accepted, ss all zero:", ss.withUnsafeBytes { $0.allSatisfy { $0 == 0 } }) }
+    catch { print("x25519 low-order u=1 throws at DH:", error) }
+} catch { print("x25519 low-order key rejected at construction:", error) }
+
+// ---- S1.3 HKDF extract/expand vs RFC 5869 test 1 and empty salt
+do {
+    let ikm = Data(repeating: 0x0b, count: 22)
+    let salt = unhex("000102030405060708090a0b0c")
+    let info = unhex("f0f1f2f3f4f5f6f7f8f9")
+    let prk = HKDF<SHA256>.extract(inputKeyMaterial: SymmetricKey(data: ikm), salt: salt)
+    print("hkdf prk:", hex(Data(prk)))
+    let okm = HKDF<SHA256>.expand(pseudoRandomKey: prk, info: info, outputByteCount: 42)
+    print("hkdf okm ok:", hex(okm.withUnsafeBytes { Data($0) }) == "3cb25f25faacd57a90434f64d0362f2a2d2d0a90cf1a5a4c5db02d56ecc4c5bf34007208d5b887185865")
+    let e1 = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), salt: Data(), info: Data(), outputByteCount: 42)
+    let e2 = HKDF<SHA256>.deriveKey(inputKeyMaterial: SymmetricKey(data: ikm), salt: Data(repeating: 0, count: 32), info: Data(), outputByteCount: 42)
+    print("hkdf empty salt == 32 zero bytes salt:", e1.withUnsafeBytes { Data($0) } == e2.withUnsafeBytes { Data($0) })
+}
+
+// ---- S1.4 CryptoKit HPKE: exporter availability and A.2.1 correctness via fixed skR
+do {
+    let info = unhex("4f6465206f6e2061204772656369616e2055726e")
+    let enc = unhex("1afa08d3dec047a643885163f1180476fa7ddb54c6a8029ea33f95796bf2ac4a")
+    let skR = unhex("8057991eef8f1f1af18f4a9491d16a1ce333f695d4db8e38da75975c4478e0fb")
+    let suite = HPKE.Ciphersuite(kem: .Curve25519_HKDF_SHA256, kdf: .HKDF_SHA256, aead: .chaChaPoly)
+    let sk = try Curve25519.KeyAgreement.PrivateKey(rawRepresentation: skR)
+    var r = try HPKE.Recipient(privateKey: sk, ciphersuite: suite, info: info, encapsulatedKey: enc)
+    let ct = unhex("1c5250d8034ec2b784ba2cfd69dbdb8af406cfe3ff938e131f0def8c8b60b4db21993c62ce81883d2dd1b51a28")
+    let pt = try r.open(ct, authenticating: unhex("436f756e742d30"))
+    print("cryptokit hpke open A.2.1 seq0:", hex(pt) == "4265617574792069732074727574682c20747275746820626561757479")
+    let r2 = try HPKE.Recipient(privateKey: sk, ciphersuite: suite, info: info, encapsulatedKey: enc)
+    for (ctx, exp) in [("", "4bbd6243b8bb54cec311fac9df81841b6fd61f56538a775e7c80a9f40160606e"), ("00", "8c1df14732580e5501b00f82b10a1647b40713191b7c1240ac80e2b68808ba69"), ("54657374436f6e74657874", "5acb09211139c43b3090489a9da433e8a30ee7188ba8b0a9a1ccf0c229283e53")] {
+        let k = try r2.exportSecret(context: unhex(ctx), outputByteCount: 32)
+        print("cryptokit hpke export ctx=\(ctx.isEmpty ? "(empty)" : ctx):", hex(k.withUnsafeBytes { Data($0) }) == exp)
+    }
+    // sender: ephemeral not injectable; check API shape
+    let rpk = sk.publicKey
+    var s = try HPKE.Sender(recipientKey: rpk, ciphersuite: suite, info: info)
+    print("cryptokit hpke sender enc length:", s.encapsulatedKey.count, "(ephemeral random, cannot be injected)")
+    _ = s
+    // low-order enc
+    var low = Data(count: 32)
+    do { _ = try HPKE.Recipient(privateKey: sk, ciphersuite: suite, info: info, encapsulatedKey: low); print("cryptokit hpke recipient with all-zero enc: ACCEPTED") } catch { print("cryptokit hpke recipient with all-zero enc: throws", error) }
+}
+
+// ---- S1.5 URLSession target fidelity + Date header against a local echo (port from argv)
+let port = CommandLine.arguments.count > 1 ? CommandLine.arguments[1] : "0"
+if port != "0" {
+    let cfg = URLSessionConfiguration.ephemeral
+    cfg.urlCache = nil; cfg.httpCookieStorage = nil; cfg.requestCachePolicy = .reloadIgnoringLocalCacheData
+    let session = URLSession(configuration: cfg)
+    let targets = ["/relay/poll", "/agents/bXXX/keys", "/x?x=a%2Fb&y=%E4%B8%AD%E6%96%87", "/p%2Fq/%25r", "/dir:bucket"]
+    for t in targets {
+        var comps = URLComponents(string: "http://127.0.0.1:\(port)")!
+        let qIdx = t.firstIndex(of: "?")
+        comps.percentEncodedPath = String(t[..<(qIdx ?? t.endIndex)])
+        if let q = qIdx { comps.percentEncodedQuery = String(t[t.index(after: q)...]) }
+        var req = URLRequest(url: comps.url!)
+        req.httpMethod = "POST"; req.httpBody = Data([0, 1, 2, 255]); req.setValue("3", forHTTPHeaderField: "X-ANet-Wire")
+        let (data, resp) = try await session.data(for: req)
+        let h = resp as! HTTPURLResponse
+        print("urlsession target sent=\(t) echo=\(String(data: data, encoding: .utf8) ?? "?") Date=\(h.value(forHTTPHeaderField: "Date") ?? "-")")
+    }
+}
+
+// ---- S1.6 against the local hub (port in argv[2]): Date header, ':' in path, %2F target, X-ANet-Wire
+if CommandLine.arguments.count > 2 {
+    let hp = CommandLine.arguments[2]
+    let session = URLSession(configuration: .ephemeral)
+    func call(_ method: String, _ path: String, body: Data? = nil) async throws {
+        var c = URLComponents(string: "http://127.0.0.1:\(hp)")!
+        c.percentEncodedPath = path
+        var r = URLRequest(url: c.url!); r.httpMethod = method; r.httpBody = body
+        r.setValue("3", forHTTPHeaderField: "X-ANet-Wire")
+        if body != nil { r.setValue("application/json", forHTTPHeaderField: "Content-Type") }
+        let (d, resp) = try await session.data(for: r); let h = resp as! HTTPURLResponse
+        print("hub \(method) \(path) -> \(h.statusCode) Date=\(h.value(forHTTPHeaderField: "Date") ?? "-") body=\(String(decoding: d.prefix(110), as: UTF8.self))")
+    }
+    try await call("GET", "/hub/identity")
+    try await call("POST", "/directory:bucket", body: Data(#"{"prefix":"AA","bits":8}"#.utf8))
+    try await call("POST", "/agents/b%2Fx/keys", body: Data("{}".utf8))
+}

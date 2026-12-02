@@ -22,7 +22,3 @@ require (
 	golang.org/x/text v0.41.0 // indirect
 	lukechampine.com/blake3 v1.1.6 // indirect
 )
-
-// Local reference checkout, read only; never fetched from the network.
-// tools/anetvec -> anet-ios -> projs -> anet-ref/ANetCore
-replace github.com/ANetResearch/ANetCore => ../../../anet-ref/ANetCore
