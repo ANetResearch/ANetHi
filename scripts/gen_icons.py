@@ -50,7 +50,6 @@ ICONS = [
  ("share2","share-2"),("circleDashed","circle-dashed"),("circleHelp","circle-help"),("loader","loader"),
  ("arrowDown","arrow-down"),("arrowUpRight","arrow-up-right"),("smile","smile"),
  # UX v3 (WP0)
- ("panelRight","panel-right"),   # deleted at v4 cleanup (WP4)
  # UX v4 (WP0): spec 2.7 icon map. Names below are the frozen Swift names (LucideIcon.<name>).
  ("panelLeft","panel-left"),("panelLeftClose","panel-left-close"),("listTodo","list-todo"),
  ("checkCheck","check-check"),("inbox","inbox"),("languages","languages"),("quote","quote"),

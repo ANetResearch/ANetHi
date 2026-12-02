@@ -5,7 +5,7 @@ enum ArchiveSection: String, CaseIterable {
     case top, thisPhone, cloud, advanced, privacy, permissions, faster, agents, display, deleted, about
 }
 
-/// 页内开设置的路由：`HiRootView` 监听 `openArchiveNotification`，打开抽屉里的 Settings 标签页（v3 没有独立的档案 sheet）。
+/// 页内开设置的路由：`V4Root` 监听 `openArchiveNotification`，切到 Settings 页。
 enum HiRoutes {
     static let openArchiveNotification = Notification.Name("chat.anet.hi.openArchive")
     @MainActor static func openArchive(section: ArchiveSection = .top) {

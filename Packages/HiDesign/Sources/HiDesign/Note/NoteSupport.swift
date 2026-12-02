@@ -13,6 +13,9 @@ func hiL(_ key: String.LocalizationValue) -> String {
 // MARK: - 触感（§7.1）
 
 @MainActor public enum HiHaptics {
+    public static func soft() { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+    public static func light() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
+    public static func rigid() { UIImpactFeedbackGenerator(style: .rigid).impactOccurred() }
     public static func impactMedium() { UIImpactFeedbackGenerator(style: .medium).impactOccurred() }
     public static func impactLight() { UIImpactFeedbackGenerator(style: .light).impactOccurred() }
     public static func selection() { UISelectionFeedbackGenerator().selectionChanged() }

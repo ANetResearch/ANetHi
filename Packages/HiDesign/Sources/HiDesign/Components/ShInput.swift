@@ -153,3 +153,22 @@ public struct ShTabs<Value: Hashable>: View {
         .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
     }
 }
+
+/// shadcn Switch 作为视图：标签 + 说明在左，开关在右。`Toggle` 只出现在 HiDesign 内部。
+public struct ShSwitch: View {
+    let isOn: Binding<Bool>
+    let label: String
+    let description: String?
+    public init(isOn: Binding<Bool>, label: String, description: String? = nil) {
+        self.isOn = isOn; self.label = label; self.description = description
+    }
+    public var body: some View {
+        Toggle(isOn: isOn) {
+            VStack(alignment: .leading, spacing: 2) {
+                ShFieldLabel(label)
+                if let description { ShFieldDescription(description) }
+            }
+        }
+        .toggleStyle(.sh)
+    }
+}

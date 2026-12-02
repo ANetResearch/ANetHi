@@ -22,7 +22,7 @@ enum AttachVerb: String, CaseIterable, Sendable, Identifiable {
     var labelKey: String { "attach." + (self == .screenshot ? "shot" : rawValue) }
 }
 
-/// 需要 UI 呈现的系统选择器。`NoteSession.attach(_:)` 设置，`ComposerZone` 呈现后调用 `session.pickerHandled()`。
+/// 需要 UI 呈现的系统选择器。`NoteSession.attach(_:)` 设置，`HomeComposer` 呈现后调用 `session.pickerHandled()`。
 enum PickerRequest: Equatable, Sendable { case photos, screenshots, camera }
 
 /// 一次发送的回执（`send()` 返回；`id` 是已落盘的条 id，Ask / 交给代理没有）。
@@ -39,21 +39,11 @@ struct VoiceUndo: Equatable, Sendable {
     var expiresAt: Date
 }
 
-/// 抽屉里的目的地（§6.2：三个标签 + 一个齿轮）。
-enum StripDestination: String, CaseIterable, Hashable, Sendable {
-    case memory, tasks, agents, settings
-    /// V3Strip 表里的标题 key。
-    var titleKey: String { "tab." + rawValue }
-}
-
-/// 跨 WP 的导航请求。**WP1/WP2 发出，WP3（`HiRootView`）消费并清空**（`session.route`）。
+/// 跨 WP 的导航请求。**WP2/WP3 发出，`V4Root` / `HomeStage` 消费并清空**（`session.route`）。
 enum ShellRoute: Equatable, Sendable {
-    case openStrip
-    case closeStrip
-    case tab(StripDestination)
     /// 打开配对流程（`Pair now`）。
     case pairing
-    /// 回到便笺并滚到某条（Memory 结果点击）。
+    /// 回到首页并打开某条的 Peek（Memory 结果点击）。消费者：`HomeStage`。
     case note(jumpTo: String)
     /// Memory 页打开到某一天（日标记点击）。
     case memory(day: Date)

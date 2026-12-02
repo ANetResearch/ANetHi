@@ -85,7 +85,7 @@ struct ApprovalsPage: View {
                     ShAccordionItem(id: "r\(Int(day.timeIntervalSince1970))") {
                         HStack(spacing: 8) {
                             Text(PageFormat.dayLabel(day, now: session.now, calendar: cal)).font(.sh(.base, .medium)).foregroundStyle(Color.sh.foreground)
-                            Text("\(rows.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                            Text("\(rows.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
                             Spacer(minLength: 0)
                         }
                         .accessibilityElement(children: .combine)

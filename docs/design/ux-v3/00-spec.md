@@ -1,3 +1,5 @@
+> **Superseded by UX v4** (`docs/design/ux-v4/00-spec.md`). Kept for history; the v3 Strip/Thread/Shell code has been removed.
+
 # ANet Hi UX v3 — Final spec: "Hi, in big type"
 
 Date: 2026-12-02. Status: implementation-ready. Supersedes the UX v2 spec (`docs/design/ux-v2/00-spec.md`) for everything on the home page, strip, tabs, composer, language and speech. Engine, tokens, icons, fonts and motion tokens are reused.

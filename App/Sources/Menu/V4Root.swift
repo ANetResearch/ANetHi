@@ -50,6 +50,7 @@ struct V4Root: View {
         .onChange(of: menu.drawer) { _, d in if let d { shownDrawer = d } }
         .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
         .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
+        .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in session.menu.select(.settings, reduceMotion: reduce) }
         .onKeyPress(.escape) { if session.menu.isOpen { session.menu.close(); return .handled }; return .ignored }
         .task(id: refreshKey) { await refreshCounts() }
         .task {

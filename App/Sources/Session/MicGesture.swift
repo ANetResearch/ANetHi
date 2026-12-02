@@ -69,10 +69,10 @@ extension NoteSession {
             case .cancelWarmUp: cancelWarmUpHandler?()
             case .haptic(let h):
                 switch h {
-                case .soft: ConversationHaptics.soft()
-                case .light: ConversationHaptics.light()
-                case .rigid: ConversationHaptics.rigid()
-                case .success: ConversationHaptics.success()
+                case .soft: HiHaptics.soft()
+                case .light: HiHaptics.light()
+                case .rigid: HiHaptics.rigid()
+                case .success: HiHaptics.success()
                 case .error: HiHaptics.error()
                 }
             case .startRecording(let locked): startVoiceGated(locked: locked)
@@ -161,7 +161,7 @@ extension NoteSession {
         // AppModel 的非错误提示 / 错误 / 「快速写」入口 -> 会话（v2 在 NoteScreen 里做，v3 由会话自己做）。
         if let n = model.lastNotice { model.lastNotice = nil; say(.text(n)) }
         if let e = model.lastError { model.lastError = nil; say(.text(e)) }
-        if model.focusInputToken != lastFocusToken { lastFocusToken = model.focusInputToken; noteCaptureEntry(); shell.backToNote(); requestFocus() }
+        if model.focusInputToken != lastFocusToken { lastFocusToken = model.focusInputToken; noteCaptureEntry(); menu.go(.home); requestFocus() }
     }
 
     /// 用 Observation 追踪引擎的 `isRecording`，变化时回调（不依赖任何视图在场）。

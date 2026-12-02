@@ -25,13 +25,11 @@ final class NoteSession {
     /// DEBUG 夹具：待办从夹具流推导（不读真实指令中心），问候状态不落盘。
     let isFixture: Bool
     /// 各 WP 的视图状态袋（WP0 只放空壳；WP 往自己的类里加存储属性，不必改本文件）。
-    let thread = ThreadState()
     let composer = ComposerState()
-    let shell = ShellState()
     /// UX v4（WP0 加入）：Stage / Trace 状态（`Home/StageState.swift`，WP2 拥有）与菜单状态（`Menu/MenuState.swift`，WP3 拥有）。
     let stage = StageState()
     let menu = MenuState()
-    /// 语音播放（v2 `InlinePlayer`，`Thread/InlinePlayer.swift`）。
+    /// 语音播放（v2 `InlinePlayer`，`Session/InlinePlayer.swift`）。
     let player = InlinePlayer()
 
     var now: Date { store.clock() }
@@ -197,7 +195,7 @@ final class NoteSession {
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return nil }
         clearDraft()
         isAttachMenuOpen = false
-        ConversationHaptics.soft()
+        HiHaptics.soft()
         let receipt: SendReceipt
         switch which {
         case .keep:
@@ -308,7 +306,7 @@ final class NoteSession {
         case .slip(let s): t = store.fullText(s.id) ?? s.body ?? s.title
         default: t = nil
         }
-        if let t { UIPasteboard.general.string = t; ConversationHaptics.light() }
+        if let t { UIPasteboard.general.string = t; HiHaptics.light() }
     }
 
     /// 分享用的纯文本。
@@ -322,7 +320,7 @@ final class NoteSession {
     }
 
     /// 删除 -> 引擎自带 5 s Undo 行（`entries` 里的 `.undo`）与 7 天「最近删除」。
-    func delete(_ id: String) { ConversationHaptics.light(); store.delete(id) }
+    func delete(_ id: String) { HiHaptics.light(); store.delete(id) }
     func undoDelete(_ id: String) { store.undoDelete(id) }
     func pin(_ id: String, _ on: Bool) { store.pin(id, on) }
 

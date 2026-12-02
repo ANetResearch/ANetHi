@@ -113,23 +113,3 @@ func withTestDefaults<T>(_ body: () throws -> T) rethrows -> T {
         }
     }
 }
-
-@Suite struct HeroStepTests {
-    @Test func englishBoundaries() {
-        #expect(HeroStep.of(String(repeating: "a", count: 60), .en) == .one)
-        #expect(HeroStep.of(String(repeating: "a", count: 61), .en) == .two)
-        #expect(HeroStep.of(String(repeating: "a", count: 110), .en) == .two)
-        #expect(HeroStep.of(String(repeating: "a", count: 111), .en) == .three)
-    }
-
-    @Test func chineseBoundaries() {
-        #expect(HeroStep.of(String(repeating: "字", count: 28), .zhHans) == .one)
-        #expect(HeroStep.of(String(repeating: "字", count: 29), .zhHans) == .two)
-        #expect(HeroStep.of(String(repeating: "字", count: 52), .zhHans) == .two)
-        #expect(HeroStep.of(String(repeating: "字", count: 53), .zhHans) == .three)
-    }
-
-    @Test func stepsAreOrdered() {
-        #expect(HeroStep.one < .two && HeroStep.two < .three)
-    }
-}

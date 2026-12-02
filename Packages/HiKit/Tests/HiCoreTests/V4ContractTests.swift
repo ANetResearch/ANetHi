@@ -10,16 +10,6 @@ import Testing
         #expect(!MenuDestination.home.isPage && MenuDestination.memory.isPage)
     }
 
-    @Test func v4FlagParsing() {
-        #if DEBUG
-        #expect(V4Flag.isOn(arguments: []))
-        #expect(V4Flag.isOn(arguments: ["-HiV4", "1"]))
-        #expect(!V4Flag.isOn(arguments: ["-HiV4", "0"]))
-        #else
-        #expect(!V4Flag.isOn(arguments: ["-HiV4", "1"]))
-        #endif
-    }
-
     @Test func stageScaleThresholds() {
         #expect(StageScale.size(forLength: 120) == .stage)
         #expect(StageScale.size(forLength: 121) == .m)

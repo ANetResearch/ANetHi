@@ -1,22 +1,13 @@
 import HiDesign
 import SwiftUI
 
-/// 设置页的开关：`Toggle` + `ShSwitchStyle`（shadcn Switch）。
-/// 这是 Pages 里**唯一**出现原生 `Toggle` 的文件（`lint-ui.sh` 按文件白名单）；HiDesign 加上 `ShSwitch` 后改用它（见 requests.md）。
+/// 设置页的开关：`ShSwitch`（shadcn Switch）。
 struct SettingsSwitch: View {
     let label: String
     let description: String?
     @Binding var isOn: Bool
 
-    var body: some View {
-        Toggle(isOn: $isOn) {
-            VStack(alignment: .leading, spacing: 2) {
-                ShFieldLabel(label)
-                if let description { ShFieldDescription(description) }
-            }
-        }
-        .toggleStyle(.sh)
-    }
+    var body: some View { ShSwitch(isOn: $isOn, label: label, description: description) }
 }
 
 /// 设置分组：Geist Mono 大写小标签 + 一个 `outline` 的 `ShItem` 容器，里面的行用 `ShSeparator` 隔开。

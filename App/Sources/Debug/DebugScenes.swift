@@ -15,7 +15,7 @@ import SwiftUI
 /// `-HiPause send-lift:0.5|age-shift:0.5` · `-HiStrip open` · `-HiTab memory|tasks|agents|settings` · `-HiTapReveal <index>`
 ///
 /// UX v4（WP0，规格 12.5）新增：
-/// `-HiV4 0|1`（DEBUG 默认 1；`0` = v3 根，v3 场景与夹具需要它）· `-HiMenu open|closed`（别名 `-HiStrip open`）·
+/// `-HiMenu open|closed` ·
 /// `-HiPage home|tasks|approvals|memory|insights|agents|settings`（别名 `-HiTab x`）·
 /// `-HiDrawer peek:<id|last>|source:<n>|sent|marker:<n>|search:<q>|calendar|task:<id>|agent:<id>|pair` ·
 /// `-HiLangSwitch en,zh`（场景自己截两张）· 新的 `-HiPause` 名：`menu-open` `handoff` `stream` `hold-approve` `morph` `shake`。
@@ -68,16 +68,13 @@ enum DebugScenes {
             let p = s.split(separator: ":"); guard p.count == 2, let f = Double(p[1]) else { return nil }
             return (String(p[0]), min(1, max(0, f)))
         }
-        var stripOpen = DebugScenes.arg("-HiStrip") == "open"
-        var tab: StripDestination? = DebugScenes.arg("-HiTab").flatMap(StripDestination.init(rawValue:))
         var tapReveal: Int? = DebugScenes.arg("-HiTapReveal").flatMap(Int.init)
 
         // MARK: UX v4（WP0）
-        var v4: Bool = V4Flag.isOn
         /// `-HiMenu open`，或 v3 别名 `-HiStrip open`。
-        var menuOpen = DebugScenes.arg("-HiMenu") == "open" || DebugScenes.arg("-HiStrip") == "open"
+        var menuOpen = DebugScenes.arg("-HiMenu") == "open"
         /// `-HiPage x`，或 v3 别名 `-HiTab x`（`memory|tasks|agents|settings`）。
-        var page: MenuDestination? = (DebugScenes.arg("-HiPage") ?? DebugScenes.arg("-HiTab")).flatMap(MenuDestination.init(rawValue:))
+        var page: MenuDestination? = DebugScenes.arg("-HiPage").flatMap(MenuDestination.init(rawValue:))
         /// `-HiDrawer kind[:arg]`。
         var drawer: (kind: String, arg: String?)? = DebugScenes.arg("-HiDrawer").map { s in
             let p = s.split(separator: ":", maxSplits: 1).map(String.init)
@@ -115,10 +112,6 @@ enum DebugScenes {
             // 截图默认英文，与模拟器系统语言无关。
             LanguageStore.current = .en; LanguageModel.shared.refresh()
         }
-        if launch.reduceMotion { ConversationMotion.forceReduceMotion = true }
-        V3ThreadScenes.register()
-        V3ComposerScenes.register()
-        V3StripScenes.register()
         V4HomeScenes.register()       // WP2
         V4MenuScenes.register()       // WP3
         V4PageScenes.register()       // WP3

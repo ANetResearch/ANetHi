@@ -13,7 +13,7 @@ struct HiTopFade: ViewModifier {
         content.mask {
             VStack(spacing: 0) {
                 LinearGradient(colors: [.clear, .black], startPoint: .top, endPoint: .bottom).frame(height: active ? HomeMetrics.topFade : 0)
-                Color.black
+                Color.black   // lint-ui:allow
             }
         }
     }

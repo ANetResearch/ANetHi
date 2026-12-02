@@ -9,7 +9,7 @@ let package = Package(
         .library(name: "HiDesign", targets: ["HiDesign"]),
     ],
     dependencies: [
-        // UX v3：AppLanguage（自管 lproj 查表）、HeroStep 规则在 HiCore。
+        // AppLanguage（自管 lproj 查表）在 HiCore。
         .package(path: "../HiKit"),
     ],
     targets: [

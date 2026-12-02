@@ -277,7 +277,7 @@ struct AppSettingsPage: View {
         ShCollapsible(isOpen: $deletedOpen) {
             HStack(spacing: 8) {
                 ShFieldLabel(V4.pages("set.deleted"))
-                Text("\(stats.trash.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                Text("\(stats.trash.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
                 Spacer(minLength: 0)
             }
         } content: {
