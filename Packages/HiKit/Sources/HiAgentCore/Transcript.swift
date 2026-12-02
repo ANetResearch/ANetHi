@@ -41,6 +41,27 @@ public enum Transcript {
         return (content + sections.map(\.1)).joined(separator: "\n\n")
     }
 
+    /// pi `getCurrentSystemMessage`: replays every system message into one (content joined, sections patched, current tools).
+    public static func currentSystemMessage(_ messages: [AgentMessage]) -> SystemMessage? {
+        var content: [String] = []
+        var sections: [String: String?] = [:]
+        var order: [String] = []
+        var ts: Date?
+        for case .llm(.system(let s)) in messages {
+            if ts == nil { ts = s.timestamp }
+            if !s.content.isEmpty { content.append(s.content) }
+            for (name, v) in (s.sections ?? [:]).sorted(by: { $0.key < $1.key }) {
+                if let text = v { if sections[name] == nil { order.append(name) }; sections[name] = .some(text) }
+                else { sections[name] = nil; order.removeAll { $0 == name } }
+            }
+        }
+        let tools = currentTools(messages)
+        if ts == nil && tools.isEmpty { return nil }
+        var m = SystemMessage(content: content.joined(separator: "\n\n"), toolsAdded: tools, timestamp: ts ?? Date(timeIntervalSince1970: 0))
+        if !order.isEmpty { m.sections = Dictionary(uniqueKeysWithValues: order.map { ($0, sections[$0] ?? nil) }) }
+        return m
+    }
+
     public struct ToolStateChanges: Sendable { public var toolsAdded: [ToolDecl]; public var toolsRemoved: [String] }
 
     /// A changed definition is a removal followed by an addition.

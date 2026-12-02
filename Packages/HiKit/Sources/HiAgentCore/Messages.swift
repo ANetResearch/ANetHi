@@ -113,6 +113,13 @@ public enum AssistantBlock: Sendable, Hashable, Codable {
 public struct Cost: Sendable, Hashable, Codable {
     public var input = 0.0, output = 0.0, cacheRead = 0.0, cacheWrite = 0.0, total = 0.0
     public init() {}
+    enum CodingKeys: String, CodingKey { case input, output, cacheRead, cacheWrite, total }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        input = try c.decodeIfPresent(Double.self, forKey: .input) ?? 0; output = try c.decodeIfPresent(Double.self, forKey: .output) ?? 0
+        cacheRead = try c.decodeIfPresent(Double.self, forKey: .cacheRead) ?? 0; cacheWrite = try c.decodeIfPresent(Double.self, forKey: .cacheWrite) ?? 0
+        total = try c.decodeIfPresent(Double.self, forKey: .total) ?? 0
+    }
 }
 
 public struct Usage: Sendable, Hashable, Codable {
@@ -125,6 +132,15 @@ public struct Usage: Sendable, Hashable, Codable {
         self.totalTokens = totalTokens ?? (input + output + cacheRead + cacheWrite)
     }
     public static let zero = Usage()
+    enum CodingKeys: String, CodingKey { case input, output, cacheRead, cacheWrite, reasoning, totalTokens, cost }
+    public init(from d: any Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        input = try c.decodeIfPresent(Int.self, forKey: .input) ?? 0; output = try c.decodeIfPresent(Int.self, forKey: .output) ?? 0
+        cacheRead = try c.decodeIfPresent(Int.self, forKey: .cacheRead) ?? 0; cacheWrite = try c.decodeIfPresent(Int.self, forKey: .cacheWrite) ?? 0
+        reasoning = try c.decodeIfPresent(Int.self, forKey: .reasoning)
+        totalTokens = try c.decodeIfPresent(Int.self, forKey: .totalTokens) ?? (input + output + cacheRead + cacheWrite)
+        cost = try c.decodeIfPresent(Cost.self, forKey: .cost) ?? Cost()
+    }
 }
 
 public struct ToolDecl: Sendable, Hashable, Codable {
