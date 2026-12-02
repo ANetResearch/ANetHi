@@ -310,7 +310,8 @@ struct ApprovalStage: View {
             ZStack(alignment: .leading) {
                 HStack(spacing: 12) {
                     if approval.requiresHold {
-                        HoldApproveButton(title: V4.home("approve.hold"), pressing: Bindable(stage).isHolding, progress: Bindable(stage).holdProgress) { approve() }
+                        HoldApproveButton(title: V4.home("approve.hold"), pressing: Bindable(stage).isHolding, progress: Bindable(stage).holdProgress,
+                                          onAccessibilityActivate: { stage.confirmApproval = approval.id }) { approve() }
                             .accessibilityAction(named: V4.home("approve")) { stage.confirmApproval = approval.id }
                     } else {
                         ShButton(V4.home("approve"), variant: .default, size: .lg) { approve() }
@@ -352,11 +353,13 @@ struct ApprovalStage: View {
 }
 
 /// 按住批准（规格 S12）：`ShButton(outline, lg)` + 环形 `ShProgress` 1.2 s 填满；早放手取消；期间触觉渐密、完成 success。
-/// 按下时置 `pressing`，菜单手势因此锁定（A13）。VoiceOver：默认动作改为确认框（由调用方挂 `accessibilityAction`）。
+/// 按下时置 `pressing`，菜单手势因此锁定（A13）。VoiceOver / 语音控制：默认动作 = `onAccessibilityActivate`（确认框）；视图消失时清理计时与 isHolding。
 struct HoldApproveButton: View {
     let title: String
     @Binding var pressing: Bool
     @Binding var progress: Double
+    /// VoiceOver / 语音控制的默认动作（双击、"点按"）：打开确认框。
+    var onAccessibilityActivate: () -> Void = {}
     let onComplete: () -> Void
 
     @State private var ticker: Task<Void, Never>?
@@ -378,6 +381,12 @@ struct HoldApproveButton: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(title)
         .accessibilityAddTraits(.isButton)
+        .accessibilityAction { onAccessibilityActivate() }
+        .onDisappear {          // 按住途中视图消失：不留悬空的 ticker / isHolding（否则菜单手势被永久锁住）
+            ticker?.cancel(); ticker = nil
+            if pressing { pressing = false }
+            progress = 0
+        }
     }
 
     private func begin() {

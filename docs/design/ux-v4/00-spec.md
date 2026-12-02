@@ -312,7 +312,7 @@ ShCollapsible(isOpen: Binding<Bool>) { trigger } content: { body }      ShAccord
 
 // Table / charts
 ShTable(caption: String? = nil, columns: [ShTableColumn]) { rows }      ShTableColumn(title:, alignment: .leading|.trailing, mono: Bool)
-HiChartCard(title:, subtitle: String?, source: String) { chart } ; HiRungBars(rows: [(label: String, value: Int)], unit: Int) ; HiHairlineLine(points: [(Date, Double)], hollowWeekends: Bool)
+HiChartCard(title:, subtitle: String?, source: String) { chart } ; HiRungBars(rows: [(label: String, value: Int)], unit: Int) ; HiHairlineLine(points: [(Date, Double)], highlightWeekday: Int?)  /* polish: catmull-rom, no per-point markers, solid dots only on the highlighted weekday (default: last point), y labels */
 HiTickGauge(value: Double, ticks: Int = 10) ; HiDotWaffle(parts: [(String, Int)]) ; HiHeatCalendar(counts: [Date: Int]) ; HiBarcodeLevel(level: Double) // 0...1 live
 ```
 
@@ -608,7 +608,7 @@ Source of kinds: `ThreadMapper` in v3 (`SlipContent.swift`), `StreamEntry`, `03-
 | 29 | Permission prompt (mic/notif/photos) | P (Notice) on first need | S if denied | S18 (mic); notification/photos similar one-liners | Settings |
 | 30 | Permission denied recap | S | C | Trace `Microphone off` | n/a |
 | 31 | Onboarding setup pair / step1-3 | P (Notice, first run only) | H | single sentence + one button, no wizard stack | Settings > Network |
-| 32 | Session notices (voice undo, save failed) | Toast (Undo) / Notice P for save failed (`Couldn't save. Your text is kept.` + Retry) | S | | Memory |
+| 32 | Session notices (voice undo, save failed) | inline `Undo` on the Trace row for 5 s ("Kept: voice, 0:42  Undo") / Notice P for save failed (`Couldn't save. Your text is kept.` + Retry) | S | | Memory |
 | 33 | Delete undo row | Toast with Undo 6 s | H | | n/a |
 | 34 | Day marker / `Yesterday` | H on Home | C | Memory uses `ShSeparator(label:)` and accordion days | Memory |
 | 35 | Weekly digest | H on Home | C | Insights page | Insights |
@@ -643,7 +643,7 @@ The Stage morphs in place, driven by the user's act (P11). Phases below give: wh
 - Thumb: `mic -> square`.
 - Never displaced: an incoming approval waits (dot on trigger) and takes the Stage after the 1.2 s hand-off (5.5).
 - Return: release -> 1.2 s hold -> Trace hand-off (S7). Discard (x or slide-cancel via existing MicGesture effect) -> Toast `Discarded` + Undo 6 s, no Trace.
-- Language: `SpeechLanguage` (existing); the menu footer holds the live switch; no label on Home.
+- Language: `SpeechLanguage` (existing); the speech-language switch lives in Settings > General (deviation: not in the menu footer); no label on Home.
 - Overflow: 2.3/2.4.
 
 ### 5.4 Asking + streaming
@@ -810,7 +810,7 @@ y 47  +----------------------------+
       | [bot]          Agents    T1?|  (no badge; count only if pending trust prompt)
       |-----------------------------|  ShSidebarSeparator
       | [settings]     Settings     |  footer rows pinned to bottom, 44 each
-      | [languages]  ( EN | 中文 )  |  ShToggleGroup(outline, sm, single), live switch
+      | (polish: no language toggle in the menu footer; Language lives in Settings > General, see deviations)
       | (wifi) Paired · Mac mini    |  ShItem(xs): wifi / wifi-off + text; unpaired shows "Not paired" + ShButton(outline, sm) "Pair"
       +----------------------------+
 ```
@@ -825,7 +825,7 @@ Items: visual height 32 (registry), **hit height 44**, icon 16, text 15, active 
 | Calendar | switches to Memory (if not there) and opens the Calendar Drawer |
 | Search memory | closes menu, opens the Search Drawer over the current page |
 | New note (header) | `destination = .home`, composer focused |
-| Language toggle | `AppLanguage` switch live (Text swap 04 on every label, no restart, no navigation); persists in `LanguageStore` |
+| Language toggle | **Deviation (polish round 2)**: removed from the menu footer (zen: navigation only). The live switch is in Settings > General (menu, Settings, Language = 3 taps; accepted). Behaviour unchanged: `AppLanguage` live (Text swap 04, no restart); persists in `LanguageStore` |
 | Pair (footer) | route `.pairing` -> Pair Drawer |
 | Trigger | toggles; dot (`ShDot`) = pending approvals > 0 or unread result; mirrored in the menu rows |
 
@@ -995,7 +995,7 @@ Interaction: press-and-hold selects a mark (`ShTooltip`, haptic selection, pinne
 - **Switch Control**: all actions are buttons; the long-press menus have equivalent visible paths (Peek > Ask this; Memory row actions).
 
 ### 11.2 Language (keep v3 `AppLanguage`)
-English default (`LanguageStore.current = .en`), live switch via the menu footer or Settings; `LanguageModel.shared` drives re-render; `.hiLanguage()` on the root; **never** `.id(language)`, never write `AppleLanguages`; dates `.formatted(... .locale(.hi))`; no `Locale.current`. New strings go through `V4.home(key)`, `V4.menu(key)`, `V4.pages(key)` (same pattern as `V3.thread`) with `HiSentence` (key + args) so a switch re-renders live. CJK: Geist has no CJK glyphs, fallback = system PingFang SC at the same size/weight; Stage thresholds weight CJK x1.6 (2.3); zh strings are written to the same line budget (greeting <= 14 characters, hero lint 28).
+English default (`LanguageStore.current = .en`), live switch in Settings > General (the menu footer no longer carries it); `LanguageModel.shared` drives re-render; `.hiLanguage()` on the root; **never** `.id(language)`, never write `AppleLanguages`; dates `.formatted(... .locale(.hi))`; no `Locale.current`. New strings go through `V4.home(key)`, `V4.menu(key)`, `V4.pages(key)` (same pattern as `V3.thread`) with `HiSentence` (key + args) so a switch re-renders live. CJK: Geist has no CJK glyphs, fallback = system PingFang SC at the same size/weight; Stage thresholds weight CJK x1.6 (2.3); zh strings are written to the same line budget (greeting <= 14 characters, hero lint 28).
 
 ### 11.3 Contrast and copy rules
 No emoji (lint 12.6), no exclamation marks, no imperative help text (allow-list: composer placeholder, `Open Settings`, `Pair`, `Retry`), no "sent" for queued things (P9 lint), sentence case, middle dot " · " as separator (U+00B7).

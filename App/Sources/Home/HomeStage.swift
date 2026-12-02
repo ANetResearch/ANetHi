@@ -52,7 +52,7 @@ struct HomeStage: View {
             ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting, dotLabel: V4.home("toast.approval"))
             Spacer(minLength: 0)
         }
-        .padding(.leading, 8)
+        .padding(.leading, HomeMetrics.gutter - 14)     // 44 pt 命中区里 20 pt 图标缩进 12 + 路径内边距 2：图标视觉左缘 = gutter
         .frame(height: HomeMetrics.topBarHeight)
         .opacity(typing ? 0.4 : 1)
         .motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
@@ -63,8 +63,16 @@ struct HomeStage: View {
     @ViewBuilder private var traceRow: some View {
         ZStack(alignment: .leading) {
             if let t = stage.trace {
-                traceButton(t)
-                    .id(t.id)
+                HStack(spacing: 0) {
+                    traceButton(t)
+                    if let u = session.voiceUndo, u.id == t.entryID {      // 按住松手保存的语音：5 秒内就地撤销
+                        ShButton(V4.home("toast.undo"), variant: .ghost, size: .sm) { HiHaptics.selection(); session.undoVoice() }
+                            .padding(.trailing, HomeMetrics.gutter - 12)
+                            .transition(.opacity)
+                    }
+                }
+                .motion(Motion.td.easeInOut(Motion.td.quick), value: session.voiceUndo)
+                .id(t.id)
                     .transition(.blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))
             }
         }
@@ -80,7 +88,7 @@ struct HomeStage: View {
         let glyph: LucideIcon = stage.keptPulse == t.id ? .check : (t.glyph == .note ? .circleCheck : (LucideIcon.all[t.glyph.lucideName] ?? .circleCheck))
         let text = V4.render(t.text)
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
-            HStack(spacing: 8) {
+            HStack(spacing: 6) {
                 Text(text).font(.custom("Geist-Regular", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sh.mutedForeground)
                     .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
                 // 图标放在文字之后：文字边缘与 Stage / 输入区共用同一条 gutter，不再有缩进的图标列。
@@ -89,7 +97,7 @@ struct HomeStage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, HomeMetrics.gutter - 12)
-        .padding(.trailing, HomeMetrics.gutter - 12)
+        .padding(.trailing, session.voiceUndo?.id == t.entryID ? 0 : HomeMetrics.gutter - 12)
         .accessibilityLabel(V4.home("trace.a11y", text))
     }
 

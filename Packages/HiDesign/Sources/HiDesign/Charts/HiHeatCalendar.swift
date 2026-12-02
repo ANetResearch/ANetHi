@@ -4,7 +4,9 @@ import SwiftUI
 public struct HiHeatCalendar: View {
     let counts: [Date: Int]
     var calendar: Calendar
-    public init(counts: [Date: Int], calendar: Calendar = .current) { self.counts = counts; self.calendar = calendar }
+    /// 朗读摘要（如 "12 notes over 30 days"）；调用方给本地化文案，缺省 "总数 / 天数"。
+    let accessibilitySummary: String?
+    public init(counts: [Date: Int], calendar: Calendar = .current, accessibilitySummary: String? = nil) { self.counts = counts; self.calendar = calendar; self.accessibilitySummary = accessibilitySummary }
 
     /// 布局（纯函数，测试用）：每个日期的 (列, 行)。列 = 距首周起点的周数，行 = 与 `firstWeekday` 的偏差。
     static func grid(days: [Date], calendar: Calendar) -> (cells: [(Date, col: Int, row: Int)], columns: Int) {
@@ -42,6 +44,6 @@ public struct HiHeatCalendar: View {
             }
         }
         .frame(height: 7 * min(14, 360 / CGFloat(max(1, g.columns))))
-        .accessibilityElement().accessibilityLabel(Text(verbatim: "\(counts.values.reduce(0, +))"))
+        .accessibilityElement().accessibilityLabel(Text(verbatim: accessibilitySummary ?? "\(counts.values.reduce(0, +)) / \(counts.count)"))
     }
 }

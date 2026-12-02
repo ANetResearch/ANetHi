@@ -2,15 +2,16 @@ import Charts
 import HiCore
 import SwiftUI
 
-/// Hairline Line F2：Swift Charts 0.6 pt 细线 + 周末空心点；水平 0.5 pt 网格，无坐标轴线、无刻度。
+/// Hairline Line F2：Swift Charts 0.6 pt 细线（catmull-rom 缓曲线，无逐点标记）+ 一组实心高亮点（`highlightWeekday` 指定的星期几，缺省只高亮最后一天）；水平 0.5 pt 网格，无坐标轴线、无刻度。
 /// 揭示：从左到右 500 ms smooth-out（遮罩，等价于 trim）；按住并拖动选点 → 竖线 + `ShTooltip`，松手后钉住 2 s。
 public struct HiHairlineLine: View {
     let points: [(Date, Double)]
-    let hollowWeekends: Bool
+    /// 高亮这个星期几（`Calendar.component(.weekday)`，1 = 周日）的点；`nil` = 只高亮最后一点。
+    let highlightWeekday: Int?
     @State private var selected: Date?
     @State private var pinned: Date?
     @State private var unpin: Task<Void, Never>?
-    public init(points: [(Date, Double)], hollowWeekends: Bool = true) { self.points = points; self.hollowWeekends = hollowWeekends }
+    public init(points: [(Date, Double)], highlightWeekday: Int? = nil) { self.points = points; self.highlightWeekday = highlightWeekday }
 
     private var shown: (Date, Double)? {
         guard let d = pinned ?? selected else { return nil }
@@ -19,10 +20,15 @@ public struct HiHairlineLine: View {
 
     public var body: some View {
         HiReveal { p, _ in
-            chart.mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p) } }
+            chart.padding(.top, 10).mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p) } }
         }
-        .frame(height: 112)
+        .frame(height: 124)
         .accessibilityChartDescriptor(HairlineDescriptor(points: points))
+    }
+
+    private func isHighlighted(_ d: Date) -> Bool {
+        if let w = highlightWeekday { return Calendar.current.component(.weekday, from: d) == w }
+        return d == points.last?.0
     }
 
     private var chart: some View {
@@ -30,17 +36,15 @@ public struct HiHairlineLine: View {
         return Chart {
             ForEach(Array(points.enumerated()), id: \.offset) { _, pt in
                 AreaMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(.catmullRom(alpha: 0.5))
                     .foregroundStyle(LinearGradient(colors: [ink.opacity(0.10), ink.opacity(0)], startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
-                    .interpolationMethod(.monotone)
+                    .interpolationMethod(.catmullRom(alpha: 0.5))
                     .lineStyle(StrokeStyle(lineWidth: HiChartTokens.hairline, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(ink)
-                if hollowWeekends, Calendar.current.isDateInWeekend(pt.0) {
+                if isHighlighted(pt.0) {
                     PointMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
-                        .symbol {
-                            Circle().fill(Color.sh.background).overlay(Circle().strokeBorder(ink, lineWidth: HiChartTokens.hairline)).frame(width: 5, height: 5)
-                        }
+                        .symbol { Circle().fill(ink).frame(width: 5, height: 5) }
                 }
             }
             if let s = shown {
@@ -56,8 +60,9 @@ public struct HiHairlineLine: View {
         .chartYScale(domain: .automatic(includesZero: true))
         .chartPlotStyle { $0.background(.clear) }
         .chartYAxis {
-            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: HiChartTokens.grid)).foregroundStyle(Color.sh.border)
+                AxisValueLabel { if let d = v.as(Double.self) { Text(HiChartFormat.plain(d)).font(.sh(.xs, .semibold)).foregroundStyle(Color.sh.mutedForeground) } }
             }
         }
         .chartXAxis {

@@ -21,7 +21,7 @@ struct HiFlowLayout: Layout {
     var markerRaise: CGFloat = 6
     var markerGap: CGFloat = 3
 
-    struct Plan { var frames: [CGRect]; var size: CGSize }
+    struct Plan { var frames: [CGRect]; var size: CGSize; var width: CGFloat = 0 }
 
     private struct Unit { var indices: [Int]; var spaceBefore: CGFloat; var width: CGFloat }
 
@@ -43,37 +43,59 @@ struct HiFlowLayout: Layout {
             }
         }
         var frames = [CGRect](repeating: .zero, count: subviews.count)
-        var x: CGFloat = 0, line = 0, widest: CGFloat = 0
-        for u in units {
+        // 先分行，再摆放：最后一行只剩一个单元（孤字）时，把上一行的末单元挪下来（禁孤字 / widow control）。
+        var lines: [[Int]] = []         // 每行的 unit 序号
+        var cur: [Int] = []
+        var x: CGFloat = 0, widest: CGFloat = 0
+        for (ui, u) in units.enumerated() {
             let need = (x == 0 ? 0 : u.spaceBefore) + u.width
-            if x > 0, x + need > maxWidth { widest = max(widest, x); x = 0; line += 1 }
-            if x > 0 { x += u.spaceBefore }
-            let top = CGFloat(line) * lineHeight
-            for (k, i) in u.indices.enumerated() {
-                let sz = sizes[i]
-                if case .marker = subviews[i][FlowKindKey.self] {
-                    let y = top + baseline - markerRaise - sz.height
-                    frames[i] = CGRect(x: x + (k > 0 ? markerGap : 0), y: y, width: sz.width, height: sz.height)
-                    x += markerGap + sz.width
-                } else {
-                    frames[i] = CGRect(x: x, y: top + (lineHeight - sz.height) / 2, width: sz.width, height: sz.height)
-                    x += sz.width
+            if x > 0, x + need > maxWidth { lines.append(cur); cur = []; x = 0 }
+            x += (x == 0 ? 0 : u.spaceBefore) + u.width
+            cur.append(ui)
+        }
+        if !cur.isEmpty { lines.append(cur) }
+        if lines.count > 1, lines[lines.count - 1].count == 1, lines[lines.count - 2].count >= 3 {
+            let moved = lines[lines.count - 2].removeLast()
+            lines[lines.count - 1].insert(moved, at: 0)
+        }
+        x = 0
+        for (line, members) in lines.enumerated() {
+            x = 0
+            for (n, ui) in members.enumerated() {
+                let u = units[ui]
+                if n > 0 { x += u.spaceBefore }
+                let top = CGFloat(line) * lineHeight
+                for (k, i) in u.indices.enumerated() {
+                    let sz = sizes[i]
+                    if case .marker = subviews[i][FlowKindKey.self] {
+                        let y = top + baseline - markerRaise - sz.height
+                        frames[i] = CGRect(x: x + (k > 0 ? markerGap : 0), y: y, width: sz.width, height: sz.height)
+                        x += markerGap + sz.width
+                    } else {
+                        frames[i] = CGRect(x: x, y: top + (lineHeight - sz.height) / 2, width: sz.width, height: sz.height)
+                        x += sz.width
+                    }
                 }
             }
+            widest = max(widest, x)
         }
-        widest = max(widest, x)
+        let line = max(0, lines.count - 1)
         let rows = units.isEmpty ? 0 : line + 1
-        return Plan(frames: frames, size: CGSize(width: min(maxWidth, widest), height: CGFloat(rows) * lineHeight))
+        return Plan(frames: frames, size: CGSize(width: min(maxWidth, widest), height: CGFloat(rows) * lineHeight), width: maxWidth)
     }
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout Plan?) -> CGSize {
-        let p = plan(width: proposal.width ?? 10_000, subviews: subviews)
-        cache = p
+        let w = proposal.width ?? 10_000
+        let p: Plan
+        if let c = cache, c.width == w, c.frames.count == subviews.count { p = c } else { p = plan(width: w, subviews: subviews); cache = p }
         return CGSize(width: proposal.width ?? p.size.width, height: p.size.height)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout Plan?) {
-        let p = plan(width: bounds.width, subviews: subviews)
+        // 复用 sizeThatFits 刚算好的版面（同宽即同结果；子视图一变系统就清缓存）。
+        let p: Plan
+        if let c = cache, c.width == bounds.width, c.frames.count == subviews.count { p = c }
+        else { p = plan(width: bounds.width, subviews: subviews); cache = p }
         for (i, s) in subviews.enumerated() {
             let f = p.frames[i]
             s.place(at: CGPoint(x: bounds.minX + f.minX, y: bounds.minY + f.minY), anchor: .topLeading, proposal: ProposedViewSize(f.size))
@@ -124,9 +146,11 @@ struct HiFlowText: View {
     private var wordCount: Int { markup.tokens.filter { t in switch t { case .marker, .paragraph: false; default: true } }.count }
 
     var body: some View {
+        let paras = paragraphs
+        let long = wordCount > Self.wordLimit      // 每次 body 只算一次
         VStack(alignment: .leading, spacing: 12) {
-            ForEach(Array(paragraphs.enumerated()), id: \.offset) { _, para in
-                if wordCount > Self.wordLimit { fallback(para) } else { flow(para) }
+            ForEach(Array(paras.enumerated()), id: \.offset) { _, para in
+                if long { fallback(para) } else { flow(para) }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)

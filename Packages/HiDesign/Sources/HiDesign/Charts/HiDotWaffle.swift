@@ -33,6 +33,6 @@ public struct HiDotWaffle: View {
             }
         }
         .frame(maxWidth: .infinity).aspectRatio(25.0 / 4.0, contentMode: .fit)
-        .accessibilityElement().accessibilityLabel(parts.map { "\($0.0) \($0.1)" }.joined(separator: ", "))
+        .accessibilityChartDescriptor(HiCategoricalDescriptor(rows: parts.map { (label: $0.0, value: $0.1) }))
     }
 }

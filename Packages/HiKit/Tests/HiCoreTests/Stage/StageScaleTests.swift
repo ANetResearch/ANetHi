@@ -35,8 +35,8 @@ import Testing
     }
 
     @Test func answerStartsAtM() {
-        #expect(StageScale.next(current: .m, text: "Hi", floor: StageScale.answerFloor) == .m)
-        #expect(StageScale.next(current: .stage, text: "Hi", floor: StageScale.answerFloor) == .m)
+        #expect(StageScale.next(current: .m, text: "Hi", floor: StageScale.answerFloor) == .l)
+        #expect(StageScale.next(current: .stage, text: "Hi", floor: StageScale.answerFloor) == .l)
         #expect(StageScale.next(current: .m, text: String(repeating: "a", count: 300), floor: StageScale.answerFloor) == .l)
     }
 

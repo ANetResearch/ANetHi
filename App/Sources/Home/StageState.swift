@@ -32,7 +32,11 @@ final class StageState {
 
     // MARK: 契约字段（冻结）
     /// 当前 Stage 占用者（`StageArbiter` 的输出）。
-    var occupant: StageOccupant = .none
+    var occupant: StageOccupant = .none {
+        didSet {    // 离开审批时清掉按住状态，否则 isHolding 卡 true 会永久锁住菜单手势
+            if case .approval = occupant {} else if isHolding || holdProgress != 0 { isHolding = false; holdProgress = 0 }
+        }
+    }
     /// 唯一的一行 Trace；`nil` = 没有可追溯的东西。
     var trace: TraceItem?
     /// 因更高优先级而排队的占用者（录音期间到达的审批等）。

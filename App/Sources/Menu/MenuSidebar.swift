@@ -13,6 +13,11 @@ struct MenuSidebar: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
+        // 一条 24 pt gutter：外层再收 8，logo / 图标 / 分组标签 / 页脚都从同一条线起；右侧 compose 对齐行高亮右缘。
+        VStack(spacing: 0) { content }.padding(.horizontal, 8).frame(maxHeight: .infinity)
+    }
+
+    @ViewBuilder private var content: some View {
         ShSidebarHeader {
             Image("AnetSmile").resizable().scaledToFit().frame(width: 24, height: 24)
                 .accessibilityHidden(true)
@@ -21,6 +26,8 @@ struct MenuSidebar: View {
             ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) { newNote() }
                 .accessibilityLabel(V4.menu("new"))
         }
+        .padding(.leading, 8)
+        .padding(.trailing, -6)      // 32 pt 按钮里 20 pt 图标的内边距：按钮右缘 = 行高亮右缘
         .padding(.top, 4)
         ShSidebarContent {
             ShSidebarGroup {

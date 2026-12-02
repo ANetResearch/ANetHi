@@ -64,7 +64,7 @@ struct EntryPeekDrawer: View {
                 VStack(alignment: .leading, spacing: 12) {
                     HiMetaText(snap.question)
                     switch snap.occupant(session: session, stopped: false) {
-                    case .answer(let a): AnswerStage(session: session, answer: a, size: .m)
+                    case .answer(let a): AnswerStage(session: session, answer: a, size: StageScale.answerFloor)
                     case .notice(let n):
                         VStack(alignment: .leading, spacing: 8) {
                             HiStageText(V4.render(n.title), size: .m, muted: true)

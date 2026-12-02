@@ -101,8 +101,9 @@ public struct ShItemTitle: View {
 
 public struct ShItemDescription: View {
     let text: String
-    public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2).multilineTextAlignment(.leading) }
+    let lines: Int
+    public init(_ text: String, lines: Int = 2) { self.text = text; self.lines = lines }
+    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(lines).truncationMode(.tail).multilineTextAlignment(.leading) }
 }
 
 public struct ShItemActions<Content: View>: View {

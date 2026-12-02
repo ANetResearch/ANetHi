@@ -82,7 +82,7 @@ ShField(_ label, description:, orientation:){ control }, ShFieldSet/Group/Label/
 ShCollapsible(isOpen:chevron:){ trigger } content: {};  ShAccordion(openIDs:single:){ ShAccordionItem(id:){ trigger } content: {} };  ShDisclosureChevron
 ShTable(caption:columns:[ShTableColumn(title:alignment:mono:)]){ ShTableRow([String], selected:) };  ShProgress(value:style: .linear|.ring(diameter:));  ShSpinner();  ShTooltip(s)
 ShAvatarGroup(icons:size:max:);  ShSeparator(vertical:label:);  ShEmpty { ShEmptyHeader{ ShEmptyMedia(.icon(l)) ShEmptyTitle ShEmptyDescription } ShEmptyContent{} } (old init kept)
-Charts: HiChartTokens.ladder(i), HiChartCard(title:subtitle:source:){}, HiRungBars(rows:unit:), HiHairlineLine(points:hollowWeekends:), HiTickGauge(value:ticks:), HiDotWaffle(parts:), HiHeatCalendar(counts:), HiBarcodeLevel(level:)
+Charts: HiChartTokens.ladder(i), HiChartCard(title:subtitle:source:){}, HiRungBars(rows:unit:), HiHairlineLine(points:highlightWeekday:), HiTickGauge(value:ticks:), HiDotWaffle(parts:), HiHeatCalendar(counts:), HiBarcodeLevel(level:)
 Motion.td.{micro quick fast medium slow verySlow stagger, d4..d30, scale96.., blur2/3/8, smoothOut(_) bounce bounceStrong easeInOut morphOpen}
 Tokens: Color.sh.sidebar* (8 tokens), ShRadius.Kind
 Window-level helpers: ShOverlayRegistry.shared.isAnyPresented; View.menuPanExclusion() + MenuPanExclusions.shared.contains(windowPoint); View.registersOverlay()

@@ -42,6 +42,8 @@ final class AppModel {
     var lastNotice: String?
     var focusInputToken = 0     // 变化时首页输入框获得焦点
     var showMemory = false
+    /// Siri/通知深链换算出的路由；`V4Root` 观察并转给 `session.navigate`。
+    var pendingShellRoute: ShellRoute?
     var showActivity = false
     let toaster = Toaster()
     var debugAsk: String?
@@ -170,7 +172,10 @@ final class AppModel {
             switch route {
             case "tell": showTell.start(vault: vault)
             case "note": focusInputToken += 1
-            default: break          // ask:<q> / approval:<id>：回到便笺页即可（答案、审批条都在流里）
+            default:
+                // V4：ask:<q> → 首页发问；approval:<id> → 回首页（批准在 Stage 里）。
+                if route.hasPrefix("ask:") { pendingShellRoute = .ask(String(route.dropFirst(4))) }
+                else if route.hasPrefix("approval:") { pendingShellRoute = .go(.home) }
             }
         }
         noteStore.housekeeping()

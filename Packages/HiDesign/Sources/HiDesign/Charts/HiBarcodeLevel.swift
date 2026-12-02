@@ -19,6 +19,6 @@ public struct HiBarcodeLevel: View {
         }
         .frame(height: 24)
         .onChange(of: level, initial: true) { _, l in history.removeFirst(); history.append(l) }
-        .accessibilityHidden(true)
+        .accessibilityHidden(true)      // 装饰：电平始终与录音时间 / 状态文字成对出现，文字承担朗读
     }
 }

@@ -19,7 +19,7 @@ struct MarkerPreviewContent: View {
                     ShItemTitle(info.deleted ? V4.home("cite.removed") : info.title)
                     if !info.deleted, !info.excerpt.isEmpty { ShItemDescription(info.excerpt) }
                 }
-                ShItemActions { HiMonoCaption(info.shortDate) }
+                ShItemActions { HiMetaText(info.shortDate) }
             }
             .padding(.horizontal, -12).padding(.vertical, -8)
             if !info.deleted {
@@ -82,9 +82,9 @@ struct SourcesBlock: View {
                     if let display { ShBadge("\(display)", variant: .outline, size: .marker) }
                     ShItemTitle(info.deleted ? V4.home("cite.removed") : info.title)
                 }
-                if !info.deleted, !info.excerpt.isEmpty { ShItemDescription(info.excerpt) }
+                if !info.deleted, !info.excerpt.isEmpty { ShItemDescription(info.excerpt, lines: 1) }
             }
-            ShItemActions { HiMonoCaption(info.shortDate) }
+            ShItemActions { HiMetaText(info.shortDate) }
         }
         .opacity(info.deleted ? 0.6 : 1)
     }
@@ -97,7 +97,7 @@ struct SourcesBlock: View {
                     .accessibilityAddTraits(.isButton)
             }
             Spacer(minLength: 0)
-            ShButton(V4.home("sent.title"), icon: .shieldCheck, variant: .outline, size: .sm) { stage.open(.sent(askID: snapshot.id)) }
+            ShButton(V4.home("sent.title"), icon: .shieldCheck, variant: .ghost, size: .sm) { stage.open(.sent(askID: snapshot.id)) }
         }
     }
 }

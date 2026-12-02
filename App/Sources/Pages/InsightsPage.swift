@@ -124,7 +124,7 @@ struct InsightsPage: View {
             title: busiestTitle, subtitle: nil,
             source: V4.pages("insights.source.30"), index: 1
         ) {
-            HiHairlineLine(points: model.perDay, hollowWeekends: true)
+            HiHairlineLine(points: model.perDay, highlightWeekday: model.busiestWeekday)
         } table: {
             ShTable(columns: [ShTableColumn(title: V4.pages("table.day")), ShTableColumn(title: V4.pages("table.notes"), alignment: .trailing, mono: true)]) {
                 ForEach(Array(model.perDay.suffix(7).reversed().enumerated()), id: \.offset) { _, p in

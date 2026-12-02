@@ -26,8 +26,8 @@ public enum StageScale {
         return .xl
     }
 
-    /// Ask 答案的起始字号（规格 2.3：从 Stage M 起）。
-    public static let answerFloor: StageSize = .m
+    /// Ask 答案的起始字号（polish：24/34 Regular，不抢 Stage；长答案再降）。
+    public static let answerFloor: StageSize = .l
     /// 审批句 > 120 字时用 28；其余静态 32。
     public static func approvalSize(_ sentence: String) -> StageSize { weightedLength(sentence) > thresholds[0] ? .m : .stage }
 

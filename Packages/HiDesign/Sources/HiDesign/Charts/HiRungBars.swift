@@ -44,8 +44,7 @@ public struct HiRungBars: View {
             }
         }
         .animation(.easeOut(duration: 0.05), value: pinned.index)
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(rows.map { "\($0.label) \($0.value)" }.joined(separator: ", "))
+        .accessibilityChartDescriptor(HiCategoricalDescriptor(rows: rows))
     }
 
     private struct RungRow: View {

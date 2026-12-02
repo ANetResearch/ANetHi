@@ -215,7 +215,7 @@ final class StageDriver {
     private func startAsk(_ id: String) {
         guard let snap = AskSnapshot.read(id, session: session) else { return }
         stage.currentAskID = id
-        stage.scaleSize = .m
+        stage.scaleSize = StageScale.answerFloor
         let o = snap.occupant(session: session, stopped: stage.stoppedAsks.contains(id))
         switch o {
         case .answer(let a): apply(.askStarted(a)); if a.phase == .done { busyAsks.remove(id) } else { busyAsks.insert(id) }
