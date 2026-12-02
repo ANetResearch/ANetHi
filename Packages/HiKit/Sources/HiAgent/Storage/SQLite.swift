@@ -18,6 +18,7 @@ public struct SQLiteError: Error, CustomStringConvertible, Sendable {
 
 public final class SQLiteDB: @unchecked Sendable {
     private var db: OpaquePointer?
+    private var closed = false
     private let lock = NSRecursiveLock()
     private var depth = 0
     public let path: String
@@ -39,10 +40,22 @@ public final class SQLiteDB: @unchecked Sendable {
         try exec("PRAGMA foreign_keys=ON")
     }
 
-    deinit { sqlite3_close(db) }
+    deinit { if !closed { sqlite3_close(db) } }
+
+    /// Simulates a process kill: the connection is closed without a checkpoint and every later call throws. Crash-injection tests use it.
+    public func kill() {
+        lock.lock(); defer { lock.unlock() }
+        guard !closed else { return }
+        closed = true
+        sqlite3_close_v2(db)
+        db = nil
+    }
+    public var isClosed: Bool { lock.withLock { closed } }
+    private func checkOpen(_ sql: String) throws { if closed { throw SQLiteError(code: SQLITE_MISUSE, message: "database closed", sql: sql) } }
 
     public func exec(_ sql: String) throws {
         lock.lock(); defer { lock.unlock() }
+        try checkOpen(sql)
         var err: UnsafeMutablePointer<CChar>?
         let rc = sqlite3_exec(db, sql, nil, nil, &err)
         if rc != SQLITE_OK {
@@ -94,6 +107,7 @@ public final class SQLiteDB: @unchecked Sendable {
     public func transaction<T>(_ body: () throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
         let name = "sp\(depth)"
+        try checkOpen("BEGIN")
         try exec(depth == 0 ? "BEGIN IMMEDIATE" : "SAVEPOINT \(name)")
         depth += 1
         do {
@@ -112,6 +126,7 @@ public final class SQLiteDB: @unchecked Sendable {
 
     private func withStmt<T>(_ sql: String, _ binds: [SQLValue], _ body: (OpaquePointer) throws -> T) throws -> T {
         lock.lock(); defer { lock.unlock() }
+        try checkOpen(sql)
         var stmt: OpaquePointer?
         let rc = sqlite3_prepare_v2(db, sql, -1, &stmt, nil)
         guard rc == SQLITE_OK, let stmt else { throw err(rc, sql) }

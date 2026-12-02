@@ -41,11 +41,11 @@ func toolResult(_ id: String, _ t: String) -> SessionEntry.Kind {
         let store = SessionStore(database: try HarnessDatabase(url: nil))
         let s = try store.createSession(id: "s1")
         struct Boom: Error {}
-        #expect(throws: Boom.self) { try store.append(user("x"), to: s, also: { _ in throw Boom() }) }
+        #expect(throws: Boom.self) { try store.append(user("x"), to: s, also: { _, _ in throw Boom() }) }
         #expect(try store.entries(of: s).isEmpty)
         #expect(try store.leaf(of: s) == nil)
         // and a successful `also` commits both
-        let e = try store.append(user("y"), to: s, also: { db in try db.run("INSERT INTO h_meta(k, v) VALUES('probe', 'ok')") })
+        let e = try store.append(user("y"), to: s, also: { db, _ in try db.run("INSERT INTO h_meta(k, v) VALUES('probe', 'ok')") })
         #expect(try store.database.db.scalar("SELECT v FROM h_meta WHERE k='probe'")?.text == "ok")
         #expect(try store.leaf(of: s) == e.id)
     }

@@ -32,7 +32,10 @@ public final class FauxProvider: ModelProvider, @unchecked Sendable {
     private var _options: [StreamOptions] = []
     public let providerName: String
 
+    private var responder: (@Sendable (TranscriptContext) -> FauxStep)?
     public init(_ steps: [FauxStep], provider: String = "faux") { self.steps = steps; providerName = provider }
+    /// Stateless variant: every request is answered from the transcript, so the script survives "process restarts" in crash tests.
+    public init(provider: String = "faux", responder: @escaping @Sendable (TranscriptContext) -> FauxStep) { steps = []; providerName = provider; self.responder = responder }
 
     public var requests: [TranscriptContext] { lock.withLock { _requests } }
     public var requestOptions: [StreamOptions] { lock.withLock { _options } }
@@ -47,7 +50,7 @@ public final class FauxProvider: ModelProvider, @unchecked Sendable {
         var step: FauxStep?
         lock.withLock {
             _requests.append(context); _options.append(options)
-            if !cancelled { if index < steps.count { step = steps[index]; index += 1 } }
+            if !cancelled { if let r = responder { step = .dynamic(r); index += 1 } else if index < steps.count { step = steps[index]; index += 1 } }
         }
         if cancelled { return Self.fail(base, .aborted, "Request was aborted") }
         while case .dynamic(let f)? = step { step = f(context) }

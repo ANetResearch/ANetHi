@@ -42,7 +42,7 @@ public final class SessionStore: @unchecked Sendable {
     /// Appends under the current leaf and advances the leaf in ONE transaction. `also` runs inside that transaction
     /// (the journal settles the tool call there, Doc12 s6.2).
     @discardableResult
-    public func append(_ kind: SessionEntry.Kind, to s: SessionHandle, also: (SQLiteDB) throws -> Void = { _ in }) throws -> SessionEntry {
+    public func append(_ kind: SessionEntry.Kind, to s: SessionHandle, also: (SQLiteDB, SessionEntry) throws -> Void = { _, _ in }) throws -> SessionEntry {
         try db.transaction {
             guard let row = try db.query("SELECT leaf_id FROM h_session WHERE id=?", [.text(s.id)]).first else { throw SessionStoreError.notFound(s.id) }
             let parent = row[0].text
@@ -51,7 +51,7 @@ public final class SessionStore: @unchecked Sendable {
             let entry = SessionEntry(id: id, parentId: parent, timestamp: clock(), kind: kind)
             try insert(entry, into: s)
             try db.run("UPDATE h_session SET leaf_id=? WHERE id=?", [.text(id), .text(s.id)])
-            try also(db)
+            try also(db, entry)
             return entry
         }
     }
