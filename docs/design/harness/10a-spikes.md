@@ -1,7 +1,7 @@
 # 10a - Spike S1 results (WP-A, step A0)
 
 Run on the Mac (Xcode 27.2.1 toolchain, Apple Swift 6.4.2, macOS 27.2.1, arm64) with the throw-away executable kept as
-`10a-spike-s1.swift.txt` next to this file (a text copy, not built by the repo). Local servers only: a raw-socket echo server
+`Packages/ANetKit/Spikes/s1-main.swift.txt` (a text copy, not built by the repo). Local servers only: a raw-socket echo server
 on the Mac, and the locally built `anet-hub` from `/data/projs/anet-ref/ANetHub` on a private port reached through an
 `ssh -R` tunnel. No external host was contacted.
 
