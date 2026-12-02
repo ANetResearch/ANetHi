@@ -477,6 +477,8 @@ final class NoteSession {
     // 以下属性给 `MicGesture.swift` 的扩展用（Observation 要求存储属性在类体内）。
     var mic = MicGesture()
     var voiceUndo: VoiceUndo?
+    /// 刚被丢弃的录音（软删除中）；Stage 交接据此判定「已丢弃」。
+    var discardedVoiceID: String?
     var warmUpHandler: (() -> Void)?
     var cancelWarmUpHandler: (() -> Void)?
     var voiceStartPending = false

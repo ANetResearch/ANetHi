@@ -23,10 +23,9 @@ struct HomeStage: View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             topBar
-            traceRow.padding(.top, 8)
             StageZone(session: session, driver: driver, typing: typing)
                 .padding(.top, 9)
-                .padding(.bottom, HomeMetrics.stageToComposer)
+            traceRow.padding(.bottom, 4)
             HomeComposer(session: session, driver: driver)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -78,13 +77,14 @@ struct HomeStage: View {
     }
 
     private func traceButton(_ t: TraceItem) -> some View {
-        let glyph: LucideIcon = stage.keptPulse == t.id ? .check : (LucideIcon.all[t.glyph.lucideName] ?? .penLine)
+        let glyph: LucideIcon = stage.keptPulse == t.id ? .check : (t.glyph == .note ? .circleCheck : (LucideIcon.all[t.glyph.lucideName] ?? .circleCheck))
         let text = V4.render(t.text)
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
             HStack(spacing: 8) {
-                MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(text).font(.custom("Geist-Regular", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sh.mutedForeground)
                     .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+                // 图标放在文字之后：文字边缘与 Stage / 输入区共用同一条 gutter，不再有缩进的图标列。
+                MorphIcon(glyph, size: 14).foregroundStyle(Color.sh.mutedForeground)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
         }

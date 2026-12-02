@@ -103,6 +103,8 @@ struct V4Root: View {
         case .pairing: session.menu.present(.pair); session.routeHandled()
         case .memory(let day):
             session.menu.go(.memory); session.menu.memoryDay = day; session.routeHandled()
+        case .ask:      // 不在首页时先回首页；路由留给 HomeStage 出现时消费
+            if session.menu.destination != .home { session.menu.go(.home) }
         default: break      // `.peek .ask .note` 属于 HomeStage（WP2）
         }
     }

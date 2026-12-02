@@ -138,12 +138,22 @@ extension NoteSession {
         }
     }
 
+    /// 丢弃 = 停录保存再软删除（7 天可找回），Toast 带 6 s `Undo`（规格 3.2 / 5.3）。
     private func discardVoice() {
+        let id = model.voice.currentID
+        discardedVoiceID = id
         Task { [weak self] in
             guard let self else { return }
             await self.startTask?.value
-            self.model.voice.cancel()
+            await self.model.voice.stop()
+            if let id { self.store.delete(id) }
             self.store.refreshTail()
+            self.model.toaster.show(V4.home("toast.discarded"), action: (V4.home("toast.undo"), { [weak self] in
+                guard let self else { return }
+                if let id { self.undoDelete(id) }
+                self.discardedVoiceID = nil
+                self.store.refreshTail()
+            }))
         }
     }
 

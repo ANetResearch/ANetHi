@@ -89,7 +89,7 @@ struct InsightsPage: View {
                         ShSkeleton(width: 200, height: 20).opacity(0.4)
                     }
                 }
-                .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 56)
+                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 12).padding(.bottom, 56)
             }
             .scrollIndicators(.hidden)
         }

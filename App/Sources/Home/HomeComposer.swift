@@ -62,7 +62,8 @@ struct HomeComposer: View {
                 primary.padding(.bottom, 6)
             }
         }
-        .padding(.horizontal, HomeMetrics.chromeInset)
+        .menuPanExclusion()
+        .padding(.horizontal, HomeMetrics.gutter)
         .padding(.bottom, focused ? 8 : HomeMetrics.chromeInset)
         .attachPickers(session)
         .onAppear {
@@ -140,7 +141,7 @@ struct HomeComposer: View {
         .accessibilityLabel(a11yLabel)
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { activate() }
-        .accessibilityAction(named: V4.home("send.ask")) { if glyph == .send { send(.ask) } }
+        .accessibilityAction(named: V4.home("send.ask")) { if glyph == .send, session.attachments.isEmpty { send(.ask) } }
         .accessibilityAction(named: V4.home("send.keep")) { if glyph == .send { send(.keep) } }
     }
 
@@ -190,8 +191,11 @@ struct HomeComposer: View {
 
     @ViewBuilder private var sendMenu: some View {
         ShDropdownMenuItem(icon: .penLine, title: V4.home("send.keep")) { send(.keep) }
-        ShDropdownMenuItem(icon: .quote, title: V4.home("send.ask")) { send(.ask) }
-        if session.isPaired || session.hub != nil {
+        // 附件只能随 Keep 保存：有附件时不提供 Ask / Hand to agent（避免被悄悄改成 Keep）。
+        if session.attachments.isEmpty {
+            ShDropdownMenuItem(icon: .quote, title: V4.home("send.ask")) { send(.ask) }
+        }
+        if session.attachments.isEmpty, session.isPaired || session.hub != nil {
             ShDropdownMenuItem(icon: .bot, title: V4.home("send.hand")) { send(.handOver) }
         }
     }

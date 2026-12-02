@@ -143,6 +143,7 @@ struct ChartWithTable<ChartBody: View, TableBody: View>: View {
                 Text(asTable ? V4.pages("chart.chart") : V4.pages("chart.table")).foregroundStyle(Color.sh.mutedForeground)
             }
             .foregroundStyle(Color.sh.mutedForeground)
+            .padding(.leading, -12)      // 幽灵按钮自带 12 pt 内边距：让图标与上面的说明文字共用同一条左边
             .accessibilityLabel(asTable ? V4.pages("chart.chart") : V4.pages("chart.table"))
         }
         .opacity(shown || reduce ? 1 : 0)

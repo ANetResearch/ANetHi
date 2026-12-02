@@ -48,7 +48,7 @@ sync() {
   ssh "$HOST" "mkdir -p ~/$REMOTE_DIR"
   rsync -az --delete \
     --exclude '.git/' --exclude 'refs/' --exclude 'artifacts/' --exclude 'build/' --exclude '.build/' \
-    --exclude '*.xcodeproj/' --exclude 'DerivedData/' \
+    --exclude '*.xcodeproj/' --exclude 'DerivedData/' --exclude '.claude/' --exclude '*.whl' \
     "$ROOT/" "$HOST:$REMOTE_DIR/"
 }
 

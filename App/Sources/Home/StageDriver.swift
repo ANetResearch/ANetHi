@@ -160,10 +160,8 @@ final class StageDriver {
             #if DEBUG
             if DebugScenes.pauseFraction("handoff") != nil { return }      // 截图：冻结在交接中
             #endif
-            let discarded: Bool = { if let id = entryID { return self.session.entry(id) == nil } else { return false } }()
-            if discarded {
-                session.model.toaster.show(V4.home("toast.discarded"))
-            } else {
+            let discarded: Bool = { if let id = entryID { return self.session.entry(id) == nil || self.session.discardedVoiceID == id } else { return false } }()
+            if !discarded {
                 try? await Task.sleep(for: .seconds(HomeMetrics.handoffDelay - 0.25))
                 if Task.isCancelled { return }
             }

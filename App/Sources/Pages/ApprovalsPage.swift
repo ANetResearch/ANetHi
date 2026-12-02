@@ -64,7 +64,7 @@ struct ApprovalsPage: View {
                     }
                     if !model.resolved.isEmpty { resolvedSection }
                 }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 48)
+                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
         }

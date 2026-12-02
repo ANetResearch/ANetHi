@@ -46,7 +46,7 @@ struct AppSettingsPage: View {
                     developer
                     #endif
                 }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 56)
+                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 56)
             }
             .scrollIndicators(.hidden)
         }
@@ -323,7 +323,7 @@ struct AppSettingsPage: View {
             }
             Image("AgentNetworkWordmark").resizable().renderingMode(.template).scaledToFit().frame(height: 12)
                 .foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading)
-                .padding(.vertical, 12).padding(.horizontal, 8).accessibilityLabel(Text(verbatim: "Agent Network"))
+                .padding(.vertical, 12).padding(.horizontal, 8).accessibilityLabel(Text(V4.pages("about.wordmark")))
             Text(V4.pages("set.about.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
                 .padding(.horizontal, 8).padding(.bottom, 4).fixedSize(horizontal: false, vertical: true)
         }

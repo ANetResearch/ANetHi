@@ -109,24 +109,37 @@ struct EntryPeekDrawer: View {
     @ViewBuilder private func footer(_ p: PeekModel) -> some View {
         HStack(spacing: 8) {
             ShButton(V4.home("peek.show"), variant: .outline) {
-                stage.closeAllDrawers()
+                closePeek()
                 session.navigate(.go(.memory))
             }
             Spacer(minLength: 0)
             switch p.content {
             case .ask(let id):
-                ShButton(V4.home("peek.askAgain"), variant: .ghost) { stage.closeAllDrawers(); session.redoAsk(id) }
+                ShButton(V4.home("peek.askAgain"), variant: .ghost) {
+                    closePeek(goHome: true)
+                    Task { @MainActor in
+                        if session.menu.destination != .home { try? await Task.sleep(for: .milliseconds(500)) }
+                        session.redoAsk(id)
+                    }
+                }
                 if let q = AskSnapshot.read(id, session: session)?.question {
                     ShButton(V4.home("peek.keepNote"), variant: .ghost) {
-                        stage.closeAllDrawers()
+                        closePeek()
                         Task { _ = await session.store.submitText(q); session.refreshToday() }
                     }
                 }
             case .text(let t) where looksLikeQuestion(t):
-                ShButton(V4.home("peek.askThis"), variant: .ghost) { stage.closeAllDrawers(); session.navigate(.ask(t)) }
+                ShButton(V4.home("peek.askThis"), variant: .ghost) { closePeek(goHome: true); session.navigate(.ask(t)) }
             default: EmptyView()
             }
         }
+    }
+
+    /// Peek 可能由 HomeStage 或菜单抽屉托管：两处都关；Ask 类动作先回首页。
+    private func closePeek(goHome: Bool = false) {
+        stage.closeAllDrawers()
+        session.menu.drawer = nil
+        if goHome, session.menu.destination != .home { session.menu.go(.home) }
     }
 
     private func looksLikeQuestion(_ t: String) -> Bool {

@@ -29,7 +29,11 @@ public struct HiHairlineLine: View {
         let ink = HiChartTokens.ladder(0)
         return Chart {
             ForEach(Array(points.enumerated()), id: \.offset) { _, pt in
+                AreaMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
+                    .interpolationMethod(.monotone)
+                    .foregroundStyle(LinearGradient(colors: [ink.opacity(0.10), ink.opacity(0)], startPoint: .top, endPoint: .bottom))
                 LineMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
+                    .interpolationMethod(.monotone)
                     .lineStyle(StrokeStyle(lineWidth: HiChartTokens.hairline, lineCap: .round, lineJoin: .round))
                     .foregroundStyle(ink)
                 if hollowWeekends, Calendar.current.isDateInWeekend(pt.0) {
@@ -49,7 +53,7 @@ public struct HiHairlineLine: View {
             }
         }
         .chartXSelection(value: $selected)
-        .chartYScale(domain: .automatic(includesZero: false))
+        .chartYScale(domain: .automatic(includesZero: true))
         .chartPlotStyle { $0.background(.clear) }
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in

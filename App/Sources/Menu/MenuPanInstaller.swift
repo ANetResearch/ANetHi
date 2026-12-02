@@ -26,7 +26,7 @@ struct MenuPanInstaller: UIViewRepresentable {
     }
 
     static func dismantleUIView(_ uiView: AnchorView, coordinator: Coordinator) {
-        coordinator.uninstall()
+        coordinator.tearDown()
     }
 
     /// 进入窗口时把识别器装到 `UIWindow` 上。
@@ -46,6 +46,7 @@ struct MenuPanInstaller: UIViewRepresentable {
         var session: NoteSession
         let pan = UIPanGestureRecognizer()
         private var keyboardVisible = false
+        private var observers: [NSObjectProtocol] = []
         // 一次拖动的状态
         private var openAtStart = false
         private var lastProgress: CGFloat = 0
@@ -60,15 +61,22 @@ struct MenuPanInstaller: UIViewRepresentable {
             pan.delaysTouchesBegan = false
             pan.addTarget(self, action: #selector(handle(_:)))
             let nc = NotificationCenter.default
-            nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            observers.append(nc.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keyboardVisible = true }
-            }
-            nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
+            })
+            observers.append(nc.addObserver(forName: UIResponder.keyboardWillHideNotification, object: nil, queue: .main) { [weak self] _ in
                 MainActor.assumeIsolated { self?.keyboardVisible = false }
-            }
+            })
         }
 
         func uninstall() { pan.view?.removeGestureRecognizer(pan) }
+
+        /// 视图拆除时调用：移除键盘观察者。
+        func tearDown() {
+            uninstall()
+            observers.forEach { NotificationCenter.default.removeObserver($0) }
+            observers.removeAll()
+        }
 
         /// 录音 / 按住批准开始时，正在进行的拖动被取消（`isEnabled = false` -> `.cancelled` -> 回到起点）。
         func syncEnabled() {
@@ -85,7 +93,7 @@ struct MenuPanInstaller: UIViewRepresentable {
                 keyboardVisible: keyboardVisible,
                 textSelecting: Self.isSelectingText(in: window),
                 recording: session.isPagerLocked,
-                holdingApprove: session.menu.holdingApprove,
+                holdingApprove: session.menu.holdingApprove || session.stage.isHolding,
                 overlayPresented: ShOverlayRegistry.shared.isAnyPresented || Self.hasPresentation(window.rootViewController))
         }
 
@@ -95,9 +103,9 @@ struct MenuPanInstaller: UIViewRepresentable {
             case .recording, .approval: return nil
             default: break
             }
-            let top = w.safeAreaInsets.top + 44
-            let composerTop = w.bounds.height - w.safeAreaInsets.bottom - 16 - 56
-            return CGRect(x: 0, y: top, width: w.bounds.width, height: max(0, composerTop - top))
+            // 下界不再猜输入区高度：输入区自己登记 `.menuPanExclusion()`（真实 frame，随多行 / 大字号变化）。
+            let top = w.safeAreaInsets.top + HomeMetrics.topBarHeight
+            return CGRect(x: 0, y: top, width: w.bounds.width, height: max(0, w.bounds.height - top))
         }
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {

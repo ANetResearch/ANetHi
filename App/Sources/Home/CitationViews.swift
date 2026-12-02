@@ -76,7 +76,7 @@ struct SourcesBlock: View {
     private func row(_ info: CitationInfo, index: Int) -> some View {
         let display = (sources.markup.sources.firstIndex(of: index)).map { $0 + 1 }
         return ShItem(variant: .outline, size: .sm, action: { stage.open(.source(askID: snapshot.id, index: index)) }) {
-            if let img = info.thumbnail, !info.deleted { ShItemMedia(.image(Image(uiImage: img))) } else { ShItemMedia(.icon(info.icon)) }
+            if let img = info.thumbnail, !info.deleted { ShItemMedia(.thumbnail(Image(uiImage: img))) } else { ShItemMedia(.icon(info.icon)) }
             ShItemContent {
                 HStack(spacing: 6) {
                     if let display { ShBadge("\(display)", variant: .outline, size: .marker) }
@@ -97,7 +97,7 @@ struct SourcesBlock: View {
                     .accessibilityAddTraits(.isButton)
             }
             Spacer(minLength: 0)
-            ShButton(V4.home("sent.title"), variant: .ghost, size: .sm) { stage.open(.sent(askID: snapshot.id)) }
+            ShButton(V4.home("sent.title"), icon: .shieldCheck, variant: .outline, size: .sm) { stage.open(.sent(askID: snapshot.id)) }
         }
     }
 }

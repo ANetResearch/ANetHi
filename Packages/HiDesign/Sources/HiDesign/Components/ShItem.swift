@@ -57,7 +57,7 @@ private struct ShItemPressStyle: ButtonStyle {
     }
 }
 
-public enum ShItemMediaStyle { case icon(LucideIcon), image(Image), none }
+public enum ShItemMediaStyle { case icon(LucideIcon), image(Image), thumbnail(Image), none }
 
 /// 32 × 32 图标块（半径 6、`border`、`muted` 底）或 40 × 40 缩略图（半径 6）。
 public struct ShItemMedia: View {
@@ -71,6 +71,13 @@ public struct ShItemMedia: View {
             Icon(i, size: size == .xs ? 14 : 16).foregroundStyle(Color.sh.foreground)
                 .frame(width: d, height: d)
                 .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous))
+                .overlay(RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous).strokeBorder(Color.sh.border))
+        case .thumbnail(let img):
+            // 与图标块同一个外框（32 / 24），缩略图裁在里面：一列对齐。
+            let d: CGFloat = size == .xs ? 24 : 32
+            img.resizable().scaledToFill().frame(width: d, height: d)
+                .background(Color.sh.muted)
+                .clipShape(RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous))
                 .overlay(RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous).strokeBorder(Color.sh.border))
         case .image(let img):
             img.resizable().scaledToFill().frame(width: 40, height: 40)

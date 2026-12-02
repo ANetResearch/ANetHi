@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Dot Waffle G4：10 × 10 点阵，按各部分占比涂灰阶（最大余数法凑满 100，保证和为 100）。
+/// Dot Waffle G4：25 × 4 点阵（100 点），按各部分占比涂灰阶（最大余数法凑满 100，保证和为 100）。
 /// 揭示：点逐个出现（12 ms 间隔）。
 public struct HiDotWaffle: View {
     let parts: [(String, Int)]
@@ -23,16 +23,16 @@ public struct HiDotWaffle: View {
         let cells = Self.cells(parts)
         HiReveal(duration: HiChartTokens.dotStagger * 100 + 0.2) { _, e in
             Canvas { ctx, size in
-                let d = min(size.width, size.height) / 10
+                let cols = 25, cw = size.width / CGFloat(cols), ch = cw      // 100 点排成 25 x 4：整行宽、方格、低矮
+                let d = cw * 0.46
                 for k in 0..<min(100, cells.count) {
                     guard e >= HiChartTokens.dotStagger * Double(k) else { continue }
-                    let r = CGRect(x: CGFloat(k % 10) * d + d * 0.2, y: CGFloat(k / 10) * d + d * 0.2, width: d * 0.6, height: d * 0.6)
+                    let r = CGRect(x: CGFloat(k % cols) * cw + (cw - d) / 2, y: CGFloat(k / cols) * ch + (ch - d) / 2, width: d, height: d)
                     ctx.fill(Path(ellipseIn: r), with: .color(HiChartTokens.series(cells[k], of: parts.count)))
                 }
             }
         }
-        .aspectRatio(1, contentMode: .fit)
-        .frame(maxWidth: 200)
+        .frame(maxWidth: .infinity).aspectRatio(25.0 / 4.0, contentMode: .fit)
         .accessibilityElement().accessibilityLabel(parts.map { "\($0.0) \($0.1)" }.joined(separator: ", "))
     }
 }

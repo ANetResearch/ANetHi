@@ -43,7 +43,7 @@ struct AgentsPage: View {
                         footer
                     }
                 }
-                .padding(.horizontal, 16).padding(.top, 8).padding(.bottom, 48)
+                .padding(.horizontal, HomeMetrics.gutter).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
         }

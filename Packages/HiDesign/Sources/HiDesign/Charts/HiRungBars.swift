@@ -26,10 +26,13 @@ public struct HiRungBars: View {
                 HStack(spacing: 12) {
                     Text(r.label).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
                         .frame(width: 56, alignment: .leading)
+                    // 梯级只占自己需要的宽度，数字紧跟在最后一级之后（不再被推到最右边）。
                     RungRow(value: r.value, unit: unit, ink: HiChartTokens.ladder(HiChartTokens.fiveStep[min(i, 4)]), index: i, count: rows.count)
+                        .frame(maxWidth: CGFloat(max(1, Int((Double(r.value) / Double(unit)).rounded(.up)))) * 10 - 4, maxHeight: 16)
                         .frame(height: 16)
                     Text(HiChartFormat.plain(Double(r.value))).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.foreground)
-                        .frame(minWidth: 28, alignment: .trailing)
+                        .fixedSize()
+                    Spacer(minLength: 0)
                 }
                 .overlay(alignment: .topTrailing) {
                     if pinned.index == i {
