@@ -31,7 +31,10 @@ public struct HiToolEnv: Sendable {
 
 public enum HiToolSet {
     public static func make(_ env: HiToolEnv) -> [any HiTool] {
-        [memorySearch(env), memoryRead(env), captureNote(env), ask(env), createTask(env), sendTask(env), checkApprovals(env), requestApproval(env), scheduleWake(env)]
+        var all: [any HiTool] = [memorySearch(env), memoryRead(env), captureNote(env), ask(env), createTask(env), sendTask(env), checkApprovals(env), requestApproval(env), scheduleWake(env)]
+        // Peer-origin runs have no `ask` (spec 2.3, C7): v1 does not route follow-ups to the kernel, so a question to the owner could never reach the requester.
+        if case .peer = env.run.origin { all.removeAll { $0.name == "ask" } }
+        return all
     }
 
     static let readOnly = ToolAnnotations(readOnly: true, destructive: false, openWorld: false)

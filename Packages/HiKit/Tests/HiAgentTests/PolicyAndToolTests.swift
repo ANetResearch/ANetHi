@@ -111,6 +111,13 @@ final class HubRig {
         guard case .allow = await gate(call) else { Issue.record("expected allow"); return }
     }
 
+    @MainActor @Test func peerOriginRunsHaveNoAskTool() throws {
+        let rig = try HubRig()
+        var ctx = rig.ctx(); ctx.origin = .peer(aid: "Epeer", role: .trust)
+        let names = Set(rig.tools(ctx).map(\.name))
+        #expect(!names.contains("ask")); #expect(names.contains("memory_search"))
+    }
+
     @MainActor @Test func aDecisionDoesNotLeakToALaterCallWithTheSameArguments() async throws {
         let rig = try HubRig(); let ctx = rig.ctx()
         let draft = rig.hub.draftTask(from: nil, text: "email the report")
