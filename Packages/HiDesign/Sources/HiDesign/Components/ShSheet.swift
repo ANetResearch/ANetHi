@@ -30,11 +30,11 @@ public struct ShSheet<Content: View>: View {
             content
                 .frame(width: side == .top ? nil : width)
                 .frame(maxWidth: side == .top ? .infinity : nil, maxHeight: side == .top ? nil : .infinity)
-                .offset(x: xOffset, y: side == .top ? -(1 - progress) * 400 : 0)
-                .background {   // 阴影只投在面板底板上（不投到文字上）；面板内容不透明，所以黑底被盖住
+                .background {   // 阴影只投在面板底板上（不投到文字上）；底板必须在 offset 之前，才会随面板一起移动（WP3 修）
                     Rectangle().fill(Color.black).ignoresSafeArea()
                         .shadow(color: .black.opacity(progress > 0.01 && scheme == .light ? 0.12 : 0), radius: 12, x: side == .left ? 4 : -4)
                 }
+                .offset(x: xOffset, y: side == .top ? -(1 - progress) * 400 : 0)
         }
     }
 

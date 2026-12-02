@@ -2,9 +2,9 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// 兄弟页容器（规格 7.4；**WP3 拥有，替换本文件**；`init(session:destination:)` 签名冻结）。
-/// `.home` 渲染 `HomeStage`；其余页在原地切换（Page side-by-side 08），没有 `NavigationStack`。
-/// WP0 占位：每页一个顶栏 + 空状态。
+/// 兄弟页容器（规格 7.4；**WP3 拥有**；`init(session:destination:)` 签名冻结）。
+/// `.home` 渲染 `HomeStage`；其余页在原地切换（Page side-by-side 08：250 ms 滑入 + 淡入，8 pt，出向低 index、入自高 index）。
+/// **没有 `NavigationStack`、没有 push 页、没有返回按钮、没有系统边缘返回手势**；详情一律是底部 Drawer。
 struct PageHost: View {
     let session: NoteSession
     let destination: MenuDestination
@@ -12,21 +12,84 @@ struct PageHost: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        if destination == .home {
-            HomeStage(session: session)
-        } else {
-            VStack(spacing: 0) {
-                HStack(spacing: 4) {
-                    ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting)
-                    Text(V4.menu(destination.titleKey)).font(.custom("Geist-SemiBold", size: 20, relativeTo: .title3)).tracking(-0.2)
-                        .foregroundStyle(Color.sh.foreground)
-                    Spacer()
-                }
-                .frame(height: 44).padding(.leading, 8)
-                Spacer(minLength: 0)
-                ShEmpty { ShEmptyHeader { ShEmptyMedia(.icon(.inbox)); ShEmptyTitle(V4.menu(destination.titleKey)) } }
-                Spacer(minLength: 0)
-            }
+        ZStack {
+            page
+                .id(destination)
+                .transition(.pageSwap(menu: session.menu))
         }
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(Color.sh.background)
+    }
+
+    @ViewBuilder private var page: some View {
+        switch destination {
+        case .home: HomeStage(session: session)
+        case .memory: MemoryPage(session: session)
+        case .insights: InsightsPage(session: session)
+        case .tasks: TasksPage(session: session)
+        case .approvals: ApprovalsPage(session: session)
+        case .agents: AgentsPage(session: session)
+        case .settings: AppSettingsPage(session: session)
+        }
+    }
+}
+
+// MARK: - 页面骨架：同一个顶栏（触发器在左、标题 20/600、可选的右侧动作）
+
+struct PageScaffold<Trailing: View, Content: View>: View {
+    let session: NoteSession
+    let title: String
+    let trailing: Trailing
+    let content: Content
+
+    init(session: NoteSession, title: String, @ViewBuilder trailing: () -> Trailing, @ViewBuilder content: () -> Content) {
+        self.session = session; self.title = title; self.trailing = trailing(); self.content = content()
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            HStack(spacing: 8) {
+                ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"),
+                                 showsDot: session.unreadOrWaiting, dotLabel: V4.menu("dot.waiting"))
+                Text(title).font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
+                    .lineLimit(1).accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 0)
+                trailing
+            }
+            .frame(height: 44).padding(.horizontal, 8)
+            content.frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
+        }
+    }
+}
+
+extension PageScaffold where Trailing == EmptyView {
+    init(session: NoteSession, title: String, @ViewBuilder content: () -> Content) {
+        self.init(session: session, title: title, trailing: { EmptyView() }, content: content)
+    }
+}
+
+// MARK: - Page side-by-side 08
+
+private struct PageSwapModifier: ViewModifier {
+    let active: Bool
+    let exiting: Bool
+    let menu: MenuState
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    func body(content: Content) -> some View {
+        // 方向在动画发生时现读（`go` 先写方向再写目的地），所以出场的旧页也拿到新方向。
+        let dir = CGFloat(menu.pageDirection)
+        content
+            .opacity(active ? 0 : 1)
+            .offset(x: active && !reduce ? (exiting ? -dir : dir) * Motion.td.d8 : 0)
+    }
+}
+
+extension AnyTransition {
+    /// 新页自高 index 方向滑入 8 pt 并淡入；旧页向低 index 方向滑出并淡出。减弱动效：只淡入淡出。
+    static func pageSwap(menu: MenuState) -> AnyTransition {
+        .asymmetric(
+            insertion: .modifier(active: PageSwapModifier(active: true, exiting: false, menu: menu), identity: PageSwapModifier(active: false, exiting: false, menu: menu)),
+            removal: .modifier(active: PageSwapModifier(active: true, exiting: true, menu: menu), identity: PageSwapModifier(active: false, exiting: true, menu: menu)))
     }
 }

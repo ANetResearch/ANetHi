@@ -1,16 +1,22 @@
 import HiCore
 import HiDesign
 import SwiftUI
+import UIKit
 
-/// UX v4 根（**WP3 拥有，替换本文件**；`init(model:session:)` 签名冻结）。
+/// UX v4 根（**WP3 拥有**；`init(model:session:)` 签名冻结）。
 /// 义务（与 v3 `HiRootView` 同）：`.hiLanguage()`、`.v3DebugHooks(session:)`、`scenePhase` 转发、`session.start()`、
 /// 消费自己负责的 `session.route`（`.openMenu .closeMenu .go .calendar .search .pairing .memory(day:)`，只清自己处理的）、
 /// 录音 / 批准按住期间锁菜单手势、`-HiMenu` / `-HiPage` / `-HiDrawer` / `-HiPause menu-open` 调试参数。
-/// WP0 占位：`ShSidebarProvider` + `PageHost` + 一份最小侧栏，点触发器可开合。
+///
+/// 结构：`ShSidebarProvider` { `ShSidebarInset`(`PageHost`) + `ShSidebar`(`MenuSidebar`) }；窗口级 UIKit 拖动（`MenuPanInstaller`）；
+/// 一个统一的底部 Drawer（Calendar / Search / Pair / Task / Agent / Licences / Peek）；Toast 宿主。**没有 `NavigationStack`。**
 struct V4Root: View {
     let model: AppModel
     @State private var session: NoteSession
+    /// 抽屉关闭动画期间还要继续画内容，所以记住最后一个。
+    @State private var shownDrawer: MenuDrawer?
     @Environment(\.scenePhase) private var phase
+    @Environment(\.accessibilityReduceMotion) private var reduce
 
     init(model: AppModel, session: NoteSession? = nil) {
         self.model = model
@@ -21,13 +27,31 @@ struct V4Root: View {
         @Bindable var menu = session.menu
         let _ = LanguageModel.shared.current
         ShSidebarProvider(isOpen: $menu.isOpen, progress: $menu.progress) {
-            ShSidebarInset { PageHost(session: session, destination: menu.destination) }
-            ShSidebar { sidebar }
+            ShSidebarInset {
+                PageHost(session: session, destination: menu.destination)
+                    .accessibilityAction(named: Text(V4.menu("menu.open"))) { session.menu.open() }
+            }
+            // 关着时不挂面板：WP0 的 `ShSheet` 黑色底板不随 offset 移动，会在左侧留一块黑；同时省掉一棵视图树。
+            if menu.progress > 0.001 || menu.isOpen {
+                ShSidebar {
+                    MenuSidebar(session: session)
+                        .accessibilityAction(.escape) { session.menu.close() }
+                }
+            }
         }
         .background(Color.sh.background)
+        .background(MenuPanInstaller(session: session, locked: session.isPagerLocked))
+        .background { drawerHost }
+        .shToaster(model.toaster)
         .hiLanguage()
         .onChange(of: phase) { _, p in session.sceneChanged(p) }
         .onChange(of: session.route) { _, r in consume(r) }
+        .onChange(of: menu.isOpen) { _, open in menuToggled(open) }
+        .onChange(of: menu.drawer) { _, d in if let d { shownDrawer = d } }
+        .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
+        .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
+        .onKeyPress(.escape) { if session.menu.isOpen { session.menu.close(); return .handled }; return .ignored }
+        .task(id: refreshKey) { await refreshCounts() }
         .task {
             SettingsLedger.shared.model = model
             await session.start()
@@ -38,58 +62,103 @@ struct V4Root: View {
         .v3DebugHooks(session: session)
     }
 
-    // MARK: 侧栏占位（WP3 重做）
+    // MARK: 抽屉宿主（所有 Drawer 经这里；同一时刻最多一个）
 
-    @ViewBuilder private var sidebar: some View {
-        ShSidebarHeader { Text("Hi").font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground).padding(.horizontal, 8) }
-        ShSidebarContent {
-            ShSidebarGroup {
-                ShSidebarGroupLabel(V4.menu("group.now"))
-                ShSidebarMenu {
-                    ForEach(MenuDestination.allCases, id: \.self) { d in
-                        ShSidebarMenuItem {
-                            ShSidebarMenuButton(icon: icon(d), title: V4.menu(d.titleKey), isActive: session.menu.destination == d) { session.menu.go(d) }
-                        }
-                    }
-                }
-            }
-        }
-        ShSidebarFooter {
-            ShSidebarSeparator()
-            ShToggleGroup(selection: Binding(get: { LanguageModel.shared.current }, set: { session.setLanguage($0) }),
-                          items: [(AppLanguage.en, V4.menu("lang.en"), nil), (AppLanguage.zhHans, V4.menu("lang.zh"), nil)])
+    private var drawerHost: some View {
+        ShDrawer(
+            isPresented: Binding(get: { session.menu.drawer != nil }, set: { if !$0 { session.menu.drawer = nil } }),
+            detents: (shownDrawer ?? .calendar).detents
+        ) {
+            drawerContent(shownDrawer)
+                .hiLanguage()
         }
     }
 
-    private func icon(_ d: MenuDestination) -> LucideIcon {
+    @ViewBuilder private func drawerContent(_ d: MenuDrawer?) -> some View {
         switch d {
-        case .home: .home
-        case .tasks: .listTodo
-        case .approvals: .checkCheck
-        case .memory: .bookOpenText
-        case .insights: .chartNoAxesColumn
-        case .agents: .bot
-        case .settings: .settings
+        case .calendar: CalendarDrawer(session: session)
+        case .search(let q): SearchDrawer(session: session, initialQuery: q)
+        case .pair: PairDrawer(session: session)
+        case .task(let id): TaskDrawer(session: session, taskID: id)
+        case .agent(let name): AgentDrawer(session: session, name: name)
+        case .licences: LicencesDrawer()
+        case .peek(let id): EntryPeekDrawer(session: session, entryID: id)
+        case nil: EmptyView()
         }
     }
+
+    // MARK: 路由（只清自己处理的）
 
     private func consume(_ r: ShellRoute?) {
         guard let r else { return }
         switch r {
         case .openMenu: session.menu.open(); session.routeHandled()
         case .closeMenu: session.menu.close(); session.routeHandled()
-        case .go(let d): session.menu.go(d); session.routeHandled()
-        default: break      // 其余路由由各自的消费者处理（WP2 / WP3 补全）
+        case .go(let d): session.menu.select(d, reduceMotion: reduce); session.routeHandled()
+        case .calendar:
+            if session.menu.destination != .memory { session.menu.go(.memory) }
+            session.menu.present(.calendar); session.routeHandled()
+        case .search(let q): session.menu.present(.search(q ?? "")); session.routeHandled()
+        case .pairing: session.menu.present(.pair); session.routeHandled()
+        case .memory(let day):
+            session.menu.go(.memory); session.menu.memoryDay = day; session.routeHandled()
+        default: break      // `.peek .ask .note` 属于 HomeStage（WP2）
         }
     }
 
+    // MARK: 菜单开合：触感、焦点、键盘
+
+    private func menuToggled(_ open: Bool) {
+        if open {
+            UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+            if !UIAccessibility.isReduceMotionEnabled { UIImpactFeedbackGenerator(style: .soft).impactOccurred() }
+            UIAccessibility.post(notification: .screenChanged, argument: nil)
+            Task { await refreshCounts() }
+        } else {
+            UIAccessibility.post(notification: .layoutChanged, argument: nil)
+        }
+    }
+
+    // MARK: 徽标计数
+
+    private var refreshKey: String { "\(session.entries.count)-\(session.hub?.revision ?? 0)" }
+
+    private func refreshCounts() async {
+        let vault = session.store.vault
+        let n = await Task.detached { ((try? vault.tasks(states: [.draft, .queued, .sent, .running])) ?? []).count }.value
+        if session.menu.activeTasks != n { session.menu.activeTasks = n }
+    }
+
+    // MARK: 审批永不漏（规格 8.2 (4)）：不在首页时，每条新审批一次 `Approval waiting · Review`
+
+    private func toastApprovals(_ ids: [String]) {
+        let menu = session.menu
+        guard menu.destination != .home, menu.destination != .approvals else { return }
+        let fresh = ids.filter { !menu.toastedApprovals.contains($0) }
+        guard !fresh.isEmpty else { return }
+        menu.toastedApprovals.formUnion(fresh)
+        model.toaster.show(V4.menu("approval.waiting"), action: (V4.menu("approval.review"), { menu.go(.approvals) }))
+    }
+
     #if DEBUG
-    /// `-HiMenu open` / `-HiPage x`（别名 `-HiStrip open`、`-HiTab x`）/ `-HiPause menu-open:0.5`。
+    /// `-HiMenu open` / `-HiPage x`（别名 `-HiStrip open`、`-HiTab x`）/ `-HiPause menu-open:0.5` / `-HiDrawer kind[:arg]`（本 WP 的种类）。
     private func applyLaunchState() {
         let l = DebugScenes.launch
-        if let d = l.page { session.menu.destination = d }
-        if let f = DebugScenes.pauseFraction("menu-open") { session.menu.progress = CGFloat(f) }
-        else if l.menuOpen { session.menu.isOpen = true }
+        let menu = session.menu
+        if let d = l.page { menu.destination = d }
+        if let f = DebugScenes.pauseFraction("menu-open") { menu.progress = CGFloat(f) }
+        else if l.menuOpen { menu.isOpen = true }
+        if let dr = l.drawer {
+            switch dr.kind {
+            case "search": menu.drawer = .search(dr.arg ?? "")
+            case "calendar": menu.drawer = .calendar
+            case "pair": menu.drawer = .pair
+            case "task": menu.drawer = .task(dr.arg ?? "")
+            case "agent": menu.drawer = .agent(dr.arg ?? "")
+            case "licences": menu.drawer = .licences
+            default: break      // peek / source / sent / marker 属于 WP2
+            }
+        }
     }
     #endif
 }
