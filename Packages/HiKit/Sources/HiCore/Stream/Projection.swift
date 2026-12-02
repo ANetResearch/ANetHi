@@ -21,7 +21,18 @@ public enum StreamRules {
     public static let trashDays: TimeInterval = 7 * 86_400
 }
 
+/// 投影样式（UX v3，加法）：v2 `classic` = 簇 + rail 时间 + 旧日折叠；v3 `conversation` = 平铺的话轮流（无簇、无 rail、不折叠）。
+public struct StreamStyle: Equatable, Sendable {
+    public var clusters: Bool
+    public var rail: Bool
+    public var folds: Bool
+    public init(clusters: Bool, rail: Bool, folds: Bool) { self.clusters = clusters; self.rail = rail; self.folds = folds }
+    public static let classic = StreamStyle(clusters: true, rail: true, folds: true)
+    public static let conversation = StreamStyle(clusters: false, rail: false, folds: false)
+}
+
 public struct ProjectionContext: Sendable {
+    public var style: StreamStyle = .classic
     public var calendar: Calendar
     public var now: Date
     public var foldAfterDays: Int
@@ -262,8 +273,8 @@ public enum StreamProjector {
             return [.dayBreak(header)] + hide(items, matches: matches) + dayNoteEntry(ins, day: start, ctx: ctx)
         }
         if !ctx.filter.kinds.isEmpty { items = items.filter { passes($0, ctx.filter) } }
-        var out = cluster(items)
-        out = applyRail(out)
+        var out = ctx.style.clusters ? cluster(items) : items
+        if ctx.style.rail { out = applyRail(out) }
         return [.dayBreak(header)] + out + dayNoteEntry(ins, day: start, ctx: ctx)
     }
 

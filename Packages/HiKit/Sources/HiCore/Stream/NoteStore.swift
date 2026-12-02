@@ -38,6 +38,8 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
     @ObservationIgnored public var askProvider: AskProvider?
     @ObservationIgnored public var enrichers: [Enricher] = []
     @ObservationIgnored public var foldAfterDays = StreamRules.foldAfterDays
+    /// 投影样式（v3 设为 `.conversation`：不成簇、不折叠旧日）。变更后需重新 `window`。
+    @ObservationIgnored public var style: StreamStyle = .classic
     /// 为 false 时跳过 NSDataDetector 日期批注（测试用）。
     @ObservationIgnored public var detectsDates = true
 
@@ -137,9 +139,11 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
     }
 
     private func context(matches: Set<String>? = nil) -> ProjectionContext {
-        ProjectionContext(calendar: calendar, now: clock(), foldAfterDays: foldAfterDays, expandedDays: locked { expanded },
-                          pins: Set(loadPins().keys), seen: loadSeen(), filter: locked { filter }, matches: matches ?? locked { self.matches },
-                          dupCounts: loadDups(), unsaved: Set(locked { unsaved.keys }))
+        var c = ProjectionContext(calendar: calendar, now: clock(), foldAfterDays: style.folds ? foldAfterDays : Int.max, expandedDays: locked { expanded },
+                                  pins: Set(loadPins().keys), seen: loadSeen(), filter: locked { filter }, matches: matches ?? locked { self.matches },
+                                  dupCounts: loadDups(), unsaved: Set(locked { unsaved.keys }))
+        c.style = style
+        return c
     }
 
     private func dayBounds(_ day: Date) -> (Date, Date) {
