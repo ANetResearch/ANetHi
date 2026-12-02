@@ -155,7 +155,11 @@ struct ConversationPage: View {
     private func rowOpacity(_ it: ThreadItem) -> Double {
         guard threadOpacity < 1 else { return 1 }
         // 输入时「更早的话轮」淡到 30%；最新两行保持（不让页面变空）。
-        if listening { return threadOpacity }
+        if listening {
+            // 聆听时实时文字占据底部：问候（如 “What's on your mind?”）整行退场，免得与实时文字叠在一起。
+            if case .hi(let b) = it.content, case .greeting = b.kind { return 0 }
+            return threadOpacity
+        }
         let tail = model.items.suffix(2).map(\.id)
         return tail.contains(it.id) ? 1 : threadOpacity
     }

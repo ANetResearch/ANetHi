@@ -303,9 +303,13 @@ struct AskTurn: View {
     }
 
     @ViewBuilder private var privacy: some View {
-        let line = isCloud
-            ? V3.format("ask.privacy", .thread, ask.used, ask.redacted)
-            : V3.format("ask.privacy.local", .thread, ask.used)
+        let used = V3.format(ask.used == 1 ? "ask.priv.used.one" : "ask.priv.used", .thread, ask.used)
+        let line: String = {
+            guard isCloud else { return used + " " + V3.thread("ask.priv.local") }
+            var t = used + " " + V3.thread("ask.priv.sent")
+            if ask.redacted > 0 { t += " " + V3.format(ask.redacted == 1 ? "ask.priv.hidden.one" : "ask.priv.hidden", .thread, ask.redacted) }
+            return t
+        }()
         let hidden: String? = isCloud && ask.redacted > 0 ? V3.format("ask.hidden", .thread, V3.format("ask.hidden.n", .thread, ask.redacted)) : nil
         if !ask.cites.isEmpty {
             HStack(spacing: 0) {
