@@ -28,3 +28,17 @@ extension Dictionary where Key == String, Value == Any {
     func obj(_ k: String) -> [String: Any] { self[k] as? [String: Any] ?? [:] }
     func bool(_ k: String) -> Bool { (self[k] as? NSNumber)?.boolValue ?? false }
 }
+
+/// Replays recorded signatures: signing returns the vector's signature after checking that the preimage is the one the vector recorded
+/// (spike S1.1: CryptoKit signatures are randomized, so a byte-exact vector cannot be reproduced by signing again).
+final class ScriptedSigner: @unchecked Sendable {
+    private var script: [(pre: [UInt8], sig: [UInt8])]
+    init(_ s: [(pre: [UInt8], sig: [UInt8])] = []) { script = s }
+    func expect(pre: [UInt8], sig: [UInt8]) { script.append((pre, sig)) }
+    func sign(_ pre: [UInt8]) throws -> [UInt8] {
+        guard let i = script.firstIndex(where: { $0.pre == pre }) else { throw WireError.invalid("ScriptedSigner: unexpected preimage \(hexs(pre).prefix(80))") }
+        return script[i].sig
+    }
+}
+
+func seedFor(label: String) -> [UInt8] { sha256(Array(label.utf8)) }

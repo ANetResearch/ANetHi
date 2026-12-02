@@ -79,16 +79,16 @@ public enum CoreDet {
         mutating func readArg(_ ai: UInt8) throws -> UInt64 {
             switch ai {
             case 0..<24: return UInt64(ai)
-            case 24: try need(1); let v = UInt64(b[i]); i += 1; guard v >= 24 else { throw WireError.cbor("non-shortest head") }; return v
+            case 24: try need(1); let v = UInt64(b[i]); i += 1; guard v >= 24 else { throw WireError("non-canonical", "non-shortest head") }; return v
             case 25:
                 try need(2); let v = UInt64(b[i]) << 8 | UInt64(b[i + 1]); i += 2
-                guard v >= 256 else { throw WireError.cbor("non-shortest head") }; return v
+                guard v >= 256 else { throw WireError("non-canonical", "non-shortest head") }; return v
             case 26:
                 try need(4); var v: UInt64 = 0; for k in 0..<4 { v = v << 8 | UInt64(b[i + k]) }; i += 4
-                guard v >= 65536 else { throw WireError.cbor("non-shortest head") }; return v
+                guard v >= 65536 else { throw WireError("non-canonical", "non-shortest head") }; return v
             case 27:
                 try need(8); var v: UInt64 = 0; for k in 0..<8 { v = v << 8 | UInt64(b[i + k]) }; i += 8
-                guard v >= (1 << 32) else { throw WireError.cbor("non-shortest head") }; return v
+                guard v >= (1 << 32) else { throw WireError("non-canonical", "non-shortest head") }; return v
             case 31: throw WireError.cbor("indefinite length")
             default: throw WireError.cbor("reserved additional information \(ai)")
             }
@@ -130,7 +130,7 @@ public enum CoreDet {
                     guard kb >> 5 == 0 else { throw WireError.cbor("map key is not an unsigned integer") }
                     i += 1
                     let k = try readArg(kb & 0x1f)
-                    if let l = last { guard k > l else { throw WireError.cbor(k == l ? "duplicate map key" : "map keys not sorted") } }
+                    if let l = last { guard k > l else { throw k == l ? WireError.cbor("duplicate map key") : WireError("non-canonical", "map keys not sorted") } }
                     last = k
                     let v = try item(depth: depth + 1)
                     entries[CBORKey(k)] = v; vals[CBORKey(k)] = v.value
