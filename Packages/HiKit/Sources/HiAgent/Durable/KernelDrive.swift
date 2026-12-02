@@ -123,9 +123,13 @@ extension HarnessKernel {
     func wakeLocked(_ reason: WakeReason, _ deadline: Deadline) async -> WakeReport {
         await recoverLocked()
         var report = WakeReport()
+        await fireOwnerlessWakes()
+        var driven = Set<String>()
+        defer { settleWakeRows(driven: driven) }
         for run in runnableRuns() {
             if isQuiescing() { break }
             if shortOnTime(reason, deadline) { report.stoppedByDeadline = true; break }
+            driven.insert(run.id)
             let r = await drive(run, reason: reason, deadline: deadline)
             report.ranTurns += r.turns
             if r.finished { report.finishedRuns += 1 }
@@ -134,6 +138,27 @@ extension HarnessKernel {
         report.stillParked = ((try? journal.runs(states: [.parked]))?.count) ?? 0
         report.nextWake = wakes.next
         return report
+    }
+
+    /// `schedule_wake` rows have no run: when due they start one with origin `.wake`. The run is unattended and may be steered by content a peer
+    /// supplied, so it is capped at "ask every step" and treated as tainted: it can look, and anything with a side effect asks the owner (spec 10.4).
+    /// Idempotent by request id; the row is marked fired only after the run exists.
+    func fireOwnerlessWakes() async {
+        for w in (try? wakes.due()) ?? [] where w.runID == nil {
+            if isQuiescing() { return }
+            let input = HarnessInput(requestID: "wake:" + w.id, origin: .wake, text: "Scheduled wake: " + w.reason, trustCap: TrustLevel.askEveryStep.rawValue, tainted: true)
+            if (try? await submit(input)) != nil { try? wakes.markFired(w.id) }
+        }
+    }
+
+    /// Due rows that belong to a run: fired once that run has been driven (its park or retry resolved) or is gone. Rows of a run the deadline
+    /// kept from running stay pending, so `nextWake` still points at them.
+    func settleWakeRows(driven: Set<String>) {
+        for w in (try? wakes.due()) ?? [] {
+            guard let rid = w.runID else { continue }
+            let state = (try? journal.run(id: rid))?.state
+            if driven.contains(rid) || (state != .running && state != .parked) { try? wakes.markFired(w.id) }
+        }
     }
 
     func abortIdle(_ run: RunRecord) async {
