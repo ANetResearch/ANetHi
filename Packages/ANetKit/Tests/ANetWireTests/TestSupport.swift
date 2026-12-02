@@ -42,3 +42,5 @@ final class ScriptedSigner: @unchecked Sendable {
 }
 
 func seedFor(label: String) -> [UInt8] { sha256(Array(label.utf8)) }
+
+func c(_ s: String) -> Comment { "\(s)" }

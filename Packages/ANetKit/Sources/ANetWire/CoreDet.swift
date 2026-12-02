@@ -153,3 +153,23 @@ public enum CoreDet {
         }
     }
 }
+
+extension CoreDet {
+    /// Encode a map whose values are already encoded items (raw bytes kept as received).
+    public static func encodeRawMap(_ m: [UInt64: [UInt8]]) -> [UInt8] {
+        var out = [UInt8]()
+        head(5, UInt64(m.count), &out)
+        for k in m.keys.sorted() { head(0, k, &out); out.append(contentsOf: m[k]!) }
+        return out
+    }
+    /// Length of `encodeRawMap(m)` without building it.
+    public static func encodedRawMapLength(_ m: [UInt64: [UInt8]]) -> Int {
+        var n = Padme.headLen(UInt64(m.count))
+        for (k, v) in m { n += Padme.headLen(k) + v.count }
+        return n
+    }
+    public static func bstr(_ b: [UInt8]) -> [UInt8] { var o = [UInt8](); head(2, UInt64(b.count), &o); o += b; return o }
+    public static func text(_ s: String) -> [UInt8] { let u = Array(s.utf8); var o = [UInt8](); head(3, UInt64(u.count), &o); o += u; return o }
+    public static func uint(_ n: UInt64) -> [UInt8] { var o = [UInt8](); head(0, n, &o); return o }
+    public static let null: [UInt8] = [0xf6]
+}
