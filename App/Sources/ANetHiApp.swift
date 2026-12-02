@@ -17,8 +17,17 @@ struct ANetHiApp: App {
                 .environment(model)
                 .environment(\.hiMarginPlus, model.settings.marginPlus)
                 .environment(\.hiEnterSaves, model.settings.enterKeySaves)
-                .onChange(of: phase) { _, p in if p == .active { model.onActive() } }
-                .task { if SelfTest.requested { await SelfTest.run(model: model) } }
+                .onChange(of: phase) { _, p in
+                    if p == .active { model.onActive() }
+                    HarnessLifecycle.shared.scenePhaseChanged(p)        // .inactive does nothing; .background starts the grace period
+                }
+                .task {
+                    HarnessLifecycle.shared.appLaunched()
+                    if SelfTest.requested { await SelfTest.run(model: model) }
+                    #if DEBUG
+                    await HarnessLifecycle.shared.debugRuns()
+                    #endif
+                }
                 .onOpenURL { url in
                     // anethi://note → 键盘聚焦（控制中心「快速写」）；其余入口都回到便笺页。
                     switch url.host() {
@@ -54,5 +63,6 @@ struct ANetHiApp: App {
         SpeechLanguage.bootstrapIfNeeded()     // 首次启动、引导之前：由系统/键盘语言推断一次语音语言并持久化（§10.5）
         HiShortcuts.updateAppShortcutParameters()
         LanguageSurfaces.start()      // 切换界面语言后重载小组件 / 控件 / 实时活动（§10.4）
+        HarnessHost.shared.registerLaunchHandlers()      // BGAppRefresh / BGProcessing: before launch finishes (spec 4.1a item 7); nothing when harness.enabled is false
     }
 }

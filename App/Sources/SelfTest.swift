@@ -105,6 +105,21 @@ enum SelfTest {
         await record("liveactivity.enabled") { "\(ActivityAuthorizationInfo().areActivitiesEnabled)" }
         await record("sck.available") { "\(model.showTell.isSupported)" }
 
+        // 规格 4.3：代码里能提交的每个后台任务标识符都要匹配 Info.plist 的 BGTaskSchedulerPermittedIdentifiers（通配 `chat.anet.hi.run.*`）。
+        await record("bg.identifiers") {
+            let permitted = Bundle.main.infoDictionary?["BGTaskSchedulerPermittedIdentifiers"] as? [String] ?? []
+            let m = BackgroundTaskCoordinator.identifiersMatchPlist(permitted)
+            guard m.ok else { throw E("not in the plist: \(m.missing)") }
+            return "permitted=\(permitted.count)"
+        }
+        #if DEBUG
+        // 规格 7.4：假节点 + 假内核上跑一次 refresh 唤醒。
+        await record("harness.selftest") {
+            guard await HarnessSelfTest.run() else { throw E("see HARNESSTEST lines") }
+            return "HARNESSTEST PASS"
+        }
+        #endif
+
         if let data = try? JSONEncoder().encode(results) { try? data.write(to: docs.appendingPathComponent("selftest.json")) }
         print("SELFTEST END pass=\(results.filter(\.ok).count)/\(results.count)")
     }

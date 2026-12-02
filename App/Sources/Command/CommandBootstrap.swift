@@ -10,11 +10,13 @@ enum CommandBootstrap {
             model.noteStore.refresh(days: days)
         }
         model.commandCenter = hub
+        HarnessHost.shared.attach(hub: hub)       // replays inbound tasks that arrived before the UI existed
         hub.start()
         LiveActivityBridge.shared.attach(hub)      // Agent / 审批 Live Activity（未配对不启动）
     }
 
     /// 今天：未配对。DEBUG 且开启演示 Agent（启动参数 `-HiDemoAgent`，或档案里的 `demo_agent` 设置）时用演示客户端。
+    /// 常驻运行时（`harness.enabled`，缺省关）：打开且有运行时 -> 节点客户端（未配对时行为与 `UnpairedANetClient` 相同）；否则 `UnpairedANetClient`。
     @MainActor static func makeClient(vault: Vault) -> any ANetClient {
         #if DEBUG
         let args = ProcessInfo.processInfo.arguments
@@ -22,7 +24,7 @@ enum CommandBootstrap {
             return DemoANetClient(vault: vault, script: CommandStrings.demoScript)
         }
         #endif
-        return UnpairedANetClient()
+        return HarnessHost.shared.makeClient()      // harness.enabled == false -> UnpairedANetClient
     }
 }
 

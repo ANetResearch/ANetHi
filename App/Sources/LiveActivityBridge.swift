@@ -111,10 +111,18 @@ final class LiveActivityBridge {
         }
     }
 
+    /// 一次 BGContinuedProcessingTask 持有这次运行时，系统自己显示进度，我们不再起第二张卡（Doc13 s2.6；规格 5.4）。
+    private(set) var agentSuppressed = false
+    func setAgentSuppressed(_ v: Bool) {
+        guard agentSuppressed != v else { return }
+        agentSuppressed = v
+        reconcile()
+    }
+
     func reconcile() {
         guard let hub else { return }
         writeSnapshot(hub)
-        guard hub.isPaired, enabled else { endAllAgent(); return }     // 未配对：永不启动
+        guard hub.isPaired, enabled, !agentSuppressed else { endAllAgent(); return }     // 未配对：永不启动
         let now = Date()
         let running = ((try? hub.vault.tasks(states: [.sent, .running])) ?? [])
         let waiting = ((try? hub.vault.approvals(states: [.waiting])) ?? []).filter { $0.expiresAt > now }
