@@ -2,17 +2,26 @@ import Foundation
 import HiAgentCore
 import HiCore
 
+/// Carries values the kernel already treats as single-owner (tool lists, loop config) into the one child task that finishes pending calls.
+struct UncheckedSendable<T>: @unchecked Sendable { let value: T; init(_ v: T) { value = v } }
+
 extension HarnessKernel {
     /// Drives one run until it finishes, parks, is stopped (deadline, quiesce) or the process "dies" (crash injection).
     func drive(_ run0: RunRecord, reason: WakeReason, deadline: Deadline) async -> DriveResult {
         var result = DriveResult()
         guard let run = try? journal.run(id: run0.id) else { return result }
+        if isQuiescing() { result.stopped = true; return result }            // quiesce was requested before this drive started: change nothing
         let ctx = context(of: run)
         let session = SessionHandle(id: run.sessionID)
         let flags = DriveFlags()
         // The provider-retry park (`retry/provider`) is served by this drive. Left behind it would make every later park of the run look due.
         try? journal.deleteToolCall(run: run.id, id: "retry")
         do { try journal.update(run: run.id, state: .running, quiesced: false) } catch { return result }
+        // Registered from the start so `quiesce()` can reach a drive that is still finishing tool calls from a previous attempt.
+        let active = ActiveRun()
+        register(run.id, active)
+        defer { unregister(run.id) }
+        if isQuiescing() { try? journal.update(run: run.id, quiesced: true); result.stopped = true; return result }
 
         let trust = await services.effectiveTrust(ctx)
         let visible = services.tools(ctx).filter { $0.minTrust <= trust }
@@ -27,9 +36,16 @@ extension HarnessKernel {
         if let pending = pendingAssistant(messages) {
             var cfg = AgentLoopConfig(model: config.model, reasoning: nil, toolExecution: .sequential, sessionId: run.sessionID)
             cfg.beforeToolCall = gate; cfg.idempotencyKey = idem
-            switch await finishPending(run: run, ctx: ctx, session: session, assistant: pending, messages: messages, tools: tools, config: cfg, flags: flags) {
+            let args = UncheckedSendable((tools: tools, cfg: cfg, messages: messages))
+            let pendingTask = Task { await self.finishPending(run: run, ctx: ctx, session: session, assistant: pending, messages: args.value.messages, tools: args.value.tools, config: args.value.cfg, flags: flags) }
+            active.cancel = { pendingTask.cancel() }
+            if isQuiescing() { pendingTask.cancel() }
+            let pendingResult = await pendingTask.value
+            active.cancel = nil
+            switch pendingResult {
             case .dead: return result
             case .parked: result.parked = true; return result
+            case .quiesced: try? journal.update(run: run.id, quiesced: true); result.stopped = true; return result
             case .completed: break
             }
             do { messages = try store.buildContext(session).messages } catch { return result }
@@ -66,7 +82,7 @@ extension HarnessKernel {
         opts.finishTurn = { turn in
             flags.turns += 1
             if flags.turns >= maxTurns && (turn.message.toolCalls.count > 0) { flags.turnLimit = true; return .end }
-            if kernel.shortOnTime(reason, deadline) { flags.deadlineStop = true; return .end }
+            if kernel.shortOnTime(reason, deadline) || kernel.isQuiescing() { flags.deadlineStop = true; return .end }
             return nil
         }
         opts.prepareNextTurn = { turn in
@@ -76,8 +92,10 @@ extension HarnessKernel {
             return await kernel.compact(session: session, settings: comp, summarize: summarizer, tools: turn.context.tools, crash: nil)
         }
         let agent = Agent(options: opts)
-        register(run.id, ActiveRun(agent))
-        defer { unregister(run.id) }
+        active.agent = agent
+        // Registered first, checked second: a quiesce after this point finds the agent (and `Agent.abort` latches if it has not started yet);
+        // one before it is seen here.
+        if isQuiescing() { try? journal.update(run: run.id, quiesced: true); result.stopped = true; return result }
         await agent.subscribe(order: 0) { [self] e in
             if flags.dead { return }
             do { try await self.journalEvent(e, run: run, ctx: ctx, session: session, flags: flags, steer: steer, follow: follow) }
@@ -179,7 +197,7 @@ extension HarnessKernel {
 
     // MARK: pending tool calls (recovery and park resume)
 
-    enum PendingResult { case completed, parked, dead }
+    enum PendingResult { case completed, parked, dead, quiesced }
 
     func finishPending(run: RunRecord, ctx: RunContext, session: SessionHandle, assistant: AssistantMessage, messages: [AgentMessage], tools: [any AgentTool],
                        config cfg: AgentLoopConfig, flags: DriveFlags) async -> PendingResult {
@@ -190,6 +208,7 @@ extension HarnessKernel {
             let tool = tools.first { $0.name == call.name }
             let step = Recovery.plan(call: call, hasResult: have.contains(call.id), row: row ?? nil, toolReplay: tool?.replay)
             var outcome: AgentLoop.ToolCallOutcome?
+            if step != .skip, isQuiescing() { return .quiesced }               // never begin another tool call once quiesce was requested
             switch step {
             case .skip: continue
             case .interrupted:
@@ -203,6 +222,8 @@ extension HarnessKernel {
             case .runNormally:
                 outcome = await AgentLoop.runToolCall(call, assistant: assistant, context: AgentContext(messages: messages, tools: tools), config: cfg)
             }
+            // A call cancelled by quiesce keeps its intent (no result is recorded), so the next attempt replays it under the same key.
+            if isQuiescing(), Task.isCancelled, case .finished(_, let isErr, _) = outcome!, isErr { return .quiesced }
             switch outcome! {
             case .parked(let p):
                 do { try await commitPark(run: run, ctx: ctx, toolCallID: call.id, toolName: call.name, park: p) } catch { return .dead }

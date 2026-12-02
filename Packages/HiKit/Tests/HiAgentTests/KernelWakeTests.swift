@@ -60,4 +60,33 @@ import HiCore
         rig.clock.advance(3600)
         #expect(rig.kernel.runnableRuns().isEmpty, "a run waiting for the owner is not runnable by the clock")
     }
+
+    @Test func quiesceReachesADriveThatIsStillFinishingPendingToolCalls() async throws {
+        let log = EffectLog(), release = Box(false)
+        let slow = TestTool(name: "slow", replay: .safe) { c in
+            log.record(c.idempotencyKey, "slow")
+            while !release.value && !Task.isCancelled { try? await Task.sleep(for: .milliseconds(5)) }
+            if Task.isCancelled { throw CancellationError() }
+            return .result(AgentToolResult(text: "finished"))
+        }
+        let rig = try Rig(tools: [slow], responder: standardResponder(tool: "slow"))
+        let (crash, fired) = rig.dieOnce(at: .afterAssistantCommit)       // the assistant message with the tool call is stored, the tool never ran
+        rig.crash = crash; try rig.build()
+        _ = try await rig.submit()
+        _ = await rig.kernel.wake(.launch, deadline: .none)
+        #expect(fired.value)
+        try rig.reopen()
+        await rig.kernel.recover()
+        let driver = Task { await rig.kernel.wake(.continued, deadline: .none) }      // finishPending runs the tool: no Agent exists yet
+        while log.executions == 0 { try await Task.sleep(for: .milliseconds(5)) }
+        let t0 = Date()
+        await rig.kernel.quiesce()
+        #expect(Date().timeIntervalSince(t0) < 5, "quiesce did not wait for the tool to finish on its own")
+        _ = await driver.value
+        #expect(rig.run().quiesced); #expect(rig.run().state == .running)
+        #expect(resultText(rig.messages(), tool: "slow") == nil, "a cancelled call keeps its intent for replay")
+        release.value = true
+        _ = await rig.kernel.wake(.launch, deadline: .none)
+        #expect(rig.run().state == .done); #expect(log.distinct == 1)
+    }
 }

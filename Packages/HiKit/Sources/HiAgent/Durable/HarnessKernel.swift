@@ -71,7 +71,14 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
     private var autoTask: Task<Void, Never>?
     private var rerun = false
 
-    final class ActiveRun: @unchecked Sendable { let agent: Agent; init(_ a: Agent) { agent = a } }
+    /// A drive that is under way. `agent` is set once the loop exists; before that (finishing pending tool calls) `cancel` stops the work.
+    final class ActiveRun: @unchecked Sendable {
+        private let lock = NSLock()
+        private var _agent: Agent?, _cancel: (@Sendable () -> Void)?
+        init(_ a: Agent? = nil) { _agent = a }
+        var agent: Agent? { get { lock.withLock { _agent } } set { lock.withLock { _agent = newValue } } }
+        var cancel: (@Sendable () -> Void)? { get { lock.withLock { _cancel } } set { lock.withLock { _cancel = newValue } } }
+    }
 
     public init(database: HarnessDatabase, services: KernelServices, config: HarnessKernelConfig, clock: @escaping @Sendable () -> Date = { Date() }, crashHook: CrashHook? = nil) {
         self.database = database; self.services = services; self.config = config; self.clock = clock; self.crashHook = crashHook
@@ -123,7 +130,7 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
     public func quiesce() async {
         let (agents, ids) = lock.withLock { () -> ([ActiveRun], [String]) in quiescing = true; return (Array(activeRuns.values), Array(activeRuns.keys)) }
         autoTask?.cancel()
-        for a in agents { await a.agent.abort() }
+        for a in agents { a.cancel?(); await a.agent?.abort() }
         // wait for drivers to unwind (they hold the mutex)
         await mutex.withLock { }
         for id in ids { try? journal.update(run: id, quiesced: true) }
@@ -148,7 +155,7 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
     public func abort(_ run: HarnessRunID) async {
         lock.withLock { _ = aborting.insert(run.raw) }
         let a = lock.withLock { activeRuns[run.raw] }
-        if let a { await a.agent.abort(); return }
+        if let a { a.cancel?(); await a.agent?.abort(); return }
         // not driving: parked or waiting. End it here.
         guard let r = try? journal.run(id: run.raw), r.state == .running || r.state == .parked else { lock.withLock { _ = aborting.remove(run.raw) }; return }
         await mutex.withLock { await self.abortIdle(r) }

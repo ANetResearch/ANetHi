@@ -124,7 +124,9 @@ public actor Agent {
     // MARK: control
 
     /// Cancels the current run (pi AbortController). Queues are not cleared.
-    public func abort() { activeTask?.cancel() }
+    /// An abort that arrives before the run has started (the kernel's quiesce can race the first `prompt`) is latched and applied at start.
+    public func abort() { if let t = activeTask { t.cancel() } else { abortLatched = true } }
+    private var abortLatched = false
 
     public func waitForIdle() async {
         guard activeTask != nil else { return }
@@ -195,6 +197,7 @@ public actor Agent {
             }
         }
         activeTask = task
+        if abortLatched { abortLatched = false; task.cancel() }
         await task.value
         finishRun()
     }
