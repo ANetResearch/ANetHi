@@ -372,6 +372,10 @@ private struct Rig {
         let time = FakeBackgroundTime(remaining: 30)
         let host = WakeHost(runtime: r.runtime, poll: PollLoop(runtime: r.runtime), time: time, settings: r.settings)
         await host.scenePhaseChanged(.active)?.value
+        // The poll loop's first (full foreground) wake runs on its own task: let it finish before the scene goes to the
+        // background, otherwise it races the grace drain for the last entry of drainCalls.
+        for _ in 0..<200 where r.node.drainCalls.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        try? await Task.sleep(for: .milliseconds(50))
         #expect(host.scenePhaseChanged(.inactive) == nil)
         #expect(time.begun.isEmpty && !r.engine.calls.contains("quiesce"))
         let t = host.scenePhaseChanged(.background)
