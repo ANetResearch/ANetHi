@@ -12,7 +12,7 @@ public struct ShInputOTP: View {
         ZStack {
             TextField("", text: $value)
                 .keyboardType(.numberPad).textContentType(.oneTimeCode).focused($focused)
-                .opacity(0.01).frame(width: 1, height: 1)
+                .foregroundStyle(.clear).tint(.clear).opacity(0.02).frame(width: 1, height: 1).clipped()
                 .onChange(of: value) { _, v in
                     let clean = String(v.filter(\.isNumber).prefix(length))
                     if clean != v { value = clean }

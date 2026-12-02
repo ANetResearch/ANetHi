@@ -9,10 +9,18 @@ public enum MorphSpring: Sendable {
 }
 
 /// 一对图标的变形计划（对齐后的采样点），按图标名对缓存。
+/// 旋转感知（规格 2.7 阶梯 1）：若把 `to` 绕图标中心（12, 12）转 −θ 后与 `from` 明显更近（chevron-down ↔ chevron-up 180°、
+/// chevron-right ↔ chevron-down 90°、plus ↔ x 45°），则 `to` 存成转回去的点，播放时整体再转 θ·t —— 图标「转过去」，而不是塌缩再展开。
+/// θ 取 45° 的倍数里最短的转向（同代价取绝对值小、正向优先）。
 struct MorphPlan: Sendable {
     struct Sub: Sendable { var from: [CGPoint]; var to: [CGPoint]; var closed: Bool }
     var subs: [Sub]
+    /// 弧度；`to` 已经按 −angle 转过。播放：`rotate(lerp(from, to, t), angle * t)`。
+    var angle: Double = 0
+    /// 对齐后的总平方距离（0 角度时的代价，测试用）。
+    var cost: Double = 0
     static let n = 64
+    static let centre = CGPoint(x: 12, y: 12)
 
     nonisolated(unsafe) private static var cache: [String: MorphPlan] = [:]
     private static let lock = NSLock()
@@ -26,17 +34,71 @@ struct MorphPlan: Sendable {
         return p
     }
 
+    /// 候选角度（度），按「更偏好」的顺序：0、+45、−45、+90、−90、+135、−135、180。
+    static let candidateDegrees: [Double] = [0, 45, -45, 90, -90, 135, -135, 180]
+
     private static func build(_ a: LucideIcon, _ b: LucideIcon) -> MorphPlan {
         let sa = a.subpaths.map { (sample($0), $0.closed) }
         let sb = b.subpaths.map { (sample($0), $0.closed) }
-        let m = max(sa.count, sb.count)
+        let base = aligned(sa, sb, degrees: 0)
+        var best = base
+        // 只有明显更好（代价 < 60 %）才旋转；候选里第一个满足且最低者胜出。
+        var bestScore = base.cost
+        for deg in candidateDegrees.dropFirst() {
+            let p = aligned(sa, sb, degrees: deg)
+            if p.cost < 0.6 * base.cost, p.cost < bestScore * 0.98 { best = p; bestScore = p.cost }
+        }
+        return best
+    }
+
+    static func rotate(_ pts: [CGPoint], by rad: Double) -> [CGPoint] {
+        guard rad != 0 else { return pts }
+        let c = cos(rad), s = sin(rad)
+        return pts.map { p in
+            let x = p.x - centre.x, y = p.y - centre.y
+            return CGPoint(x: centre.x + x * c - y * s, y: centre.y + x * s + y * c)
+        }
+    }
+
+    /// 把 `to` 转 −θ 之后做满射配对 + 方向 / 起点对齐。
+    private static func aligned(_ sa: [([CGPoint], Bool)], _ sb: [([CGPoint], Bool)], degrees: Double) -> MorphPlan {
+        let rad = degrees * .pi / 180
         var subs: [Sub] = []
-        for i in 0..<m {
-            // 满射配对：数量少的一方按比例重复（“细胞分裂”）。
-            let x = sa[min(sa.count - 1, i * sa.count / m)]
-            let y = sb[min(sb.count - 1, i * sb.count / m)]
+        var total = 0.0
+        // 配对（阶梯 3，基于代价）：每个子路径与质心最近的对方子路径配对；多出来的子路径与「自身质心处的一个点」配对——
+        // 即从无到有长出来 / 缩成一点消失，而不是把整个形状复制叠在一起（“细胞分裂”会糊成一团）。
+        func centroid(_ pts: [CGPoint]) -> CGPoint {
+            CGPoint(x: pts.reduce(0) { $0 + $1.x } / CGFloat(pts.count), y: pts.reduce(0) { $0 + $1.y } / CGFloat(pts.count))
+        }
+        func size(_ pts: [CGPoint]) -> Double {
+            let xs = pts.map(\.x), ys = pts.map(\.y)
+            return Double((xs.max()! - xs.min()!) + (ys.max()! - ys.min()!))
+        }
+        let ca = sa.map { centroid($0.0) }
+        let cb = sb.map { centroid($0.0) }
+        // 以较少的一侧为基准，按大小从大到小挑选最近的伙伴。
+        let aSmall = sa.count <= sb.count
+        let small = aSmall ? sa : sb, large = aSmall ? sb : sa
+        let cs = aSmall ? ca : cb, cl = aSmall ? cb : ca
+        var usedLarge = Set<Int>()
+        var pairs: [(Int?, Int?)] = []          // (a 的下标, b 的下标)
+        for i in small.indices.sorted(by: { size(small[$0].0) > size(small[$1].0) }) {
+            var bestJ = -1; var bestD = Double.infinity
+            for j in large.indices where !usedLarge.contains(j) {
+                let d = Double(hypot(cs[i].x - cl[j].x, cs[i].y - cl[j].y)) + 0.3 * abs(size(small[i].0) - size(large[j].0))
+                if d < bestD { bestD = d; bestJ = j }
+            }
+            usedLarge.insert(bestJ)
+            pairs.append(aSmall ? (i, bestJ) : (bestJ, i))
+        }
+        for j in large.indices where !usedLarge.contains(j) { pairs.append(aSmall ? (nil, j) : (j, nil)) }
+        pairs.sort { ($0.0 ?? 99, $0.1 ?? 99) < ($1.0 ?? 99, $1.1 ?? 99) }
+        for (ai, bi) in pairs {
+            let x: ([CGPoint], Bool) = ai.map { sa[$0] } ?? (Array(repeating: cb[bi!], count: n), sb[bi!].1)
+            let y: ([CGPoint], Bool) = bi.map { sb[$0] } ?? (Array(repeating: ca[ai!], count: n), sa[ai!].1)
             let closed = x.1 && y.1
-            var from = x.0, to = y.0
+            let from = x.0
+            let to = rotate(y.0, by: -rad)
             // 对齐：试反向 + 闭合环所有起点，取平方距离最小者。
             var best = Double.infinity
             var bestTo = to
@@ -50,16 +112,25 @@ struct MorphPlan: Sendable {
                         d += Double((p.x - q.x) * (p.x - q.x) + (p.y - q.y) * (p.y - q.y))
                         if d >= best { break }
                     }
-                    // 极小的旋转惩罚，偏向不转。
+                    // 极小的起点位移惩罚，偏向不转。
                     let score = d * (1 + 0.05 * Double(min(off, n - off)) / Double(n))
                     if score < best { best = score; bestTo = off == 0 ? t : (0..<n).map { t[($0 + off) % n] } }
                 }
             }
-            to = bestTo
-            if !x.1 && y.1 || x.1 && !y.1 { from = x.0 }
-            subs.append(Sub(from: from, to: to, closed: closed))
+            total += best
+            subs.append(Sub(from: from, to: bestTo, closed: closed))
         }
-        return MorphPlan(subs: subs)
+        return MorphPlan(subs: subs, angle: rad, cost: total)
+    }
+
+    /// 在进度 `t`（可越界）处的点：`rotate(lerp(from, to, t), angle · t)`。
+    func points(at t: Double) -> [[CGPoint]] {
+        subs.map { s in
+            let l = (0..<MorphPlan.n).map { j in
+                CGPoint(x: s.from[j].x + (s.to[j].x - s.from[j].x) * t, y: s.from[j].y + (s.to[j].y - s.from[j].y) * t)
+            }
+            return MorphPlan.rotate(l, by: angle * t)
+        }
     }
 
     /// 弧长等距采样 n 点（闭合：首尾不重复；开放：含两端）。
@@ -156,8 +227,9 @@ public struct MorphIcon: View {
         // 以起点采样点构造对齐：复用 MorphPlan 的配对/对齐，但起点用当前点。
         let plan = MorphPlan.make(shown, target)
         var from = [[CGPoint]](), to = [[CGPoint]](), closed = [Bool]()
+        var angle = 0.0
         if flight == nil {
-            from = plan.subs.map(\.from); to = plan.subs.map(\.to); closed = plan.subs.map(\.closed)
+            from = plan.subs.map(\.from); to = plan.subs.map(\.to); closed = plan.subs.map(\.closed); angle = plan.angle
         } else {
             // 打断：把当前点按子路径数补齐，再对每条做对齐到新目标。
             let tgt = target.subpaths.map { MorphPlan.sample($0) }
@@ -190,9 +262,10 @@ public struct MorphIcon: View {
                 x += v * h
             }
             cur = (0..<from.count).map { i in
-                (0..<MorphPlan.n).map { j in
+                let l = (0..<MorphPlan.n).map { j in
                     CGPoint(x: from[i][j].x + (to[i][j].x - from[i][j].x) * x, y: from[i][j].y + (to[i][j].y - from[i][j].y) * x)
                 }
+                return MorphPlan.rotate(l, by: angle * x)
             }
             flight = cur
             if abs(x - 1) < 0.0005 && abs(v) < 0.01 { break }
@@ -223,12 +296,7 @@ public struct MorphIconFrame: View {
     }
     public var body: some View {
         let plan = MorphPlan.make(from, to)
-        let pts: [[CGPoint]] = plan.subs.map { s in
-            (0..<MorphPlan.n).map { j in
-                CGPoint(x: s.from[j].x + (s.to[j].x - s.from[j].x) * progress, y: s.from[j].y + (s.to[j].y - s.from[j].y) * progress)
-            }
-        }
-        MorphShape(subs: pts, closed: plan.subs.map(\.closed))
+        MorphShape(subs: plan.points(at: progress), closed: plan.subs.map(\.closed))
             .stroke(style: StrokeStyle(lineWidth: 2 * size / 24, lineCap: .round, lineJoin: .round))
             .frame(width: size, height: size)
     }

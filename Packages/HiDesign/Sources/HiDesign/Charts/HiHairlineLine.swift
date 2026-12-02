@@ -1,34 +1,90 @@
+import Charts
+import HiCore
 import SwiftUI
 
-/// Hairline Line F2：0.6 pt 细线 + 周末空心点；水平 0.5 pt 网格，无坐标轴。
+/// Hairline Line F2：Swift Charts 0.6 pt 细线 + 周末空心点；水平 0.5 pt 网格，无坐标轴线、无刻度。
+/// 揭示：从左到右 500 ms smooth-out（遮罩，等价于 trim）；按住并拖动选点 → 竖线 + `ShTooltip`，松手后钉住 2 s。
 public struct HiHairlineLine: View {
     let points: [(Date, Double)]
     let hollowWeekends: Bool
+    @State private var selected: Date?
+    @State private var pinned: Date?
+    @State private var unpin: Task<Void, Never>?
     public init(points: [(Date, Double)], hollowWeekends: Bool = true) { self.points = points; self.hollowWeekends = hollowWeekends }
+
+    private var shown: (Date, Double)? {
+        guard let d = pinned ?? selected else { return nil }
+        return points.min { abs($0.0.timeIntervalSince(d)) < abs($1.0.timeIntervalSince(d)) }
+    }
+
     public var body: some View {
-        Canvas { ctx, size in
-            guard points.count > 1, let lo = points.map(\.1).min(), let hi = points.map(\.1).max() else { return }
-            let span = max(hi - lo, 1e-9)
-            func pt(_ i: Int) -> CGPoint {
-                CGPoint(x: size.width * CGFloat(i) / CGFloat(points.count - 1), y: size.height - 4 - (size.height - 8) * CGFloat((points[i].1 - lo) / span))
-            }
-            for k in 0...2 {
-                var g = Path(); let y = size.height * CGFloat(k) / 2
-                g.move(to: CGPoint(x: 0, y: y)); g.addLine(to: CGPoint(x: size.width, y: y))
-                ctx.stroke(g, with: .color(Color.sh.border), lineWidth: HiChartTokens.grid)
-            }
-            var line = Path(); line.move(to: pt(0))
-            for i in 1..<points.count { line.addLine(to: pt(i)) }
-            ctx.stroke(line, with: .color(HiChartTokens.ladder(0)), lineWidth: HiChartTokens.hairline)
-            if hollowWeekends {
-                for i in points.indices where Calendar.current.isDateInWeekend(points[i].0) {
-                    let r = CGRect(x: pt(i).x - 2.5, y: pt(i).y - 2.5, width: 5, height: 5)
-                    ctx.fill(Path(ellipseIn: r), with: .color(Color.sh.background))
-                    ctx.stroke(Path(ellipseIn: r), with: .color(HiChartTokens.ladder(0)), lineWidth: HiChartTokens.hairline)
+        HiReveal { p, _ in
+            chart.mask(alignment: .leading) { GeometryReader { g in Rectangle().frame(width: g.size.width * p) } }
+        }
+        .frame(height: 112)
+        .accessibilityChartDescriptor(HairlineDescriptor(points: points))
+    }
+
+    private var chart: some View {
+        let ink = HiChartTokens.ladder(0)
+        return Chart {
+            ForEach(Array(points.enumerated()), id: \.offset) { _, pt in
+                LineMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
+                    .lineStyle(StrokeStyle(lineWidth: HiChartTokens.hairline, lineCap: .round, lineJoin: .round))
+                    .foregroundStyle(ink)
+                if hollowWeekends, Calendar.current.isDateInWeekend(pt.0) {
+                    PointMark(x: .value("Day", pt.0, unit: .day), y: .value("Value", pt.1))
+                        .symbol {
+                            Circle().fill(Color.sh.background).overlay(Circle().strokeBorder(ink, lineWidth: HiChartTokens.hairline)).frame(width: 5, height: 5)
+                        }
                 }
             }
+            if let s = shown {
+                RuleMark(x: .value("Day", s.0, unit: .day))
+                    .lineStyle(StrokeStyle(lineWidth: HiChartTokens.grid))
+                    .foregroundStyle(Color.sh.mutedForeground)
+                    .annotation(position: .top, spacing: 4, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
+                        ShTooltip(s.0.formatted(.dateTime.day().month(.abbreviated).locale(.hi)) + " · " + HiChartFormat.plain(s.1))
+                    }
+            }
         }
-        .frame(height: 96)
-        .accessibilityHidden(true)
+        .chartXSelection(value: $selected)
+        .chartYScale(domain: .automatic(includesZero: false))
+        .chartPlotStyle { $0.background(.clear) }
+        .chartYAxis {
+            AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { _ in
+                AxisGridLine(stroke: StrokeStyle(lineWidth: HiChartTokens.grid)).foregroundStyle(Color.sh.border)
+            }
+        }
+        .chartXAxis {
+            AxisMarks(values: .automatic(desiredCount: 3)) { _ in
+                AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(.hi), anchor: .top)
+                    .font(.sh(.xs, .semibold)).foregroundStyle(Color.sh.mutedForeground)
+            }
+        }
+        .onChange(of: selected) { _, new in
+            if let new { unpin?.cancel(); pinned = nil; _ = new; Haptics.select() }
+            else if let last = shown?.0 {
+                pinned = last
+                unpin?.cancel()
+                unpin = Task { try? await Task.sleep(for: .seconds(2)); if !Task.isCancelled { pinned = nil } }
+            }
+        }
     }
+}
+
+private struct HairlineDescriptor: AXChartDescriptorRepresentable {
+    let points: [(Date, Double)]
+    func makeChartDescriptor() -> AXChartDescriptor {
+        let xs = points.map { $0.0.timeIntervalSince1970 }
+        let ys = points.map(\.1)
+        let x = AXNumericDataAxisDescriptor(title: "Day", range: (xs.min() ?? 0)...(xs.max() ?? 1), gridlinePositions: []) { v in
+            Date(timeIntervalSince1970: v).formatted(.dateTime.day().month(.abbreviated))
+        }
+        let y = AXNumericDataAxisDescriptor(title: "Value", range: (ys.min() ?? 0)...(ys.max() ?? 1), gridlinePositions: []) { HiChartFormat.plain($0) }
+        let series = AXDataSeriesDescriptor(name: "Series", isContinuous: true,
+                                            dataPoints: points.map { AXDataPoint(x: $0.0.timeIntervalSince1970, y: $0.1) })
+        return AXChartDescriptor(title: "", summary: nil, xAxis: x, yAxis: y, additionalAxes: [], series: [series])
+    }
+    func updateChartDescriptor(_ descriptor: AXChartDescriptor) {}
 }

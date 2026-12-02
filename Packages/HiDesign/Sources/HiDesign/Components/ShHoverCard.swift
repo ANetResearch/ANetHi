@@ -37,46 +37,60 @@ private struct ShHoverCardModifier<Card: View>: ViewModifier {
     let anchorID: String
     let card: () -> Card
     @State private var anchors: [String: CGRect] = [:]
-    @State private var cardHeight: CGFloat = 120
+    @Environment(\.accessibilityReduceMotion) private var reduce
     func body(content: Content) -> some View {
         content
             .onPreferenceChange(ShHoverAnchorKey.self) { anchors = $0 }
             .overlay {
-                if isPresented, let a = anchors[anchorID] {
-                    ShHoverCard(isPresented: $isPresented, anchor: a, content: card)
+                ZStack {
+                    if isPresented, let a = anchors[anchorID] {
+                        ShHoverCard(isPresented: $isPresented, anchor: a, content: card)
+                    }
                 }
+                .animation(reduce ? nil : Motion.td.smoothOut(isPresented ? Motion.td.quick : Motion.td.micro), value: isPresented)
             }
     }
 }
 
-/// shadcn HoverCard：w-72 p-4、`popover`、`border`、`shadow-md`、半径 md。全屏透明层接外点关闭。
+/// shadcn HoverCard：w-72 p-4、`popover`、`border`、`shadow-md`、半径 md。窗口级叠层，全屏透明层接外点 / 拖动关闭。
+/// 动效 Tooltip 17：进 150 ms（scale .98，起点在锚点）、出 50 ms；卡片内容 `ShHoverCardPanel` 也供画廊直接绘制。
 public struct ShHoverCard<Content: View>: View {
     @Binding var isPresented: Bool
     let anchor: CGRect
     let content: Content
     @State private var height: CGFloat = 120
+    @Environment(\.accessibilityReduceMotion) private var reduce
     public init(isPresented: Binding<Bool>, anchor: CGRect, @ViewBuilder content: () -> Content) {
         self._isPresented = isPresented; self.anchor = anchor; self.content = content()
     }
     public var body: some View {
-        GeometryReader { g in
-            let origin = g.frame(in: .global).origin
-            let placed = ShHoverCardPlacement.frame(anchor: anchor.offsetBy(dx: -origin.x, dy: -origin.y), cardHeight: height, container: g.size, topInset: g.safeAreaInsets.top)
+        ShWindowSpace { win, insets in
+            let placed = ShHoverCardPlacement.frame(anchor: anchor, cardHeight: height, container: win, topInset: insets.top)
+            let ox = min(1, max(0, (anchor.midX - placed.frame.minX) / ShHoverCardPlacement.width))
             ZStack(alignment: .topLeading) {
                 Color.clear.contentShape(.rect).onTapGesture { isPresented = false }
                     .gesture(DragGesture(minimumDistance: 4).onChanged { _ in isPresented = false })
-                content
-                    .padding(16)
-                    .frame(width: ShHoverCardPlacement.width, alignment: .leading)
-                    .background(Color.sh.popover, in: RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous))
-                    .overlay(RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous).strokeBorder(Color.sh.border))
-                    .shShadow(.md)
-                    .background(GeometryReader { c in Color.clear.onAppear { height = c.size.height }.onChange(of: c.size.height) { _, h in height = h } })
+                    .accessibilityHidden(true)
+                ShHoverCardPanel { content }
+                    .shReadSize { height = $0.height }
+                    .transition(reduce ? .opacity : .scale(scale: Motion.td.scale98, anchor: UnitPoint(x: ox, y: placed.above ? 1 : 0)).combined(with: .opacity))
                     .offset(x: placed.frame.minX, y: placed.frame.minY)
-                    .transition(.blurFade(blur: Motion.td.blur2, dy: 0, scale: Motion.td.scale98))
             }
         }
-        .ignoresSafeArea()
         .registersOverlay()
+    }
+}
+
+/// 卡片本体（w 288、p 16）。
+public struct ShHoverCardPanel<Content: View>: View {
+    let content: Content
+    public init(@ViewBuilder content: () -> Content) { self.content = content() }
+    public var body: some View {
+        let shape = RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous)
+        VStack(alignment: .leading, spacing: 12) { content }
+            .padding(16)
+            .frame(width: ShHoverCardPlacement.width, alignment: .leading)
+            .background { shape.fill(Color.sh.popover).shShadow(.md) }
+            .overlay(shape.strokeBorder(Color.sh.border))
     }
 }

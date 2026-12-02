@@ -69,9 +69,4 @@ import Testing
     #expect(!HiStampKind.done.inverted)
 }
 
-// MARK: - 计时格式
-
-@Test func clockFormat() {
-    #expect(HiTimeFormat.clock(47) == "00:47")
-    #expect(HiTimeFormat.clock(3723) == "1:02:03")
-}
+// （v2 `HiTimeFormat.clock` 测试已随该类型删除，WP1 清理。）

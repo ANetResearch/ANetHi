@@ -12,10 +12,11 @@ public struct ShToggleGroup<T: Hashable>: View {
     public init(selection: Binding<T>, items: [(T, String, LucideIcon?)], variant: ShToggleVariant = .outline, size: ShToggleSize = .sm) {
         self._selection = selection; self.items = items; self.variant = variant; self.size = size
     }
+    @Namespace private var ns
     public var body: some View {
         ShToggleGroupLayout(variant: variant, size: size, count: items.count) { i in
             let it = items[i]
-            segment(label: it.1, icon: it.2, on: it.0 == selection) {
+            segment(label: it.1, icon: it.2, on: it.0 == selection, ns: ns) {
                 guard it.0 != selection else { return }
                 Haptics.select()
                 Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { selection = it.0 }
@@ -36,7 +37,7 @@ public struct ShToggleGroupMulti<T: Hashable>: View {
     public var body: some View {
         ShToggleGroupLayout(variant: variant, size: size, count: items.count) { i in
             let it = items[i]
-            segment(label: it.1, icon: it.2, on: selection.contains(it.0)) {
+            segment(label: it.1, icon: it.2, on: selection.contains(it.0), ns: nil) {
                 Haptics.select()
                 Motion.animate(Motion.td.smoothOut(Motion.td.fast)) {
                     if selection.contains(it.0) { selection.remove(it.0) } else { selection.insert(it.0) }
@@ -46,7 +47,7 @@ public struct ShToggleGroupMulti<T: Hashable>: View {
     }
 }
 
-private func segment(label: String, icon: LucideIcon?, on: Bool, action: @escaping () -> Void) -> some View {
+private func segment(label: String, icon: LucideIcon?, on: Bool, ns: Namespace.ID?, action: @escaping () -> Void) -> some View {
     Button(action: action) {
         HStack(spacing: 6) {
             if let icon { Icon(icon, size: 14) }
@@ -56,7 +57,12 @@ private func segment(label: String, icon: LucideIcon?, on: Bool, action: @escapi
         .foregroundStyle(on ? Color.sh.accentForeground : Color.sh.foreground)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 44)
-        .background(on ? Color.sh.accent : .clear)
+        .background {
+            if on {
+                if let ns { Color.sh.accent.matchedGeometryEffect(id: "toggle-sel", in: ns) }      // Tabs sliding 16
+                else { Color.sh.accent }
+            }
+        }
         .contentShape(.rect)
     }
     .buttonStyle(.plain)

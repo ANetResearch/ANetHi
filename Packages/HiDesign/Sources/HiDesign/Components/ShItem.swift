@@ -25,9 +25,11 @@ public struct ShItem<Content: View>: View {
     let variant: ShItemVariant
     let size: ShItemSize
     let action: (() -> Void)?
+    let inset: Bool
     let content: Content
-    public init(variant: ShItemVariant = .default, size: ShItemSize = .default, action: (() -> Void)? = nil, @ViewBuilder content: () -> Content) {
-        self.variant = variant; self.size = size; self.action = action; self.content = content()
+    /// `inset: false`：不加内边距（放进已有 p-4 的 HoverCard / Drawer 里时用）。
+    public init(variant: ShItemVariant = .default, size: ShItemSize = .default, action: (() -> Void)? = nil, inset: Bool = true, @ViewBuilder content: () -> Content) {
+        self.variant = variant; self.size = size; self.action = action; self.inset = inset; self.content = content()
     }
     public var body: some View {
         if let action {
@@ -38,7 +40,7 @@ public struct ShItem<Content: View>: View {
         let shape = RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous)
         return HStack(alignment: .center, spacing: size.gap) { content }
             .environment(\.shItemSize, size)
-            .padding(.vertical, size.vPad).padding(.horizontal, size.hPad)
+            .padding(.vertical, inset ? size.vPad : 0).padding(.horizontal, inset ? size.hPad : 0)
             .frame(maxWidth: .infinity, minHeight: 44, alignment: .leading)
             .background(variant == .muted ? Color.sh.muted.opacity(0.5) : Color.clear, in: shape)
             .overlay { if variant == .outline { shape.strokeBorder(Color.sh.border, lineWidth: 1) } }

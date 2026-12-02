@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 // shadcn Sidebar（规格 2.6 / 7.1）。覆盖式 288 宽左侧面板：页面不重排，只平移 +16 并被遮罩盖住。
 // 一个共享 `progress`（0…1）驱动面板偏移、遮罩、视差和触发器图标变形。
@@ -37,6 +38,8 @@ public struct ShSidebarProvider<Content: View>: View {
                 guard abs(progress - target) > 0.001 else { return }
                 if reduce { withAnimation(Motion.td.smoothOut(Motion.td.quick)) { progress = target } }
                 else { withAnimation(Motion.td.smoothOut(open ? Motion.td.slow : Motion.td.medium)) { progress = target } }
+                // 打开时把 VoiceOver 焦点交给面板；关闭后由触发器接回（规格 7.7）。
+                UIAccessibility.post(notification: .screenChanged, argument: nil)
             }
     }
 }
@@ -46,6 +49,7 @@ public struct ShSidebarInset<Content: View>: View {
     @Environment(\.shSidebar) private var ctx
     @Environment(\.colorScheme) private var scheme
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.accessibilityReduceTransparency) private var solid
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
     public var body: some View {
@@ -55,7 +59,7 @@ public struct ShSidebarInset<Content: View>: View {
             .background(Color.sh.background)
             .offset(x: reduce ? 0 : ShSidebarContext.parallax * p)
             .overlay {
-                Color.black.opacity((scheme == .dark ? 0.6 : 0.5) * p)
+                Color.black.opacity((solid || scheme == .dark ? 0.6 : 0.5) * p)          // 降低透明度：遮罩固定 60 %
                     .ignoresSafeArea()
                     .allowsHitTesting(p > 0.01)
                     .onTapGesture { ctx?.isOpen.wrappedValue = false }
@@ -79,6 +83,10 @@ public struct ShSidebar<Content: View>: View {
         }
         .allowsHitTesting(p > 0.01)
         .accessibilityHidden(p < 0.01)
+        .accessibilityAction(.escape) { ctx?.isOpen.wrappedValue = false }
+        .background {                                                        // 外接键盘：Esc 关闭（Cmd+B 在触发器上）
+            if p > 0.5 { Button("") { ctx?.isOpen.wrappedValue = false }.keyboardShortcut(.escape, modifiers: []).opacity(0).accessibilityHidden(true) }
+        }
     }
 }
 
@@ -151,7 +159,7 @@ public struct ShSidebarMenuButton: View {
                 Text(title).font(.custom(isActive ? "Geist-Medium" : "Geist-Regular", size: 15, relativeTo: .body))
                 Spacer(minLength: 0)
             }
-            .foregroundStyle(isActive ? Color.sh.sidebarForeground : Color.sh.sidebarForeground.opacity(0.8))
+            .foregroundStyle(isActive ? Color.sh.sidebarForeground : Color.sh.mutedForeground)
             .padding(.horizontal, 8)
             .frame(minHeight: 32)
             .background(isActive ? Color.sh.sidebarAccent : .clear, in: RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous))
