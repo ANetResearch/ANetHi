@@ -58,5 +58,6 @@ struct ANetHiApp: App {
         HiDesign.bootstrap()
         SpeechLanguage.bootstrapIfNeeded()     // 首次启动、引导之前：由系统/键盘语言推断一次语音语言并持久化（§10.5）
         HiShortcuts.updateAppShortcutParameters()
+        LanguageSurfaces.start()      // 切换界面语言后重载小组件 / 控件 / 实时活动（§10.4）
     }
 }
