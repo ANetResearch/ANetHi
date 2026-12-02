@@ -6,6 +6,9 @@ public struct CommandTexts: Sendable {
     public var queuedNote = "Not on ANet yet · queued, will send once paired"
     public var resultNote: @Sendable (_ agent: String) -> String = { "From \($0) Agent · saved to memory" }
     public var suggestAlways = "You always allow this kind of request · allow it for this task?"
+    public var handedNote = "Handed to the network"
+    public var deliveredNote = "Delivered"
+    public var notAcceptingNote = "Your computer has not accepted this phone yet."
     public var failedNote = "Didn't finish · retry or hand it to another agent"
     public var authReason = "Confirm autopilot for this task"
     public init() {}
@@ -35,6 +38,7 @@ public final class CommandHub: CommandCenter {
     /// 某些日子的流需要重新投影（任务/审批/结果落在这些日子）。AppModel 在这里接 `noteStore.refresh(days:)`。
     @ObservationIgnored public var onChange: (([Date]) -> Void)?
 
+    @ObservationIgnored var approvalObserver: (any ApprovalDecisionObserver)?     // ApprovalHooks.swift
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var remoteToLocal: [RemoteTaskID: String] = [:]
@@ -258,7 +262,9 @@ public final class CommandHub: CommandCenter {
             a.state = .denied; a.scope = .once; a.decidedAt = now
             try? vault.upsert(a)
             try? await client.decide(a.id, .deny)
-            afterDecision(a); return .applied(.denied)
+            afterDecision(a)
+            await approvalObserver?.approvalDecided(id: a.id, allow: false, scope: .once)
+            return .applied(.denied)
         }
 
         if ApprovalPolicy.requiresHold(a) && channel != .inApp { return .refused(.needsHold) }
@@ -287,6 +293,7 @@ public final class CommandHub: CommandCenter {
         }
         afterDecision(a)
         maybeSuggest(after: a)
+        await approvalObserver?.approvalDecided(id: a.id, allow: true, scope: scope)
         return .applied(.allowed)
     }
 
@@ -364,6 +371,18 @@ public final class CommandHub: CommandCenter {
             }
             t.steps = t.steps.map { var s = $0; if s.state == .running || s.state == .waiting { s.state = .failed }; return s }
             save(t)
+        case .inbound(let t):
+            Task { [weak self] in await self?.registerInbound(t, agentName: t.fromName) }
+        case .delivery(let rid, let state):
+            // Delivery of an outbound task (spec 5.4). Rows only gain a step line; the task state is untouched.
+            guard let id = local(rid), var t = task(id) else { return }
+            let (title, step): (String, TaskStep.State) = switch state {
+            case .handedToHub: (texts.handedNote, .done)
+            case .delivered: (texts.deliveredNote, .done)
+            case .refused(let reason): (reason == "not_accepting" ? texts.notAcceptingNote : texts.failedNote, .failed)
+            }
+            if let i = t.steps.firstIndex(where: { $0.title == title }) { t.steps[i].state = step } else { t.steps.append(TaskStep(title: title, state: step)) }
+            save(t)
         }
         reload()
     }
@@ -375,6 +394,7 @@ public final class CommandHub: CommandCenter {
         a = cur; a.state = .allowed; a.scope = scope; a.decidedAt = clock()
         try? vault.upsert(a)
         afterDecision(a)
+        await approvalObserver?.approvalDecided(id: a.id, allow: true, scope: scope)
     }
 
     private func local(_ remote: RemoteTaskID) -> String? { remoteToLocal[remote] ?? (task(remote) != nil ? remote : nil) }
@@ -413,7 +433,7 @@ public final class CommandHub: CommandCenter {
         save(t)
     }
 
-    private func save(_ t: TaskRecord) {
+    func save(_ t: TaskRecord) {
         var t = t
         t.updatedAt = clock()
         try? vault.upsert(t)

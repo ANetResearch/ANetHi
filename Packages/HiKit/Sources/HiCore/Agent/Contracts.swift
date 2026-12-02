@@ -81,6 +81,8 @@ public enum ANetEvent: Sendable {
     case approvalRequested(ApprovalRecord)
     case finished(taskID: String, resultMemoryID: String?)
     case failed(taskID: String, reason: String)
+    case inbound(InboundTask)                                    // a peer asked this phone to do something
+    case delivery(taskID: String, DeliveryState)
 }
 
 public enum ANetError: Error, Sendable, Equatable { case notPaired, unavailable, rejected(String) }

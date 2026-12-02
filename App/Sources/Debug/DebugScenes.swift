@@ -116,6 +116,7 @@ enum DebugScenes {
         V4MenuScenes.register()       // WP3
         V4PageScenes.register()       // WP3
         V4GalleryScenes.register()    // WP1
+        V4NodeScenes.register()       // WP-C
         register(name: "stub-root") { _ in }
     }
 

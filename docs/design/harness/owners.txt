@@ -1,0 +1,106 @@
+# <WP> <glob>. Machine-checked by scripts/check-owners.sh <WP> <base>. Source: 00-spec.md sections 8.1-8.5, 8.7.
+# `**` any depth, `*` within one path segment. Add lines only through the lead.
+
+# WP0 - contract (8.1). After merge the contract is frozen; changes go through requests-wp0.md.
+wp0 Packages/ANetKit/**
+wp0 Packages/HiKit/Package.swift
+wp0 Packages/HiKit/Sources/HiAgentCore/Placeholder.swift
+wp0 Packages/HiKit/Sources/HiAgent/Placeholder.swift
+wp0 Packages/HiKit/Tests/HiAgentCoreTests/**
+wp0 Packages/HiKit/Tests/HiAgentTests/**
+wp0 Packages/HiKit/Sources/HiCore/Agent/NodeContracts.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/HarnessContracts.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/HarnessResidency.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/ApprovalHooks.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/Fakes.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/Contracts.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/CommandHub.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/DemoANetClient.swift
+wp0 Packages/HiKit/Sources/HiCore/Agent/UnpairedANetClient.swift
+wp0 Packages/HiKit/Sources/HiCore/HiPaths.swift
+wp0 Packages/HiKit/Sources/HiCore/Stream/TaskRecord+Harness.swift
+wp0 Packages/HiKit/Tests/HiCoreTests/NodeContractsTests.swift
+wp0 Packages/HiKit/Tests/HiCoreTests/ContractFreezeTests.swift
+wp0 App/PrivacyInfo.xcprivacy
+wp0 project.yml
+wp0 App/Sources/Session/V4Strings.swift
+wp0 App/Resources/V4Node.xcstrings
+wp0 App/Sources/Debug/DebugScenes.swift
+wp0 App/Sources/Debug/V4NodeScenes.swift
+wp0 ANetHiTests/**
+wp0 scripts/lint-copy.sh
+wp0 scripts/mac.sh
+wp0 scripts/anet-rig.sh
+wp0 scripts/check-deps.sh
+wp0 scripts/check-owners.sh
+wp0 scripts/lint-bg.sh
+wp0 docs/design/harness/00-spec.md
+wp0 docs/design/harness/owners.txt
+wp0 docs/design/harness/requests-*.md
+
+# WP-A - ANetKit (8.2)
+wp-a Packages/ANetKit/**
+wp-a tools/anetvec/**
+wp-a scripts/sync-vectors.sh
+wp-a scripts/gen-vectors.sh
+wp-a scripts/cross-check.sh
+wp-a scripts/interop.sh
+wp-a scripts/anet-invite.sh
+wp-a docs/design/harness/10a-spikes.md
+wp-a docs/design/harness/requests-a.md
+
+# WP-B - pi kernel (8.3)
+wp-b Packages/HiKit/Sources/HiAgentCore/**
+wp-b Packages/HiKit/Sources/HiAgent/**
+wp-b Packages/HiKit/Tests/HiAgentCoreTests/**
+wp-b Packages/HiKit/Tests/HiAgentTests/**
+wp-b Packages/HiKit/Package.swift
+wp-b tools/pi-golden/**
+wp-b Packages/HiKit/Sources/HiCore/Privacy.swift
+wp-b Packages/HiKit/Sources/HiLLM/ChatClient.swift
+wp-b Packages/HiKit/Tests/HiCoreTests/PrivacyRestoreTests.swift
+wp-b docs/design/harness/12a-deepseek-probe.md
+wp-b docs/design/harness/requests-b.md
+
+# WP-C - resident runtime, app wiring, UI surfaces (8.4)
+wp-c App/Sources/Harness/**
+wp-c App/Sources/Intents/DrainMailboxIntent.swift
+wp-c App/Sources/ANetHiApp.swift
+wp-c App/Sources/Command/CommandBootstrap.swift
+wp-c App/Sources/LiveActivityBridge.swift
+wp-c App/Sources/SelfTest.swift
+wp-c App/Sources/Pages/AgentsPage.swift
+wp-c App/Sources/Pages/AppSettingsPage.swift
+wp-c App/Sources/Pages/TasksPage.swift
+wp-c App/Sources/Pages/ApprovalsPage.swift
+wp-c App/Sources/Pages/NodeDrawer.swift
+wp-c App/Sources/Pages/HubDrawer.swift
+wp-c App/Sources/Pages/BackgroundDrawer.swift
+wp-c App/Sources/Pages/Drawers.swift
+wp-c App/Sources/Menu/MenuSidebar.swift
+wp-c App/Resources/V4Node.xcstrings
+wp-c App/Sources/Debug/V4NodeScenes.swift
+wp-c ANetHiTests/**
+wp-c docs/design/harness/pr-notes-c.md
+wp-c docs/design/harness/requests-c.md
+
+# WP-UI - Track UI on main (8.5). The six C2 files are WP-UI's first and WP-C's after the merge into harness/resident-node (8.5 exception).
+wp-ui Packages/HiDesign/**
+wp-ui App/Sources/Home/**
+wp-ui App/Sources/Menu/**
+wp-ui App/Sources/Pages/**
+wp-ui App/Sources/Note/**
+wp-ui App/Sources/Composer/**
+wp-ui App/Sources/Debug/ImeSelfTest*.swift
+wp-ui App/Sources/Debug/V4GalleryScenes.swift
+wp-ui App/Sources/Debug/V4HomeScenes.swift
+wp-ui App/Sources/Debug/V4PageScenes.swift
+wp-ui App/Sources/Debug/V4MenuScenes.swift
+wp-ui App/Resources/V4Home.xcstrings
+wp-ui App/Resources/V4Menu.xcstrings
+wp-ui App/Resources/V4Pages.xcstrings
+wp-ui scripts/lint-ui.sh
+wp-ui scripts/lint-icons.sh
+wp-ui scripts/shots.sh
+wp-ui docs/design/harness/16-track-ui-notes.md
+wp-ui docs/design/harness/requests-ui.md
