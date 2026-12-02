@@ -1,0 +1,66 @@
+import Foundation
+
+/// WP-C (spec 4.1, 8.4): the switches of the resident runtime. Plain UserDefaults, no Keychain (nothing secret).
+/// `harness.enabled` is false by default in every build; a Release build with the default shows the app exactly as before:
+/// no task registered, nothing scheduled, `CommandBootstrap` keeps `UnpairedANetClient`.
+nonisolated struct HarnessSettings: @unchecked Sendable {
+    let defaults: UserDefaults
+
+    init(defaults: UserDefaults = .standard) { self.defaults = defaults }
+
+    static let shared = HarnessSettings()
+
+    enum Key {
+        static let enabled = "harness.enabled"
+        static let remind = "harness.remind"
+        static let emptyDrains = "harness.emptyDrains"
+        static let pairedCache = "harness.paired"
+        static let lastDrainAt = "harness.lastDrainAt"
+    }
+
+    /// The Release default. Not a build-setting: the only way to turn it on is the owner's switch (C2, Settings > Network).
+    static let defaultEnabled = false
+
+    /// Master switch. DEBUG builds also accept `-HiHarness 1|0` on the command line (and `-HiSimulateWake`, which implies 1).
+    var enabled: Bool {
+        get {
+            #if DEBUG
+            if let v = Self.launchArgument("-HiHarness") { return v == "1" }
+            if Self.launchArgument("-HiSimulateWake") != nil { return true }
+            #endif
+            return defaults.object(forKey: Key.enabled) as? Bool ?? Self.defaultEnabled
+        }
+        nonmutating set { defaults.set(newValue, forKey: Key.enabled) }
+    }
+
+    /// `bg.remind`: local notification when mail is waiting. Off by default; the permission is asked only when the user turns it on.
+    var remind: Bool {
+        get { defaults.object(forKey: Key.remind) as? Bool ?? false }
+        nonmutating set { defaults.set(newValue, forKey: Key.remind) }
+    }
+
+    /// Consecutive drains that found nothing (adaptive refresh interval, spec 4.1).
+    var emptyDrains: Int {
+        get { defaults.integer(forKey: Key.emptyDrains) }
+        nonmutating set { defaults.set(max(0, newValue), forKey: Key.emptyDrains) }
+    }
+
+    /// Cached "a peer was accepted": the answer needed while protected data is still locked (reading peers would fail then).
+    var pairedCache: Bool {
+        get { defaults.bool(forKey: Key.pairedCache) }
+        nonmutating set { defaults.set(newValue, forKey: Key.pairedCache) }
+    }
+
+    var lastDrainAt: Date? {
+        get { defaults.object(forKey: Key.lastDrainAt) as? Date }
+        nonmutating set { defaults.set(newValue, forKey: Key.lastDrainAt) }
+    }
+
+    #if DEBUG
+    static func launchArgument(_ name: String) -> String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: name) else { return nil }
+        return i + 1 < a.count ? a[i + 1] : ""
+    }
+    #endif
+}

@@ -7,6 +7,9 @@ import HiCore
 /// 夹具用 `FakeNodeControl` / `FakeHarnessEngine`；启动参数 `-HiDrawer node|hub|bg|pair`。
 @MainActor
 enum V4NodeScenes {
-    static func register() {}
+    static func register() {
+        // WP-C C1 (spec 7.4): wake(.refresh) against FakeNodeControl with 3 inbound tasks; prints HARNESSTEST PASS/FAIL lines.
+        DebugScenes.register(name: "harness-selftest") { _ in await HarnessSelfTest.run() }
+    }
 }
 #endif
