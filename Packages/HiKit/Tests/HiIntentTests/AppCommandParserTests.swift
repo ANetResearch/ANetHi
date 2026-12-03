@@ -7,6 +7,8 @@ import HiCore
         // 语言
         ("切换到中文", .setLanguage(.zhHans)),
         ("切换到英文", .setLanguage(.en)),
+        ("set the language to Chinese please", .setLanguage(.zhHans)),
+        ("switch the app to English", .setLanguage(.en)),
         ("换成英语", .setLanguage(.en)),
         ("请把语言改成简体中文", .setLanguage(.zhHans)),
         ("用中文界面", .setLanguage(.zhHans)),

@@ -8,6 +8,7 @@ import Foundation
 //     1. 个人偏置加到 mode 的 logit（logit = ln p，等价于 p * e^bias 再归一化）；
 //     2. 硬约束：stage = none 时 reply 不可能（重新归一化）；没有已配对电脑时 where = computer 不可能；
 //     3. p(top) >= 阈值(top) 就做 top；否则取前二里更安全的（recall, chat, note, remind, reply, app, task）。task 低于阈值永远不启动；
+//        猜测不会落在 app 上，除非文字能被命令解析器解析（app 的动作就是那条命令；解析不了的 app 只会变成一次对话，不如次选）；
 //     4. 手选永远赢（唯一例外：stage = none 时手选 reply 无对象，降为 chat）。
 //   ResolvedIntent       最终动作：模式、task 的去向（phone / computer / 排队待配对 / 不可用）、affirm 预选、是否是猜测。
 
@@ -107,7 +108,12 @@ public struct IntentPolicy: Sendable {
         var guess = false
         if top.probability < config.threshold(top.label) {
             guess = true
-            if let second = adjusted.second, config.rank(second.label) < config.rank(top.label) { chosen = second.label }
+            // 候选：去掉“解析不了的 app”（例：截图 + "save this"：task 0.49 / app 0.35 -> 原来猜成 app，结果只是一次对话，什么也没记下）。
+            let appOK = AppCommandParser.parse(context.text) != nil
+            let pool = adjusted.ranked.filter { $0.label != .app || appOK }
+            let first = pool.first?.label ?? top.label
+            chosen = first
+            if pool.count > 1, config.rank(pool[1].label) < config.rank(first) { chosen = pool[1].label }   // task 排在最后：低于阈值永远不启动
         }
         let predicted = chosen
 
