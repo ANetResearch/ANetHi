@@ -115,7 +115,8 @@ public enum AppCommandParser {
         let prefixes = ["切换到", "切换为", "切换成", "切到", "换成", "换到", "改成", "改为", "设置为", "设置成", "设为", "使用", "用",
                         "语言切换到", "语言切换为", "语言切换成", "语言改成", "语言改为", "语言设置为", "语言设为", "语言",
                         "界面切换到", "界面切换成", "界面改成", "界面语言切换到", "界面语言改成", "界面语言",
-                        "switch language to ", "change language to ", "set language to ", "switch to ", "change to ", "set to ", "use ", "language: ", "language "]
+                        "switch language to ", "change language to ", "set language to ", "switch the language to ", "change the language to ", "set the language to ",
+                        "switch the app to ", "change the app to ", "set the app to ", "switch to ", "change to ", "set to ", "use ", "language: ", "language "]
         guard let rest0 = dropPrefix(s, prefixes) else { return nil }
         var rest = dropSuffixes(rest0, ["界面", "语言", "版本", "版", "模式", "显示", "ui", "language", "mode"])
         rest = rest.trimmingCharacters(in: edgePunct)

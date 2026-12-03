@@ -38,6 +38,7 @@ final class IntentUITests: XCTestCase {
     private var modeWord: XCUIElement { app.buttons["home.mode"] }
     private var primary: XCUIElement { app.descendants(matching: .any)["home.primary"] }
     private var counts: String { (app.otherElements["debug.counts"].value as? String) ?? "" }
+    private var waiting: Int { Int(counts.split(separator: " ").first(where: { $0.hasPrefix("waiting=") })?.dropFirst(8) ?? "") ?? -1 }
     private var memories: Int { Int(counts.split(separator: " ").first(where: { $0.hasPrefix("memories=") })?.dropFirst(9) ?? "") ?? -1 }
 
     private func focusField() {
@@ -73,6 +74,17 @@ final class IntentUITests: XCTestCase {
         app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", text)).firstMatch
     }
 
+    /// 打开着的模式菜单（`mode.*`）每一行都不压住输入框里的字，也不在键盘下面。
+    private func assertMenuClearOfTextAndKeyboard(_ what: String, file: StaticString = #filePath, line: UInt = #line) {
+        let rows = app.buttons.matching(NSPredicate(format: "identifier BEGINSWITH 'mode.'")).allElementsBoundByIndex
+        XCTAssertFalse(rows.isEmpty, "\(what): no menu rows", file: file, line: line)
+        let field = app.textViews.firstMatch.frame
+        for r in rows where r.exists {
+            XCTAssertFalse(r.frame.intersects(field), "\(what): \(r.identifier) covers the text being written", file: file, line: line)
+            if keyboard.exists { XCTAssertFalse(r.frame.intersects(keyboard.frame), "\(what): \(r.identifier) sits under the keyboard", file: file, line: line) }
+        }
+    }
+
     private func keyboardGone(timeout: TimeInterval = 3) -> Bool {
         XCTWaiter().wait(for: [expectation(for: NSPredicate(format: "exists == false"), evaluatedWith: keyboard)], timeout: timeout) == .completed
     }
@@ -93,7 +105,7 @@ final class IntentUITests: XCTestCase {
         shot("chat-answer-not-saved")
         XCTAssertEqual(memories, before, "a chat answer must not be written to memory (\(counts))")
         XCTAssertTrue(keyboard.exists, "a conversational send keeps the keyboard")
-        XCTAssertTrue(element(containing: word("Answering", "回答中")).exists || element(containing: word("Not saved", "未保存")).exists)
+        XCTAssertTrue(element(containing: word("Just chatting", "只是聊聊")).exists || element(containing: word("Not saved", "未保存")).exists)
         // 点 Keep 才记下
         keep.tap()
         sleep(1)
@@ -106,7 +118,7 @@ final class IntentUITests: XCTestCase {
         expectMode(word("Remind", "提醒"))
         shot("mode-remind")
         tapSend()
-        XCTAssertTrue(element(containing: word("Reminder at", "提醒时间")).waitForExistence(timeout: 8), "the Trace line must say when the reminder is set")
+        XCTAssertTrue(element(containing: word("Reminder tomorrow at 8", "明天 8:00 提醒你")).waitForExistence(timeout: 8), "the Trace line must say when the reminder is set")
         shot("remind-set-line")
         XCTAssertEqual(memories, 1, "a reminder is kept as a to-do (\(counts))")
         XCTAssertTrue(keyboardGone(timeout: 4), "remind dismisses the keyboard")
@@ -162,6 +174,22 @@ final class IntentUITests: XCTestCase {
         shot("mode-reply")
     }
 
+    /// 规格 8.3：对审批说「可以」只把审批带到前台并预选，**从不**自己批准；批准仍要用户点。
+    func testReplyToAnApprovalNeverApprovesByItself() {
+        launch(fixture: "approval-low")
+        let before = waiting, mem = memories
+        XCTAssertGreaterThan(before, 0, "fixture has a waiting approval (\(counts))")
+        type("yes, go ahead", "可以")
+        expectMode(word("Reply", "回复"))
+        tapSend()
+        XCTAssertTrue(app.descendants(matching: .any)["approval.said"].waitForExistence(timeout: 8), "the approval must say what was heard and that nothing runs until a tap")
+        XCTAssertTrue(keyboardGone(timeout: 4), "a reply to an approval dismisses the keyboard: the next thing is a tap")
+        sleep(3)
+        XCTAssertEqual(waiting, before, "a typed reply must never approve by itself (\(counts))")
+        XCTAssertEqual(memories, mem, "a reply to an approval is not a note (\(counts))")
+        shot("reply-approval-waits")
+    }
+
     // MARK: 规格 9：模式词菜单
 
     func testTappingTheModeWordOpensTheMenuAndChoosingKeepKeepsIt() {
@@ -176,7 +204,8 @@ final class IntentUITests: XCTestCase {
         XCTAssertTrue(app.buttons["mode.task.phone"].exists, "Task · phone is listed")
         XCTAssertFalse(app.buttons["mode.reply"].exists, "Reply is not listed when the Stage is empty")
         XCTAssertTrue(keepItem.isHittable)
-        if keyboard.exists { XCTAssertFalse(keyboard.frame.intersects(keepItem.frame), "menu item sits under the keyboard") }
+        assertMenuClearOfTextAndKeyboard("mode menu")
+        XCTAssertTrue(app.buttons["mode.chat"].isSelected, "the current mode is checked in the menu")
         shot("mode-menu")
         keepItem.tap()
         expectMode(word("Keep", "记下"))
@@ -195,6 +224,7 @@ final class IntentUITests: XCTestCase {
         if !app.buttons["mode.note"].waitForExistence(timeout: 2.5) { primary.press(forDuration: 1.2) }
         XCTAssertTrue(app.buttons["mode.note"].waitForExistence(timeout: 4), "send menu did not open")
         XCTAssertTrue(app.buttons["mode.chat"].exists && app.buttons["mode.recall"].exists && app.buttons["mode.task.phone"].exists)
+        assertMenuClearOfTextAndKeyboard("send menu")
         shot("send-menu")
     }
 
@@ -215,6 +245,8 @@ final class IntentUITests: XCTestCase {
         let chat = app.buttons["mode.chat"]
         XCTAssertTrue(chat.waitForExistence(timeout: 4), "Change menu did not open")
         shot("change-menu")
+        sleep(5)                                  // 菜单开着时 5 秒窗口不关：菜单不能在手指下消失
+        XCTAssertTrue(chat.exists, "the Change menu must stay while it is open")
         chat.tap()
         // 撤销了记下（删掉那条），改走对话：回答出现，不再有记忆
         XCTAssertTrue(app.buttons["chat.keep"].waitForExistence(timeout: 12), "the chosen mode did not run")
@@ -256,8 +288,9 @@ final class IntentUITests: XCTestCase {
     func testFirstRunLineShowsOnEmptyHomeAndNotAfterTheFirstSend() {
         launch(fixture: "first-run", extra: [])
         let line = element(containing: word("Type anything", "随便写"))
-        // 夹具 first-run 有引导条，空 Home 的问候由 `empty` 夹具给：只在出现时断言消失
-        if line.waitForExistence(timeout: 4) { shot("first-run-line") }
+        // 新夹具库 = 还没发送过：空 Home 上一定有这一句
+        XCTAssertTrue(line.waitForExistence(timeout: 6), "the first-run line must show on an empty Home before the first send")
+        shot("first-run-line")
         type("hello there", "你好")
         tapSend()
         sleep(2)

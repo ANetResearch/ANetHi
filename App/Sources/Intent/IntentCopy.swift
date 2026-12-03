@@ -38,17 +38,38 @@ enum IntentCopy {
 
     // MARK: 发送之后的一行（规格 8.4）
 
-    static func time(_ d: Date) -> String {
-        d.formatted(.dateTime.weekday(.abbreviated).month(.defaultDigits).day().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(.hi))
+    /// 提醒时间说成话：「today at 3:00 PM」「tomorrow at 8:00 AM」「Friday at 9:00 AM」「Dec 12 at 9:00 AM」；
+    /// 中文「今天 15:00」「明天 8:00」「周五 9:00」「12月12日 9:00」。不说年份（一年内），不说秒。
+    static func time(_ d: Date, now: Date = Date(), calendar: Calendar = .current) -> String {
+        let locale = Locale.hi
+        let zh = locale.identifier.hasPrefix("zh")
+        var cal = calendar
+        cal.locale = locale
+        let base = Date.FormatStyle(locale: locale, calendar: cal, timeZone: cal.timeZone)
+        // 中文用 24 小时、不补零（「8:00」「15:00」）；英文跟随语言习惯（「8:00 AM」）。
+        let clock = zh ? "\(cal.component(.hour, from: d)):" + String(format: "%02d", cal.component(.minute, from: d))
+                       : d.formatted(base.hour().minute())
+        let days = cal.dateComponents([.day], from: cal.startOfDay(for: now), to: cal.startOfDay(for: d)).day ?? 99
+        let day: String
+        switch days {
+        case 0: day = V4.home("when.today")
+        case 1: day = V4.home("when.tomorrow")
+        case 2...6: day = d.formatted(base.weekday(zh ? .abbreviated : .wide))
+        default:
+            let sameYear = cal.component(.year, from: d) == cal.component(.year, from: now)
+            day = sameYear ? d.formatted(base.month(zh ? .defaultDigits : .abbreviated).day())
+                           : d.formatted(base.year().month(zh ? .defaultDigits : .abbreviated).day())
+        }
+        return V4.home("when.at", day, clock)
     }
 
     /// Trace / Stage 上说「发生了什么」的一句话。失败没有这一句（失败有自己的提示）。
     static func line(for o: IntentOutcome) -> V4Sentence? {
         switch o.kind {
         case .kept: return .home("intent.out.kept")
-        case .todo(.scheduled(let d)): return .home("intent.out.remind.at", .text(time(d)))
-        case .todo(.notificationsOff(let d)): return .home("intent.out.remind.off", .text(time(d)))
-        case .todo(.failed(let d)): return .home("intent.out.remind.fail", .text(time(d)))
+        case .todo(.scheduled(let d)): return .home("intent.out.remind.at", .text(time(d, now: o.at)))
+        case .todo(.notificationsOff(let d)): return .home("intent.out.remind.off", .text(time(d, now: o.at)))
+        case .todo(.failed(let d)): return .home("intent.out.remind.fail", .text(time(d, now: o.at)))
         case .todo(.noTime): return .home("intent.out.todo")
         case .asking: return .home("intent.out.asking")
         case .answering: return .home("intent.out.chat")

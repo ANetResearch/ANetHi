@@ -71,8 +71,11 @@ struct HomeComposer: View {
             } end: {
                 primary
             }
-            // 菜单挂在整个输入组上：向上开时落在输入区**上方**，不盖住正在写的字（而不是只在 `+` 上方、压在文本行上）。
+            // 三个菜单都挂在整个输入组上：向上开时落在输入区**上方**，不盖住正在写的字（挂在按钮上会压住文本行）。
+            // 水平跟着各自的按钮：`+` 与模式词靠左（模式词菜单从模式词的左缘开始），长按发送靠右。
             .shDropdownMenu(isPresented: Bindable(session).isAttachMenuOpen, anchor: .trigger) { attachMenu }
+            .shDropdownMenu(isPresented: Bindable(stage).modeMenuOpen, anchor: .trigger, align: .start, alignOffset: HomeMetrics.plusWidth) { modeMenu(modeShown) }
+            .shDropdownMenu(isPresented: Bindable(stage).sendMenuOpen, anchor: .trigger, align: .end) { modeMenu(modeShown, sends: true) }
         }
         .menuPanExclusion()
         .padding(.horizontal, HomeMetrics.chromeInset)
@@ -126,23 +129,30 @@ struct HomeComposer: View {
     private var modeWord: some View {
         let shown = modeShown
         let label = IntentCopy.label(shown.mode, place: shown.place)
+        // 词后一个 16 pt 的 chevron：说明「点这里能换」（菜单向上开，所以朝上；开着时翻成朝下）。词换了只淡入淡出，chevron 不动。
         return ShButton(variant: .ghost, size: .sm, action: modeTapped) {
-            ZStack {
-                Text(label)
-                    .font(.sh(.sm, .medium))
+            HStack(spacing: 4) {
+                ZStack(alignment: .leading) {
+                    Text(label)
+                        .font(.sh(.sm, .medium))
+                        .foregroundStyle(Color.sh.mutedForeground)
+                        .lineLimit(1)
+                        .id(label)
+                        .transition(.opacity)
+                }
+                .motion(Motion.td.easeInOut(Motion.td.quick), value: label)
+                MorphIcon(stage.modeMenuOpen ? .chevronDown : .chevronUp, size: 16)
                     .foregroundStyle(Color.sh.mutedForeground)
-                    .lineLimit(1)
-                    .id(label)
-                    .transition(.opacity)
+                    .accessibilityHidden(true)
             }
-            .motion(Motion.td.easeInOut(Motion.td.quick), value: label)
         }
+        // 规格 10 项 3：Dynamic Type 到 accessibility1 为止（再大一行放不下 `+`、词与主按钮）；更大时词截断，菜单与 VoiceOver 仍给全名。
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityIdentifier("home.mode")
         .accessibilityLabel(label)
         .accessibilityHint(V4.home("a11y.mode.hint"))
         .opacity(recording ? 0 : 1)
         .allowsHitTesting(!recording)
-        .shDropdownMenu(isPresented: Bindable(stage).modeMenuOpen, anchor: .trigger) { modeMenu(shown.choices) }
     }
 
     private func modeTapped() {
@@ -150,11 +160,14 @@ struct HomeComposer: View {
         stage.modeMenuOpen.toggle()
     }
 
-    /// 三处菜单（模式词、长按发送、发送后的 Change）共用这一行：图标 + 词，按概率排序。
-    @ViewBuilder private func modeMenu(_ choices: [ModeChoice]) -> some View {
-        ForEach(choices) { c in
-            ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { session.chooseMode(c) }
-                .accessibilityIdentifier("mode." + c.id)
+    /// 三处菜单（模式词、长按发送、发送后的 Change）共用这一行：图标 + 词，固定次序，当前的打勾。
+    /// 模式词菜单：选 = 手选（不发送）；长按发送菜单：选 = 手选并立刻发送。
+    @ViewBuilder private func modeMenu(_ shown: ShownMode, sends: Bool = false) -> some View {
+        ForEach(shown.choices) { c in
+            ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c), checked: c == shown.current) {
+                if sends { send(c) } else { session.chooseMode(c) }
+            }
+            .accessibilityIdentifier("mode." + c.id)
         }
     }
 
@@ -224,7 +237,6 @@ struct HomeComposer: View {
             Color.clear.frame(width: 44, height: 44).contentShape(Rectangle())
                 .gesture(touch)
         }
-        .shDropdownMenu(isPresented: Bindable(stage).sendMenuOpen, anchor: .trigger) { sendMenu }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(a11yLabel)
         .accessibilityAddTraits(.isButton)
@@ -281,14 +293,6 @@ struct HomeComposer: View {
 
     // MARK: 发送
 
-    /// 长按发送：与模式词菜单同一份列表；选 = 手选并立刻发送。
-    @ViewBuilder private var sendMenu: some View {
-        ForEach(modeShown.choices) { c in
-            ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { send(c) }
-                .accessibilityIdentifier("mode." + c.id)
-        }
-    }
-
     /// 发送：Stage 上完成的东西让位（A3 的原因 = 这次发送）；输入文字「飞」进 Trace（Input clear dissolve 13）。
     /// 先在 Stage 让位**之前**定下输入与模式（reply 要看到发送时 Stage 上的东西），再按判出的模式决定键盘去留。
     private func send(_ choice: ModeChoice?) {
@@ -298,8 +302,8 @@ struct HomeComposer: View {
         guard let p = session.prepareSend(manual: choice) else { return }
         if !p.text.isEmpty { ghost = p.text }
         driver.userSent()
-        // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）。
-        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused) == .keepKeyboard
+        // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）；回复审批 = 收起（下一步是点按）。
+        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused, stage: p.input.context.stage.kind) == .keepKeyboard
         Task { await session.perform(p) }
     }
 }

@@ -7,8 +7,8 @@ private func decision(_ mode: [IntentMode: Double], place: [TaskPlace: Double] =
     IntentDecision(mode: HeadResult(probabilities: mode), place: HeadResult(probabilities: place), affirm: HeadResult(probabilities: affirm), source: .jev)
 }
 
-private func ctx(stage: StageKind = .empty, agents: AgentAvailability = .both) -> DecisionContext {
-    DecisionContext(stage: stage, stageAge: .now, agents: agents, text: "x")
+private func ctx(stage: StageKind = .empty, agents: AgentAvailability = .both, text: String = "x") -> DecisionContext {
+    DecisionContext(stage: stage, stageAge: .now, agents: agents, text: text)
 }
 
 private let policy = IntentPolicy()
@@ -64,11 +64,26 @@ private let policy = IntentPolicy()
             for j in order.indices where i != j {
                 let top = order[i], second = order[j]
                 let d = decision([top: 0.45, second: 0.44, order.first(where: { $0 != top && $0 != second })!: 0.11])
-                let r = policy.resolve(decision: d, context: ctx(stage: .approval))
+                let r = policy.resolve(decision: d, context: ctx(stage: .approval, text: "open approvals"))     // 能解析的命令：app 可以被猜中
                 let want = min(i, j) == i ? top : second
                 #expect(r.mode == want, "top \(top) second \(second)")
             }
         }
+    }
+
+    @Test func aGuessNeverLandsOnAnAppCommandThatDoesNotParse() {
+        // 截图 + "save this"：task 0.49（低于 0.8）、app 0.35、note 0.1。原来猜成 app，结果只是一次对话。
+        let d = decision([.task: 0.49, .app: 0.35, .note: 0.10, .chat: 0.06])
+        let r = policy.resolve(decision: d, context: ctx(text: "save this"))
+        #expect(r.mode == .note && r.isGuess)
+        // 能解析的命令照常可以被猜中
+        let ok = policy.resolve(decision: d, context: ctx(text: "open approvals"))
+        #expect(ok.mode == .app && ok.isGuess)
+        // 达到阈值的 app 不受影响（执行时解析不了就是“不是命令 · 改为回答”）
+        #expect(policy.resolve(decision: decision([.app: 0.9, .chat: 0.1]), context: ctx(text: "save this")).mode == .app)
+        // top 是解析不了的 app 且低于阈值：在其余里取更安全的
+        let t = policy.resolve(decision: decision([.app: 0.6, .note: 0.25, .remind: 0.15]), context: ctx(text: "x"))
+        #expect(t.mode == .note && t.isGuess)
     }
 
     // MARK: 硬约束

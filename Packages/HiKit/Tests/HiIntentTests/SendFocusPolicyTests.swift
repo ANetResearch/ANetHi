@@ -9,4 +9,12 @@ import Testing
             #expect(SendFocusPolicy.afterSend(mode: mode, wasFocused: false) == .dismissKeyboard, "unfocused \(mode)")
         }
     }
+
+    @Test func aReplyToAnApprovalDismissesSoTheTapIsTheNextThing() {
+        #expect(SendFocusPolicy.afterSend(mode: .reply, wasFocused: true, stage: .approval) == .dismissKeyboard)
+        for s in [StageKind.chat, .answer, .agentAsk, .note, .taskRunning] {
+            #expect(SendFocusPolicy.afterSend(mode: .reply, wasFocused: true, stage: s) == .keepKeyboard, "\(s)")
+        }
+        #expect(SendFocusPolicy.afterSend(mode: .chat, wasFocused: true, stage: .approval) == .keepKeyboard)
+    }
 }

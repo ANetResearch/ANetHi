@@ -48,6 +48,7 @@ enum RouterScenes {
         switch kind {
         case "receipt": lines = ["Corner Cafe", "Coffee 3.50", "Bagel 4.25", "Tax 0.62", "Total 8.37"]
         case "doc": lines = ["Quarterly plan", "1. Ship the router", "2. Review the privacy copy", "3. Plan the next trial", "4. Write the notes", "5. Send the summary", "6. Close the loop"]
+        case "zh-chat": lines = ["Jason 10:42", "周四的评审改到下午三点", "我 10:45", "好的，我把材料带上", "Jason 10:46", "顺便把预算表也发我一下"]
         default: lines = ["Build failed", "error: cannot find 'router' in scope", "HomeComposer.swift:42:13", "Command SwiftCompile failed with a nonzero exit code"]
         }
         let size = CGSize(width: 1000, height: 640)

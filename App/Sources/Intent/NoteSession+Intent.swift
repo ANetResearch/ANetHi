@@ -227,7 +227,7 @@ final class SessionIntentEnvironment: IntentEnvironment {
         guard let s = session else { return }
         let tag: String
         if let due {
-            let when = due.date.formatted(.dateTime.weekday(.abbreviated).month(.defaultDigits).day().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(.hi))
+            let when = due.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().locale(.hi))
             tag = V4.home("intent.todo.tag.at", when)
         } else {
             tag = V4.home("intent.todo.tag")
@@ -292,9 +292,9 @@ final class SessionIntentEnvironment: IntentEnvironment {
         return await s.redirectRun(id, text)
     }
 
-    func focusApproval(_ id: String, preselect: AffirmLabel?) {
+    func focusApproval(_ id: String, preselect: AffirmLabel?, said: String) {
         guard let s = session else { return }
-        s.stage.approvalPreselect = preselect.map { StageState.ApprovalPreselect(id: id, choice: $0) }
+        s.stage.approvalPreselect = StageState.ApprovalPreselect(id: id, choice: preselect, said: said)
         s.stage.requestedApprovalFocus = id
     }
 

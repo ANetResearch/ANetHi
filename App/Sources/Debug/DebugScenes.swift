@@ -116,6 +116,8 @@ enum DebugScenes {
             // 截图默认英文，与模拟器系统语言无关。
             LanguageStore.current = .en; LanguageModel.shared.refresh()
         }
+        // 夹具每次启动都是新库 = 还没发送过：意图规格 9 的首次那一句跟着库走（否则前一个 UI 测试的发送让它永远不出现）。
+        if launch.fixture != nil { UserDefaults.standard.removeObject(forKey: NoteSession.firstSendKey) }
         V4HomeScenes.register()       // WP2
         V4MenuScenes.register()       // WP3
         V4PageScenes.register()       // WP3
@@ -124,6 +126,7 @@ enum DebugScenes {
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
         RouterScenes.register()       // 意图路由（意图规格 8、9）
+        RouterReview.register()       // 意图路由的真实模型评审（docs/design/intent/21-router-review.md）
         PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         register(name: "stub-root") { _ in }
     }
@@ -183,7 +186,7 @@ struct V3DebugHooks: ViewModifier {
             Color.clear.frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("debug.counts")
-                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count)")
+                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1)")
                 .allowsHitTesting(false)
         }
         .task {

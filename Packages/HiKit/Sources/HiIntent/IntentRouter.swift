@@ -11,7 +11,7 @@ import Observation
 //       change(to:)             发送后 5 秒内的 `Change`：撤销上一个动作（可逆时），记入纠正日志，再按新模式执行；
 //       recordManualChange      发送前手改模式词：记入纠正日志；
 //       resetLearning           设置 > 隐私 > Reset intent learning。
-//   ModeChoice          菜单里的一行（模式 + task 的去向），按概率排序，三处菜单共用。
+//   ModeChoice          菜单里的一行（模式 + task 的去向），固定次序（menuOrder），三处菜单共用。
 // 没有任何 UI 依赖：测试用替身环境覆盖每个模式、Change / 撤销与纠正日志。
 
 public typealias UndoAction = @MainActor () async -> Bool
@@ -65,8 +65,8 @@ public protocol IntentEnvironment: AnyObject {
     func answerRun(_ id: String, _ text: String) async -> Bool
     /// 给在做 / 暂停着的运行一条新指示（redirect，文档 17 §4 `steer`）：在下一个回合边界交给它，暂停着的同时继续。false = 运行已经结束或不存在。
     func redirectRun(_ id: String, _ text: String) async -> Bool
-    /// 把审批带到前台，Approve / Deny 按 `preselect` 预选；用户仍要自己点。
-    func focusApproval(_ id: String, preselect: AffirmLabel?)
+    /// 把审批带到前台，Approve / Deny 按 `preselect` 预选；用户仍要自己点。`said` = 用户这句话（审批下面复述一遍，说明还没执行）。
+    func focusApproval(_ id: String, preselect: AffirmLabel?, said: String)
     /// 在刚记下的那条后面补一行（同 id）。返回撤销（还原原文）；那条不在了返回 nil。
     func amendNote(_ id: String, appending text: String) -> UndoAction?
 
@@ -88,7 +88,7 @@ public struct ModeChoice: Identifiable, Sendable, Equatable {
     }
 }
 
-/// 输入框里的“模式词”：当前会做什么，以及菜单（按概率排序）。
+/// 输入框里的“模式词”：当前会做什么，以及菜单（固定次序）。
 public struct ShownMode: Sendable, Equatable {
     public var mode: IntentMode
     public var place: TaskPlace?
@@ -191,7 +191,7 @@ public final class IntentRouter {
     public private(set) var outcome: IntentOutcome?
     /// 发送后的 `Change` 窗口开着。
     public private(set) var changeOpen = false
-    /// 发送后 `Change` 菜单的内容：发送时那份上下文的模式列表（按概率）。
+    /// 发送后 `Change` 菜单的内容：发送时那份上下文的模式列表（固定次序）。
     public private(set) var changeChoices: [ModeChoice] = []
     /// 手选（模式词菜单）；`nil` = 用预测。
     public private(set) var manual: ManualIntent?
@@ -250,7 +250,10 @@ public final class IntentRouter {
         return Resolution(context: ctx, decision: d, resolved: r, shown: Self.shownMode(ctx: ctx, decision: d, resolved: r))
     }
 
-    /// 菜单（按概率）与模式词。task 带去向；两个去向都能用时多给一行。reply 在 Stage 空着时不列。
+    /// 菜单的固定次序（规格 §12 UX 复审：不按概率排）：每次都在同一个位置，手指记得住；当前模式在菜单里打勾。
+    public static let menuOrder: [IntentMode] = [.note, .remind, .recall, .chat, .task, .reply, .app]
+
+    /// 菜单（固定次序）与模式词。task 带去向；两个去向都能用时多给一行（本机在前）。reply 在 Stage 空着时不列。
     static func shownMode(ctx: DecisionContext, decision: IntentDecision, resolved: ResolvedIntent) -> ShownMode {
         var choices: [ModeChoice] = []
         let taskPlace: TaskPlace = {
@@ -260,12 +263,15 @@ public final class IntentRouter {
             case .unavailable, nil: ctx.agents == .computer ? .computer : (decision.place.top == .computer && ctx.agents.computerCapable ? .computer : .phone)
             }
         }()
-        for e in resolved.adjusted.ranked {
-            let m = e.label
+        for m in menuOrder {
             if m == .reply, ctx.stage == .empty { continue }
             if m == .task {
-                choices.append(ModeChoice(mode: .task, place: taskPlace))
-                if ctx.agents == .both { choices.append(ModeChoice(mode: .task, place: taskPlace == .phone ? .computer : .phone)) }
+                if ctx.agents == .both {
+                    choices.append(ModeChoice(mode: .task, place: .phone))
+                    choices.append(ModeChoice(mode: .task, place: .computer))
+                } else {
+                    choices.append(ModeChoice(mode: .task, place: taskPlace))
+                }
             } else {
                 choices.append(ModeChoice(mode: m))
             }
@@ -408,7 +414,7 @@ public final class IntentRouter {
     private func runReply(_ input: SendInput, _ resolved: ResolvedIntent, _ ctx: DecisionContext, env: any IntentEnvironment, media: String?) async -> IntentOutcome {
         switch input.context.stage.target {
         case .approval(let id):
-            env.focusApproval(id, preselect: resolved.affirmPreselect)
+            env.focusApproval(id, preselect: resolved.affirmPreselect, said: input.text)
             return finish(input, resolved, ctx, .approval(resolved.affirmPreselect), noteID: nil, undo: nil, persists: true)
         case .agentAsk(let id):
             guard await env.answerRun(id, input.text) else {
@@ -484,10 +490,20 @@ public final class IntentRouter {
         return o
     }
 
-    private func openChangeWindow(for id: UUID) {
+    /// `Change` 菜单开着：窗口不按时关（菜单不能在手指下消失）。菜单关上（没有选）：从那一刻起再留 `changeGrace` 秒。
+    public func holdChangeWindow(_ hold: Bool) {
+        guard changeOpen, let id = outcome?.id else { return }
+        windowTask?.cancel()
+        if !hold { openChangeWindow(for: id, wait: changeGrace) }
+    }
+
+    /// 菜单关上之后 `Change` 还留着的时间。
+    @ObservationIgnored public var changeGrace: TimeInterval = 2
+
+    private func openChangeWindow(for id: UUID, wait custom: TimeInterval? = nil) {
         windowTask?.cancel()
         changeOpen = true
-        let wait = changeWindow
+        let wait = custom ?? changeWindow
         windowTask = Task { [weak self] in
             try? await Task.sleep(for: .seconds(wait))
             guard !Task.isCancelled, let self, self.outcome?.id == id else { return }

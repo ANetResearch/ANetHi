@@ -273,6 +273,23 @@
         }
       }
     },
+    "approval.said" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said “%@” · nothing runs until you tap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你说了「%@」· 点按钮之前不会执行"
+          }
+        }
+      }
+    },
     "approve" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1418,13 +1435,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Answering · not saved"
+            "value" : "Just chatting"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "回答中 · 不会记下"
+            "value" : "只是聊聊"
           }
         }
       }
@@ -1554,13 +1571,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reminder at %@"
+            "value" : "Reminder %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提醒时间 %@"
+            "value" : "%@ 提醒你"
           }
         }
       }
@@ -1571,13 +1588,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kept for %@ · couldn't set the reminder"
+            "value" : "To-do for %@ · couldn't set the reminder"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已记下（%@）· 没能设好提醒"
+            "value" : "已记为待办（%@）· 没能设好提醒"
           }
         }
       }
@@ -1588,13 +1605,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Kept for %@ · notifications are off"
+            "value" : "To-do for %@ · notifications are off"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已记下（%@）· 通知未开启，不会提醒"
+            "value" : "已记为待办（%@）· 通知未开启，不会提醒"
           }
         }
       }
@@ -1622,13 +1639,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Working on it on this phone"
+            "value" : "Task started on this phone"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "正在本机上处理"
+            "value" : "已在本机开始任务"
           }
         }
       }
@@ -4128,6 +4145,57 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在看"
+          }
+        }
+      }
+    },
+    "when.at" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ at %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ %2$@"
+          }
+        }
+      }
+    },
+    "when.today" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "today"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "今天"
+          }
+        }
+      }
+    },
+    "when.tomorrow" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "tomorrow"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "明天"
           }
         }
       }

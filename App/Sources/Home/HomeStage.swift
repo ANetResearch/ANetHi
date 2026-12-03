@@ -45,6 +45,8 @@ struct HomeStage: View {
             #endif
         }
         .onChange(of: session.route) { _, _ in consumeRoute() }
+        // Change 菜单开着时 5 秒窗口不关（否则菜单会在手指下消失）；关上之后再给一小段时间。
+        .onChange(of: stage.changeMenuOpen) { _, open in session.router.holdChangeWindow(open) }
         .accessibilityAction(named: V4.menu("trigger")) { session.menu.open() }
     }
 
@@ -74,9 +76,11 @@ struct HomeStage: View {
                     if showsChange {
                         ShButton(V4.home("intent.change"), variant: .outline, size: .sm) { HiHaptics.selection(); stage.changeMenuOpen.toggle() }
                             .accessibilityIdentifier("home.change")
-                            .shDropdownMenu(isPresented: Bindable(stage).changeMenuOpen, anchor: .trigger) {
+                            .shDropdownMenu(isPresented: Bindable(stage).changeMenuOpen, anchor: .trigger, align: .end) {
                                 ForEach(session.router.changeChoices) { c in
-                                    ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { session.changeMode(to: c) }
+                                    ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c), checked: session.router.outcome.map { c == ModeChoice(mode: $0.mode, place: $0.place) } ?? false) {
+                                        session.changeMode(to: c)
+                                    }
                                         .accessibilityIdentifier("mode." + c.id)
                                 }
                             }
@@ -105,7 +109,7 @@ struct HomeStage: View {
 
     private func traceButton(_ t: TraceItem, trailingAction: Bool) -> some View {
         // 前导 16 pt 的种类图标；`ask` 没有图标；`check` 只在 keptPulse 期间出现。
-        let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : (LucideIcon.all[t.glyph.lucideName] ?? .penLine))
+        let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : TraceGlyphIcon.icon(t.glyph))
         let text = V4.render(t.text)
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
             HStack(spacing: 8) {
@@ -255,7 +259,7 @@ struct PeekList: View {
                 ForEach(ids, id: \.self) { id in
                     let t = session.entry(id).flatMap { TraceMaker.item(for: $0, session: session) }
                     ShItem(size: .xs, action: { session.stage.open(.peek(entryID: id)) }) {
-                        ShItemMedia(.icon(t.flatMap { LucideIcon.all[$0.glyph.lucideName] } ?? .penLine))
+                        ShItemMedia(.icon(t.map { TraceGlyphIcon.icon($0.glyph) } ?? .penLine))
                         ShItemContent { ShItemTitle(t.map { V4.render($0.text) } ?? id) }
                         ShItemActions { HiMonoCaption((t?.at ?? Date()).formatted(.dateTime.hour().minute().locale(.hi))) }
                     }
@@ -264,4 +268,12 @@ struct PeekList: View {
         }
         .padding(.horizontal, 16).padding(.bottom, 16)
     }
+}
+
+/// Trace 行的种类图标：Lucide 名（`message-circle`）-> 图标。`LucideIcon.all` 的键是 Swift 名（`hi`、`audioLines`），不能直接拿 Trace 的 Lucide 名去查。
+enum TraceGlyphIcon {
+    private static let byLucideName: [String: LucideIcon] = Dictionary(LucideIcon.all.values.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
+
+    /// 目录里没有的名字退回 `pen-line`。
+    static func icon(_ g: TraceGlyph) -> LucideIcon { byLucideName[g.lucideName] ?? .penLine }
 }
