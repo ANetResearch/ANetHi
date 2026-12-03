@@ -1,7 +1,7 @@
 """在 Mac 上用 coremltools predict（macOS 才有 libcoremlpython）。输入 jsonl 每行 {"id","ids":[...]}，
 输出 jsonl 每行 {"id","mode":[7],"where":[2],"affirm":[3]}（原始 logits，未除温度）。
 
-  python mac_eval.py acc  --pkg HiIntent-int8.mlpackage --pad-id N --inp rows.jsonl --out out.jsonl [--units cpu_only]
+  python mac_eval.py acc  --pkg HiIntent-int8.mlpackage --pad-id N --inp rows.jsonl --out out.jsonl [--units cpu_only] [--multi]
   python mac_eval.py lat  --pkg ... --pad-id N --out lat.json     # 每个计算单元 x 每个形状：p50/p90 毫秒
 """
 from __future__ import annotations
@@ -28,6 +28,20 @@ def pad(ids, pad_id):
     return a, m
 
 
+class Multi:
+    """多函数包（export_shapes.py multi）：每个形状一个静态函数 L64 / L128 / L256，权重共享。predict 时按输入形状分发。"""
+
+    def __init__(self, pkg, units):
+        self.m = {L: ct.models.MLModel(pkg, compute_units=UNITS[units], function_name=f"L{L}") for L in SHAPES}
+
+    def predict(self, x):
+        return self.m[x["input_ids"].shape[1]].predict(x)
+
+
+def load(pkg, units, multi):
+    return Multi(pkg, units) if multi else ct.models.MLModel(pkg, compute_units=UNITS[units])
+
+
 def run(model, ids, pad_id):
     a, m = pad(ids, pad_id)
     o = model.predict({"input_ids": a, "attention_mask": m})
@@ -43,9 +57,10 @@ def main():
     ap.add_argument("--out", required=True)
     ap.add_argument("--units", default="cpu_only")
     ap.add_argument("--iters", type=int, default=40)
+    ap.add_argument("--multi", action="store_true", help="package has one static function per shape (L64/L128/L256)")
     a = ap.parse_args()
     if a.cmd == "acc":
-        m = ct.models.MLModel(a.pkg, compute_units=UNITS[a.units])
+        m = load(a.pkg, a.units, a.multi)
         with open(a.inp) as f, open(a.out, "w") as o:
             for l in f:
                 r = json.loads(l)
@@ -54,7 +69,7 @@ def main():
     res = {}
     for u in ("cpu_only", "cpu_and_ne", "cpu_and_gpu"):
         t_load = time.time()
-        m = ct.models.MLModel(a.pkg, compute_units=UNITS[u])
+        m = load(a.pkg, u, a.multi)
         t_load = time.time() - t_load
         res[u] = {"load_s": t_load}
         for L in SHAPES:
