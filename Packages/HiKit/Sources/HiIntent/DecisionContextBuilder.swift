@@ -73,7 +73,8 @@ public enum StageMapper {
             return StageSnapshot(kind: .answer, since: since, target: id.isEmpty ? nil : .answer(id))
         case .run(let r):
             switch r.phase {
-            case .working, .waiting: return StageSnapshot(kind: .taskRunning, since: since)
+            // 暂停的运行仍占着 Stage：规格 §4 没有单独的 paused，按"任务在跑"算（"继续"之类的接话走 reply）。
+            case .working, .waiting, .paused: return StageSnapshot(kind: .taskRunning, since: since)
             case .asking: return StageSnapshot(kind: .agentAsk, since: since, target: .agentAsk(r.id))
             case .done, .failed, .stopped: return StageSnapshot(kind: .taskDone, since: since)
             }

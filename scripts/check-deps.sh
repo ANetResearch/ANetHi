@@ -66,7 +66,8 @@ elif "dependencies" in m.group(1): fail.append(f"{H}/Package.swift: HiAgentCore 
 if re.search(r"ANet(Wire|Node|HiBridge|Kit)", hk): fail.append(f"{H}/Package.swift: HiKit must not reference ANetKit (rule 4)")
 
 app = swift_files("App/Sources", "Shared", "Extensions", "Packages/HiKit/Sources", "Packages/HiDesign/Sources")
-grand = {"App/Sources/Onboarding/PermissionCoordinator.swift"}      # 已有：通知权限引导
+grand = {"App/Sources/Onboarding/PermissionCoordinator.swift",      # 已有：通知权限引导
+         "App/Sources/Intent/ReminderScheduling.swift"}         # 意图 remind：用户明确要的本地提醒（规格 8.3）
 for f in app:
     for i, mod in imports(f):
         in_harness = f.startswith("App/Sources/Harness/")
