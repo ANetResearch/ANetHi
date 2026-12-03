@@ -68,8 +68,6 @@ public actor JevDecider: IntentDecider {
         guard files.isComplete else { throw JevError.missingFile(files.directory.path) }
         let t0 = ContinuousClock.now
         let tok = try JevTokenizer(files: files)
-        let cfg = MLModelConfiguration()
-        cfg.computeUnits = computeUnits
         var compiled = false
         let url: URL
         if FileManager.default.fileExists(atPath: files.compiled.path) {
@@ -77,34 +75,39 @@ public actor JevDecider: IntentDecider {
         } else {
             (url, compiled) = try await compiledModel(config: tok.config)
         }
-        func loadAll(_ url: URL) async throws {
-            if let functions = tok.config.functions {
-                var loaded: [Int: MLModel] = [:]
-                for shape in tok.config.shapes {
-                    let c = MLModelConfiguration()
-                    c.computeUnits = computeUnits
-                    c.functionName = functions[String(shape)]
-                    loaded[shape] = try await MLModel.load(contentsOf: url, configuration: c)
-                }
-                functionModels = loaded
-                model = nil
-            } else {
-                model = try await MLModel.load(contentsOf: url, configuration: cfg)
-                functionModels = [:]
-            }
-        }
         do {
-            try await loadAll(url)
+            try await loadModels(at: url, config: tok.config)
         } catch where !compiled && url != files.compiled {
             // 缓存里的编译产物坏了（系统升级 / 被截断）：删掉重编一次。
             try? FileManager.default.removeItem(at: url)
             let (fresh, _) = try await compiledModel(config: tok.config)
-            try await loadAll(fresh)
+            try await loadModels(at: fresh, config: tok.config)
             compiled = true
         }
         tokenizer = tok
         lastLoadCompiled = compiled
         lastLoadSeconds = Self.ms(ContinuousClock.now - t0) / 1000
+    }
+
+    /// 单函数包：一个 MLModel；多函数包（jev.json `functions`）：每个形状一个静态函数的 MLModel。
+    /// 配置就地新建（MLModelConfiguration 不是 Sendable，不能在闭包里捕获后跨 await 传）。
+    private func loadModels(at url: URL, config: JevConfig) async throws {
+        if let functions = config.functions {
+            var loaded: [Int: MLModel] = [:]
+            for shape in config.shapes {
+                let c = MLModelConfiguration()
+                c.computeUnits = computeUnits
+                c.functionName = functions[String(shape)]
+                loaded[shape] = try await MLModel.load(contentsOf: url, configuration: c)
+            }
+            functionModels = loaded
+            model = nil
+        } else {
+            let c = MLModelConfiguration()
+            c.computeUnits = computeUnits
+            model = try await MLModel.load(contentsOf: url, configuration: c)
+            functionModels = [:]
+        }
     }
 
     /// mlpackage → mlmodelc，缓存在 Caches/HiIntent/<sha 前 16 位>-<系统版本>.mlmodelc（系统升级后 Core ML 编译产物可能不兼容，所以键里带系统版本）。
