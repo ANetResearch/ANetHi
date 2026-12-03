@@ -98,4 +98,46 @@ The gold set (`data/gold/`, WP-GOLD) is independent and never read here.
 
 ## Training (TRAIN stream)
 
-(extended by the TRAIN stream: bake-off, train, calibrate, prune, export.)
+Everything here runs on **cmax, CPU only**: `nvidia-smi` reports "GPU requires reset" for GPU 1 (cuInit fails with error 100,
+dmesg shows NVRM assertions since boot) and GPU 0 belongs to another job, so no GPU is used (`CUDA_VISIBLE_DEVICES=""`,
+`JEV_DEVICE=cpu`; bf16 autocast on AMX). Work dir `/data60T/anethi-jev` (venv with the system python 3.10, torch/transformers borrowed
+read-only through a `.pth` to an existing venv, peft/coremltools/accelerate installed with `pip --no-deps`). The cmax link is slow
+(~55 KB/s per TCP stream): models are downloaded on cmax with `pdl.py`-style parallel ranged GETs, packages go cmax -> Mac with
+parallel `scp` chunks (Mac reaches cmax directly, key through an agent), never through the Linux box.
+
+| file | role |
+|---|---|
+| `jevlib.py` | backbone table, prompt wrapper (prefix/suffix per family), label-word candidates, pruned tokenizer wrapper `Tok` (truncation rule), batching, metrics, `JevHead` |
+| `prune_vocab.py` | spec 6.6: keep = seen in data + all CJK/ASCII pieces <= 3 + byte alphabet + specials + label tokens + BPE merge-parent closure; writes pruned `tokenizer.json`, `keep_ids.json`, `meta.json` (prefix/suffix ids, label tokens), `extra.pt` (final-norm weight, label rows of the original LM head) |
+| `trainlib.py` | `JevNet` (backbone + norm + 12-row head), LoRA wrapper, training loop, cached-hidden-state head training |
+| `bakeoff.py`, `bakeoff_report.py` | backbone x layer cut x {frozen Jev head, Jev+ LoRA}; table + selection rule |
+| `train.py` | final training (merges LoRA, saves `final.pt` and val logits) |
+| `calibrate.py` | per-head temperature (LBFGS on log T), ECE before/after, reliability bins, per-mode thresholds |
+| `handlm.py` | hand-written Qwen3/Gemma3 forward + head for Core ML (fp16-safe RMSNorm, residual scale `alpha`, left padding via cumsum positions) |
+| `export.py` | HandLM parity check, Core ML conversion (fp16, int8 per-channel, int4 block 32), `jev-*.json`, goldens |
+| `predict.py` | reference predictor (Core ML on macOS or torch) + the pure part of the spec 8.2 policy |
+| `mac_eval.py`, `evaltools.py` | macOS predict/latency; Linux-side parity and gold scoring |
+| `selftest_handlm.py`, `fp16sim.py`, `actscan.py` | numerics checks (fp32 parity, fp16 simulation, activation scan) |
+
+Run order for a new run (`--name <run>`): `prune_vocab.py --bb <bb>` -> `bakeoff.py --bb <bb>` -> `bakeoff_report.py` ->
+`train.py --bb --cut --mode lora --name <run>` -> `calibrate.py --name <run>` -> `export.py --name <run>` ->
+`evaltools.py inputs`, Mac: `mac_eval.py acc|lat`, `evaltools.py parity|gold`. Reports are in `runs/` (`runs/final/report.md` is the summary).
+
+### The prompt and the heads
+
+Prompt = `prefix` + `serialize(ctx)` + `suffix`, e.g. for Qwen3 `<|im_start|>user\nClassify the intent of this message.\n` ... `\n<|im_end|>\n<|im_start|>assistant\nmode:`.
+One forward pass, left padded; the hidden state of the last token (`mode:`) goes through the final RMSNorm (initialised from the backbone,
+trained) and one `Linear(H, 12)`: rows 0-6 `mode`, 7-8 `where`, 9-11 `affirm`. Each row starts from the LM-head row of one single-token label word
+(` note`, ` remind`, ... ` phone`, ` computer`, ` yes`, ` no`, ` other`; recorded in `jev.json`). `where` is trained on `task` rows only and `affirm` on `reply` rows only (masked cross-entropy).
+Body longer than the window: first 64 body tokens + the tail (see `jev.json` `truncate`).
+
+### fp16 note (important for anyone re-exporting)
+
+The Gemma-3 residual stream reaches ~1e5 (> fp16 max 65504) at a few positions; Qwen3 about 8e3. `handlm.py` rescales the residual stream by a power of two
+`alpha` (exactly equivalent maths: embeddings, post-norm weights / o_proj / down_proj, eps of residual-facing norms) so that the fp32 peak is <= 10000;
+`fp16sim.py` shows Gemma NaNs at alpha 1, is fine at 1/4 and 1/16, and loses small activations at 1/64. RMSNorm is written as `x/max|x|` first so squares never overflow.
+
+### Where the model package is
+
+`/data/projs/anet-ios-models/HiIntent/` on Ink93 (not in git): `HiIntent.mlpackage`, `tokenizer.json`, `jev.json`, `golden-tokens.jsonl`, `golden-logits.jsonl`.
+Rebuild: the commands above on cmax (`runs/final/export/`), then `rsync` through the Mac. Small goldens are committed under `goldens/`.

@@ -70,6 +70,31 @@ class HandLM(nn.Module):
         self.fc_w = nn.Parameter(head_sd["fc.weight"].float(), requires_grad=False)
         self.fc_b = nn.Parameter(head_sd["fc.bias"].float(), requires_grad=False)
         self.head_eps = head_eps
+        self._apply_alpha(c.get("alpha", 1.0))
+        self.probe = None  # dict -> 记录各处最大绝对值（fp16 溢出排查）
+
+    def _apply_alpha(self, alpha):
+        """残差流整体缩放 alpha（数学等价）：Qwen 缩 embedding / o_proj / down_proj；Gemma 缩 embedding 和两个 post-norm
+        的有效权重 (1+w)；面向残差流的 RMSNorm 的 eps 乘 alpha^2。用来避开 fp16 的 65504 上限（Gemma/Qwen 残差流有 1e5 量级的离群激活）。"""
+        self.alpha = alpha
+        self.eps_res = self.cfg["eps"] * alpha * alpha
+        self.head_eps_res = self.head_eps * alpha * alpha
+        if alpha == 1.0:
+            return
+        with torch.no_grad():
+            self.emb.mul_(alpha)
+            for lp in self.layer_params:
+                P = lp.p
+                if self.gemma:
+                    for k in ("post_attention_layernorm__weight", "post_feedforward_layernorm__weight"):
+                        P[k].copy_(alpha * (1.0 + P[k]) - 1.0)
+                else:
+                    P["self_attn__o_proj__weight"].mul_(alpha)
+                    P["mlp__down_proj__weight"].mul_(alpha)
+
+    def _pr(self, name, t):
+        if self.probe is not None:
+            self.probe[name] = max(self.probe.get(name, 0.0), float(t.abs().max()))
 
     def _act(self, x):
         return F.gelu(x, approximate="tanh") if self.cfg["act"] == "gelu_tanh" else F.silu(x)
@@ -79,7 +104,8 @@ class HandLM(nn.Module):
         nh, nkv, hd, rep = c["nh"], c["nkv"], c["hd"], c["nh"] // c["nkv"]
         eps, off = c["eps"], c["norm_offset"]
         ids = input_ids.long()
-        m = attention_mask.to(torch.float32)
+        dt = self.emb.dtype
+        m = attention_mask.to(dt)
         h = F.embedding(ids, self.emb)
         if c["embed_scale"] != 1.0:
             h = h * c["embed_scale"]
@@ -87,7 +113,7 @@ class HandLM(nn.Module):
         idx = ones.cumsum(dim=1)                       # 1..L
         pos = (m.cumsum(dim=1) - 1.0).clamp(min=0.0).long()
         # 因果 + key padding 的加性偏置 [1,1,L,L]
-        causal = (idx[:, None, None, :] <= idx[:, None, :, None]).to(torch.float32)
+        causal = (idx[:, None, None, :] <= idx[:, None, :, None]).to(dt)
         keyok = m[:, None, None, :]
         bias = (1.0 - causal * keyok) * NEG
         coss = [F.embedding(pos, getattr(self, f"cos{i}")).unsqueeze(1) for i in range(len(set(c["thetas"])))]
@@ -96,36 +122,45 @@ class HandLM(nn.Module):
             P = lp.p
             ti = self.theta_idx[li]
             cos, sin = coss[ti], sins[ti]
-            x = safe_rms(h, P["input_layernorm__weight"], eps, off)
+            x = safe_rms(h, P["input_layernorm__weight"], self.eps_res, off)
             q = F.linear(x, P["self_attn__q_proj__weight"]).view(1, -1, nh, hd).transpose(1, 2)
             k = F.linear(x, P["self_attn__k_proj__weight"]).view(1, -1, nkv, hd).transpose(1, 2)
             v = F.linear(x, P["self_attn__v_proj__weight"]).view(1, -1, nkv, hd).transpose(1, 2)
             if "self_attn__q_norm__weight" in P:
                 q = safe_rms(q, P["self_attn__q_norm__weight"], eps, off)
                 k = safe_rms(k, P["self_attn__k_norm__weight"], eps, off)
+            self._pr(f'L{li}.qk_in', torch.maximum(q.abs().max(), k.abs().max()))
             q = q * cos + rot_half(q) * sin
             k = k * cos + rot_half(k) * sin
             if rep > 1:
                 k = torch.cat([k.unsqueeze(2)] * rep, dim=2).reshape(1, nh, -1, hd)
                 v = torch.cat([v.unsqueeze(2)] * rep, dim=2).reshape(1, nh, -1, hd)
             s = torch.matmul(q * c["attn_scale"], k.transpose(-1, -2)) + bias
+            self._pr(f'L{li}.scores', (s * (bias > -1.0)))
             a = torch.softmax(s, dim=-1)
             o = torch.matmul(a, v).transpose(1, 2).reshape(1, -1, nh * hd)
+            self._pr(f'L{li}.attn_ctx', o)
             o = F.linear(o, P["self_attn__o_proj__weight"])
+            self._pr(f'L{li}.o_proj_out', o)
             if self.gemma:
                 o = safe_rms(o, P["post_attention_layernorm__weight"], eps, off)
                 h = h + o
-                x = safe_rms(h, P["pre_feedforward_layernorm__weight"], eps, off)
+                self._pr(f'L{li}.resid_mid', h)
+                x = safe_rms(h, P["pre_feedforward_layernorm__weight"], self.eps_res, off)
             else:
                 h = h + o
-                x = safe_rms(h, P["post_attention_layernorm__weight"], eps, off)
+                self._pr(f'L{li}.resid_mid', h)
+                x = safe_rms(h, P["post_attention_layernorm__weight"], self.eps_res, off)
             g = self._act(F.linear(x, P["mlp__gate_proj__weight"])) * F.linear(x, P["mlp__up_proj__weight"])
+            self._pr(f'L{li}.mlp_act', g)
             y = F.linear(g, P["mlp__down_proj__weight"])
+            self._pr(f'L{li}.down_out', y)
             if self.gemma:
                 y = safe_rms(y, P["post_feedforward_layernorm__weight"], eps, off)
             h = h + y
+            self._pr(f'L{li}.resid', h)
         last = h[:, -1, :]
-        z = safe_rms(last, self.hn, self.head_eps, off)
+        z = safe_rms(last, self.hn, self.head_eps_res, off)
         lg = F.linear(z, self.fc_w, self.fc_b)
         return lg[:, 0:7], lg[:, 7:9], lg[:, 9:12]
 

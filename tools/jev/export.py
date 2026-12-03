@@ -101,6 +101,7 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--name", default="final")
     ap.add_argument("--skip-convert", action="store_true")
+    ap.add_argument("--alpha", type=float, default=0.0)
     ap.add_argument("--split", default=str(DATA / "split"))
     a = ap.parse_args()
     from serialize import serialize
@@ -114,23 +115,58 @@ def main():
     tok = Tok(bb_dir(bb) / "prune")
     meta = tok.meta
     cfg = cfg_from_hf(hf_path(bb), bcfg["family"], cut)
+    # ---- fp16 安全：残差流有 1e5 量级的离群激活（> 65504），整体缩放 alpha（数学等价，见 handlm._apply_alpha）
+    va_ = load_jsonl(f"{a.split}/val.jsonl")
+    probe_rows = random.Random(2).sample(va_, 300)
+    m0 = HandLM(cfg, ck["base_sd"], ck["head_sd"], meta["norm_eps"]).eval()
+    m0.probe = {}
+    with torch.no_grad():
+        for r in probe_rows:
+            x_, mk_ = pad_to_shape(tok.encode_ctx(r["ctx"]), tok.pad_id)
+            m0(torch.from_numpy(x_), torch.from_numpy(mk_))
+    peak = max(m0.probe.values())
+    alpha = 1.0
+    # 太小的 alpha 会让小激活在 fp16 里下溢（fp16sim 实测 Gemma alpha=1/64 误差大），所以取满足 peak*alpha <= 10000 的最大 2 的幂
+    while peak * alpha > 10000.0:
+        alpha /= 2.0
+    if a.alpha:
+        alpha = a.alpha
+    del m0
+    cfg["alpha"] = alpha
+    print(f"fp32 peak |activation| {peak:.0f} -> residual scale alpha={alpha}", flush=True)
     model = HandLM(cfg, ck["base_sd"], ck["head_sd"], meta["norm_eps"]).eval()
     shutil.copy(bb_dir(bb) / "prune" / "tokenizer.json", ex / "tokenizer.json")
 
-    # ---- 对拍：HandLM(fp32, 填充到枚举形状) vs 训练时 HF 前向的 val logits
+    # ---- 对拍：HandLM(fp32, 填充到枚举形状) vs HF 前向（fp32，无 autocast）；另报告 bf16 autocast（训练时 val_logits）的差
+    from jevlib import JevHead, base_forward, load_base
+    from trainlib import make_head
     va = load_jsonl(f"{a.split}/val.jsonl")
     vl = torch.load(d / "val_logits.pt")
     rng = random.Random(3)
     pick = rng.sample(range(len(va)), 200)
     ids_p = [tok.encode_ctx(va[i]["ctx"]) for i in pick]
     got = torch_logits(model, ids_p, tok.pad_id)
-    ref = vl["logits"][pick]
-    diff = (got - ref).abs().max(1).values
-    agree = (got[:, :7].argmax(1) == ref[:, :7].argmax(1)).float().mean().item()
-    par = {"n": 200, "max_abs_logit_diff": float(diff.max()), "mean_abs_logit_diff": float(diff.mean()), "mode_argmax_agree": agree}
+    hf_base = load_base(bb, cut, device="cpu").eval()
+    hf_base.load_state_dict(ck["base_sd"])
+    hf_head = make_head(bb, "cpu").eval()
+    hf_head.load_state_dict(ck["head_sd"])
+    ref32 = []
+    with torch.no_grad():
+        for s in range(0, len(ids_p), 20):
+            ii, am, pos = collate(ids_p[s:s + 20], tok.pad_id, "cpu")
+            ref32.append(hf_head(base_forward(hf_base, ii, am, pos)[:, -1].float()))
+    ref32 = torch.cat(ref32)
+    ref16 = vl["logits"][pick]
+    d32 = (got - ref32).abs().max(1).values
+    d16 = (got - ref16).abs().max(1).values
+    par = {"n": 200, "vs_hf_fp32": {"max_abs_logit_diff": float(d32.max()), "mean_abs_logit_diff": float(d32.mean()),
+                                    "mode_argmax_agree": (got[:, :7].argmax(1) == ref32[:, :7].argmax(1)).float().mean().item()},
+           "vs_train_bf16_logits": {"max_abs_logit_diff": float(d16.max()), "mean_abs_logit_diff": float(d16.mean()),
+                                    "mode_argmax_agree": (got[:, :7].argmax(1) == ref16[:, :7].argmax(1)).float().mean().item()}}
     json.dump(par, open(ex / "parity-torch.json", "w"), indent=1)
-    print("HandLM vs HF:", par, flush=True)
-    assert par["mode_argmax_agree"] >= 0.99 and par["max_abs_logit_diff"] < 0.2, "HandLM does not match the HF forward"
+    print("HandLM parity:", json.dumps(par), flush=True)
+    assert par["vs_hf_fp32"]["max_abs_logit_diff"] < 2e-3, "HandLM does not match the HF forward"
+    del hf_base
 
     # ---- Core ML 转换
     if not a.skip_convert:
@@ -176,8 +212,9 @@ def main():
         pk = ex / f"HiIntent-{v}.mlpackage"
         j = {"version": 1, "backbone": meta["backbone"], "layers_used": cut, "quant": v, "licence": meta["licence"],
              "prefix": meta["prefix"], "suffix": meta["suffix"], "prefix_ids": meta["prefix_ids"], "suffix_ids": meta["suffix_ids"],
-             "pad_id": meta["pad_id"], "shapes": SHAPES, "max_len": 256,
+             "pad_id": meta["pad_id"], "norm_eps": meta["norm_eps"], "shapes": SHAPES, "max_len": 256,
              "truncate": "if prefix+body+suffix > max_len: body_ids = body_ids[:64] + body_ids[-(max_len-len(prefix_ids)-len(suffix_ids)-64):]",
+             "residual_scale": alpha, "fp32_peak_activation": peak,
              "padding": "left, attention_mask 1 for real tokens; positions are derived inside the model",
              "heads": labels_block(), "thresholds": cal["thresholds"], "metrics": met,
              "sha256": {"HiIntent.mlpackage": sha_dir(pk) if pk.exists() else None, "tokenizer.json": sha_dir(ex / "tokenizer.json")},

@@ -2,7 +2,7 @@
 
 两种后端：
   coreml  需要 macOS（coremltools predict），读 HiIntent 包目录（jev.json + tokenizer.json + HiIntent.mlpackage）
-  torch   读 runs/<name>/final.pt（HandLM fp32），用于 Linux 上对拍
+  torch   读 runs/<name>/final.pt（HandLM fp32，--ckpt），用于 Linux 上对拍
 
   python predict.py --pkg /path/HiIntent --backend coreml --text "明早八点提醒我交报告" [--stage approval --agents both]
 """
@@ -55,7 +55,14 @@ class Predictor:
                      "cpu_and_gpu": ct.ComputeUnit.CPU_AND_GPU, "all": ct.ComputeUnit.ALL}[compute_units]
             self.m = ct.models.MLModel(str(self.dir / "HiIntent.mlpackage"), compute_units=units)
         else:
-            raise SystemExit("torch backend: use export.py goldens / mac_eval; not wired in the package predictor")
+            import torch
+            from handlm import HandLM, cfg_from_hf
+            from jevlib import BACKBONES, hf_path
+            ck = torch.load(ckpt, map_location="cpu")
+            cfg = cfg_from_hf(hf_path(ck["bb"]), BACKBONES[ck["bb"]]["family"], ck["cut"])
+            cfg["alpha"] = self.j.get("residual_scale", 1.0)
+            self.hm = HandLM(cfg, ck["base_sd"], ck["head_sd"], self.j["norm_eps"]).eval()
+            self.torch = torch
 
     def encode(self, body: str) -> list[int]:
         j = self.j
@@ -71,6 +78,10 @@ class Predictor:
         m = np.zeros((1, L), dtype=np.int32)
         a[0, L - len(ids):] = ids
         m[0, L - len(ids):] = 1
+        if self.backend == "torch":
+            with self.torch.no_grad():
+                o = dict(zip(("mode", "where", "affirm"), self.hm(self.torch.from_numpy(a), self.torch.from_numpy(m))))
+            return {k: v.numpy().reshape(-1) for k, v in o.items()}
         o = self.m.predict({"input_ids": a, "attention_mask": m})
         return {k: np.asarray(o[k], dtype=np.float32).reshape(-1) for k in ("mode", "where", "affirm")}
 
@@ -102,11 +113,12 @@ if __name__ == "__main__":
     ap.add_argument("--stage-age", default="old")
     ap.add_argument("--agents", default="phone")
     ap.add_argument("--units", default="cpu_only")
+    ap.add_argument("--ckpt")
     a = ap.parse_args()
     import sys
     sys.path.insert(0, str(Path(__file__).resolve().parent))
     ctx = {"via": a.via, "stage": a.stage, "stage_age": a.stage_age if a.stage != "none" else "old", "last": "none",
            "last_age": "old", "agents": a.agents, "att": [], "ocr": "", "scene": [], "link": "", "text": a.text}
-    P = Predictor(a.pkg, a.backend, a.variant, compute_units=a.units)
+    P = Predictor(a.pkg, a.backend, a.variant, ckpt=a.ckpt, compute_units=a.units)
     d = P.decide(ctx)
     print(json.dumps({k: (v if k != "probs" else {m: round(x, 4) for m, x in v.items()}) for k, v in d.items()}, ensure_ascii=False))
