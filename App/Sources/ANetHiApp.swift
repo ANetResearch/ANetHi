@@ -29,11 +29,8 @@ struct ANetHiApp: App {
                     #endif
                 }
                 .onOpenURL { url in
-                    // anethi://note → 键盘聚焦（控制中心「快速写」）；其余入口都回到便笺页。
-                    switch url.host() {
-                    case "note": model.focusInputToken += 1
-                    default: break
-                    }
+                    // anethi://note → 键盘聚焦（控制中心「快速写」）；hi://run/<id> → 首页，该运行的卡占 Stage（Live Activity 点按）。
+                    if let link = AppDeepLink.parse(url) { model.open(link) }
                 }
         }
     }
@@ -65,6 +62,7 @@ struct ANetHiApp: App {
         SpeechLanguage.bootstrapIfNeeded()     // 首次启动、引导之前：由系统/键盘语言推断一次语音语言并持久化（§10.5）
         HiShortcuts.updateAppShortcutParameters()
         LanguageSurfaces.start()      // 切换界面语言后重载小组件 / 控件 / 实时活动（§10.4）
+        PresenceWiring.installController()               // Live Activity 按钮可能在没有 UI 的后台启动里被点
         HarnessHost.shared.registerLaunchHandlers()      // BGAppRefresh / BGProcessing: before launch finishes (spec 4.1a item 7); nothing when harness.enabled is false
     }
 }

@@ -448,15 +448,14 @@ private struct Rig {
         r.engine.autoComplete = false
         _ = try? await r.engine.submit(HarnessInput(requestID: "u:2", origin: .user, text: "go", trustCap: 1, tainted: false))
         let c = ContinuedRunController(runtime: { r.runtime })
-        var owned: [Bool] = []
-        c.onOwnership = { owned.append($0) }
+        let raised = PlaceLog(); c.raise = { raised.add($0) }
         let h = RecordingTaskHandle(identifier: ContinuedRunController.identifier(for: "run1"))
         c.begin(runID: "run1", handle: h)
         h.fireExpiration()
         try? await Task.sleep(for: .milliseconds(200))
         #expect(c.state == .paused(runID: "run1"))
         #expect(h.completed == [false])
-        #expect(owned == [true, false])
+        #expect(raised.events == [.continuedTaskStarted, .continuedTaskExpired])
     }
 
     @Test func continuedIdentifierMatchesTheWildcard() {
@@ -491,6 +490,12 @@ private struct Rig {
         #expect(host.runtime() == nil)
         #expect(calls.value == 2, "but not on every call")
     }
+}
+
+private nonisolated final class PlaceLog: @unchecked Sendable {
+    private let lock = NSLock(); private var e: [PlaceEvent] = []
+    func add(_ x: PlaceEvent) { lock.withLock { e.append(x) } }
+    var events: [PlaceEvent] { lock.withLock { e } }
 }
 
 private nonisolated final class LockedCounter: @unchecked Sendable {

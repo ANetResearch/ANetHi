@@ -150,7 +150,7 @@ nonisolated final class BackgroundTaskCoordinator: WakeScheduling, @unchecked Se
     private func submitIfNoneOutstanding(_ id: String, _ make: () -> BGTaskRequest) async -> Bool {
         let pending = await BGTaskScheduler.shared.pendingTaskRequests()
         if pending.contains(where: { $0.identifier == id }) { return true }
-        do { try BGTaskScheduler.shared.submit(make()); return true }
+        do { try await BackgroundTaskSubmitter.submit(make()); return true }       // iOS 27: `submitTaskRequest(_:)`; the sync call is deprecated there
         catch { return false }
     }
 

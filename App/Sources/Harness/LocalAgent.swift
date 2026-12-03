@@ -31,6 +31,8 @@ final class LocalAgent {
         case done
         case failed(String?)
         case stopped
+        /// 暂停了（Live Activity 的 Pause，或系统卡片的 Cancel / 到期）。停在检查点，Resume 继续；不占后台时间。
+        case paused
     }
 
     struct Run: Identifiable, Equatable, Sendable {
@@ -52,7 +54,9 @@ final class LocalAgent {
         /// 这次运行是否还占着（或排队等着占）Stage 的 run 卡。
         var onStage = true
 
-        var isActive: Bool { switch phase { case .working, .waiting, .asking: true; default: false } }
+        var isActive: Bool { switch phase { case .working, .waiting, .asking, .paused: true; default: false } }
+        /// 内核此刻可能在驱动它（暂停的不算）。
+        var isDriving: Bool { isActive && phase != .paused }
 
         var stage: StageRun {
             let p: StageRun.Phase
@@ -63,6 +67,7 @@ final class LocalAgent {
             case .done: p = .done
             case .failed(let r): p = .failed(reason: r)
             case .stopped: p = .stopped
+            case .paused: p = .paused
             }
             return StageRun(id: id, task: text, step: isActive ? RunStepNames.sentence(tool: tool) : nil, phase: p, result: result, kept: keptID != nil)
         }
@@ -93,6 +98,11 @@ final class LocalAgent {
     @ObservationIgnored private var bgToken: Int?
     @ObservationIgnored private var bgProvider: (any BackgroundTimeProviding)?
     @ObservationIgnored private var cancelledEarly: Set<String> = []
+    /// 一次运行拿到内核的 run id 之后（`start` 的提交返回）：接线处在这里为它申请后台持续处理（`ContinuedRunController`）。
+    @ObservationIgnored var onRunSubmitted: ((_ runID: HarnessRunID, _ text: String) -> Void)?
+    /// 深链 `hi://run/<id>` 到得比 `resume()` 早：先记着，运行读回来之后再放到 Stage 上。
+    @ObservationIgnored private var pendingFocus: String?
+    @ObservationIgnored private var didResume = false
 
     init(env: Environment = .unconfigured) { self.env = env }
 
@@ -102,7 +112,7 @@ final class LocalAgent {
     var isAvailable: Bool { env.isConfigured() && env.engine() != nil }
 
     /// 在跑的运行数（含等审批 / 等回答）。
-    var activeCount: Int { runs.filter(\.isActive).count }
+    var activeCount: Int { runs.filter(\.isDriving).count }
 
     /// 此刻该占 Stage 的那次运行（最新的、还没被用户放下的）。
     var stageRun: StageRun? { runs.first(where: \.onStage)?.stage }
@@ -158,8 +168,26 @@ final class LocalAgent {
         guard let i = runs.firstIndex(where: { $0.id == id }) else { return }
         runs[i].runID = rid
         // 提交返回之前用户已经点了 Stop。
-        if cancelledEarly.remove(id) != nil, let engine = env.engine() { Task { await engine.abort(rid) } }
+        if cancelledEarly.remove(id) != nil, let engine = env.engine() { Task { await engine.abort(rid) } } else { onRunSubmitted?(rid, runs[i].text) }
+        applyPendingFocus()
     }
+
+    // MARK: 深链
+
+    /// `hi://run/<runID>`（Live Activity 点按）：让这次运行的卡占 Stage。找不到时先记着（冷启动里 `resume()` 还没读回日志）。
+    /// 返回 true = 已经放上去。结束了的运行也放：从「已完成」的卡点进来就是想看结果。
+    @discardableResult
+    func focus(runID raw: String) -> Bool {
+        guard let i = runs.firstIndex(where: { $0.runID?.raw == raw }) else {
+            pendingFocus = didResume ? nil : raw
+            return false
+        }
+        for j in runs.indices { runs[j].onStage = (j == i) }
+        pendingFocus = nil
+        return true
+    }
+
+    private func applyPendingFocus() { if let raw = pendingFocus { focus(runID: raw) } }
 
     private func submitFailed(_ id: String) {
         guard let i = runs.firstIndex(where: { $0.id == id }), runs[i].isActive else { return }
@@ -204,6 +232,16 @@ final class LocalAgent {
     func markKept(_ id: String, memoryID: String) {
         guard let i = runs.firstIndex(where: { $0.id == id }) else { return }
         runs[i].keptID = memoryID
+    }
+
+    // MARK: 状态流（暂停 / 继续）
+
+    /// `PresenceBridge` 看到的每个状态。内核事件不带「暂停」：这里把它补进 run 卡（Pause、系统卡片 Cancel / 到期 -> 暂停，Resume -> 继续）。
+    func noteStatus(_ s: RunStatus) {
+        guard let i = index(run: s.run) ?? index(requestID: s.requestID), runs[i].isActive else { return }
+        if runs[i].runID == nil { runs[i].runID = s.run }
+        if s.presence == .paused { runs[i].phase = .paused; runs[i].tool = nil }
+        else if runs[i].phase == .paused, !s.isFinished { runs[i].phase = .working }
     }
 
     // MARK: 内核事件
@@ -266,6 +304,7 @@ final class LocalAgent {
 
     /// 启动（和回到前台）时：把内核日志里用户自己的运行读回来；还在跑 / 停着的先让内核恢复。没有运行时什么也不做（不为一个没用过的 agent 建内核）。
     func resume() async {
+        defer { didResume = true; applyPendingFocus(); pendingFocus = nil }
         guard let engine = env.engine() else { return }
         let past = await env.history()
         guard !past.isEmpty else { return }
@@ -289,6 +328,7 @@ final class LocalAgent {
         }
         runs.sort { $0.startedAt > $1.startedAt }
         if runs.count > Self.historyLimit { runs.removeLast(runs.count - Self.historyLimit) }
+        applyPendingFocus()
         if recovered {
             listen(to: engine)
             beginBackgroundTime()
@@ -311,6 +351,7 @@ final class LocalAgent {
         guard bgToken == nil, activeCount > 0, let provider = env.backgroundTime?(), let engine = env.engine() else { return }
         bgProvider = provider
         bgToken = provider.beginTask(name: "hi.local-run", expiration: { [weak self] in
+            PlaceTracker.post(.wakeEnded)                  // the card must stop saying "working" before iOS suspends us
             Task { await engine.quiesce() }
             Task { @MainActor in self?.endBackgroundTime() }
         })

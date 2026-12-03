@@ -114,5 +114,6 @@ final class WakeHost {
         guard let id = graceTask else { return }
         graceTask = nil
         time.endTask(id)
+        PlaceTracker.post(.wakeEnded)
     }
 }

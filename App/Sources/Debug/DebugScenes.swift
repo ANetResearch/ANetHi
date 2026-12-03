@@ -124,6 +124,7 @@ enum DebugScenes {
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
         RouterScenes.register()       // 意图路由（意图规格 8、9）
+        PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         register(name: "stub-root") { _ in }
     }
 

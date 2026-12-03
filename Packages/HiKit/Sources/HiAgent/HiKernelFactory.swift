@@ -9,6 +9,8 @@ public enum HiKernelFactory {
         public var model = ModelInfo(id: "deepseek-flash", provider: "deepseek", reasoning: true, contextWindow: 64_000, maxTokens: 4096)
         public var sendTaskReplaySafe = false
         public var thinking: ThinkingLevel = .off
+        /// The owner's time zone and app language, read at each `submit`; goes into the system message with the date.
+        public var promptEnvironment: (@Sendable () -> PromptEnvironment)?
         public init() {}
     }
 
@@ -48,6 +50,7 @@ public enum HiKernelFactory {
             runEnded: { ctx, _ in guards.release(ctx); await host.retireRunTask(runID: ctx.runID, now: clock()) })
         var kc = HarnessKernelConfig(model: cfg.model)
         kc.thinking = cfg.thinking
+        kc.promptEnvironment = cfg.promptEnvironment
         return HarnessKernel(database: database, services: services, config: kc, clock: clock)
     }
 

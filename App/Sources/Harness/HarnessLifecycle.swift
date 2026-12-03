@@ -8,11 +8,24 @@ import SwiftUI
 final class HarnessLifecycle {
     static let shared = HarnessLifecycle()
 
-    let continued = ContinuedRunController(runtime: { HarnessHost.shared.runtime() })
+    /// The owner's run keeps going after they leave the app: a `BGContinuedProcessingTask` for ONE run (doc 17 s9). It drives the shared kernel,
+    /// so it needs neither the node nor `harness.enabled`.
+    let continued = ContinuedRunController(driver: { KernelDriver(engine: HarnessHost.shared.kernelEngine) })
     private var host: WakeHost?
     private var launched = false
 
-    init() { continued.onOwnership = { LiveActivityBridge.shared.setAgentSuppressed($0) } }
+    /// The owner pressed Resume on the Live Activity (the app is coming to the foreground): a continued task can start again, from here.
+    func runResumed(_ runID: String) {
+        startContinued(runID: runID, text: nil)         // refused by iOS when the app is not on screen: then the run simply continues in the foreground only
+    }
+
+    /// A user-started run exists: ask iOS to keep it going when the app leaves the screen. Title and subtitle are the card's words.
+    func startContinued(runID: String, text: String?) {
+        let settings = PresenceSettings.shared
+        let title = settings.showTaskOnLockScreen ? (text.map { PresenceCopy.clipTitle($0) } ?? V4.home("presence.title.work")) : V4.home("presence.title.work")
+        let step = V4.home("run.step.think")
+        Task { _ = await continued.start(runID: runID, title: title, subtitle: step) }
+    }
 
     private func ensureHost() -> WakeHost? {
         if let host { return host }
@@ -39,6 +52,12 @@ final class HarnessLifecycle {
     }
 
     func scenePhaseChanged(_ p: ScenePhase) {
+        // Place first (doc 17 s2): `.inactive` (Face ID, system alerts) is not leaving; only `.background` is.
+        switch p {
+        case .active: PlaceTracker.shared.raise(.sceneActive); PresenceBridge.shared.sceneBecameActive()
+        case .background: PlaceTracker.shared.raise(.sceneBackground(continuedTaskActive: continued.isActive))
+        default: break
+        }
         LocalAgent.shared.scenePhaseChanged(active: p == .active)         // 本机 agent 不依赖 harness.enabled
         guard launched, let h = ensureHost() else { return }
         switch p {

@@ -66,6 +66,8 @@ struct PresencePlaceLine: View {
     let place: PresencePlace
     let updatedAt: Date
     var isStale = false
+    /// Other unfinished runs behind the one shown (one activity for the agent, D6).
+    var others = 0
 
     static func text(for place: PresencePlace) -> String {
         switch place.kind {
@@ -84,7 +86,8 @@ struct PresencePlaceLine: View {
             if isStale {
                 (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             } else {
-                Text(verbatim: Self.text(for: place)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                Text(verbatim: Self.text(for: place) + (others > 0 ? " · " + String(format: hiL("and %lld more"), locale: .hi, others) : ""))
+                    .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
                     .contentTransition(.opacity)
             }
         }
@@ -120,12 +123,13 @@ struct PresenceControlsRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if state.state == .needsAttention, let id = state.approvalID {
-                if state.risk >= 2 {
-                    Link(destination: state.deepLink) { Text(verbatim: hiL("Open Hi to review")) }.buttonStyle(.sh(.outline, size: .sm))
-                } else {
+            if state.state == .needsAttention {
+                if let id = state.approvalID, state.risk < 2 {
                     Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text(verbatim: hiL("Deny")) }.buttonStyle(.sh(.outline, size: .sm))
                     Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
+                } else {
+                    // A question, a risk 2 approval, or Allow once switched off in Settings: the decision happens in the app.
+                    Link(destination: state.deepLink) { Text(verbatim: hiL(state.approvalID != nil ? "Open Hi to review" : "Open Hi")) }.buttonStyle(.sh(.default, size: .sm))
                 }
             }
             let c = state.visibleControls
@@ -151,7 +155,7 @@ struct PresenceFooter: View {
     let state: AgentPresenceAttributes.ContentState
     var isStale = false
     var body: some View {
-        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale)
+        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale, others: state.othersCount)
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 8) {
                 place.fixedSize()

@@ -43,6 +43,7 @@ enum V4NodeScenes {
         scene("hub-drawer", .agents, drawer: .hub, paired: true) { _ in attach(.ready) }
         scene("hub-drawer-invalid", .agents, drawer: .hub, paired: true) { _ in attach(.ready) }
         scene("settings-network", .settings, paired: true) { _ in attach(.ready) }
+        scene("settings-agents", .settings, paired: true) { _ in attach(.ready) }
         scene("settings-network-off", .settings, paired: false) { _ in NodeModel.shared.detach(); NodeModel.shared.enabled = false }
         scene("tasks-inbound", .tasks, paired: true) { s in
             attach(.ready)

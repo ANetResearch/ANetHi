@@ -53,6 +53,7 @@ final class Rig: @unchecked Sendable {
     var kernel: HarnessKernel!
     var crash: CrashHook?
     var maxTurns = 24
+    var promptEnvironment: (@Sendable () -> PromptEnvironment)?
     var compaction = CompactionSettings(enabled: false)
     var provider: FauxProvider!
     let events = Box<[HarnessEvent]>([])
@@ -72,7 +73,7 @@ final class Rig: @unchecked Sendable {
         let services = KernelServices(tools: { _ in tools }, gate: { ctx in gate?(ctx, signals) }, stream: { _ in p.streamFn },
                                       summarizer: { _ in summarizer }, effectiveTrust: { ctx in min(trust, TrustLevel(clamping: ctx.trustCap)) })
         var cfg = HarnessKernelConfig(model: ModelInfo(id: "faux-1", provider: "faux"))
-        cfg.autoStart = false; cfg.maxTurns = maxTurns; cfg.compaction = compaction
+        cfg.autoStart = false; cfg.maxTurns = maxTurns; cfg.compaction = compaction; cfg.promptEnvironment = promptEnvironment
         kernel = HarnessKernel(database: db, services: services, config: cfg, clock: { [clock] in clock.now }, crashHook: crash)
         collector?.cancel()
         let ev = events
