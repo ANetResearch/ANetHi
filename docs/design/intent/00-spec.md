@@ -200,3 +200,19 @@ Today the on-phone pi kernel only runs tasks that arrive from the computer over 
 ## 12. Contract changes
 
 (Append here: date, WP, change, reason.)
+
+### 12.1 2026-12-03 · GOLD-REVIEW · labelling guideline clarifications
+
+Reason: a blind second pass over the 630 gold rows (`tools/jev/gold/disagreements.md`) gave mode agreement 97.5% (kappa 0.970). The 16 mode disagreements cluster in five places where sections 2-3 do not decide. These clarifications apply to the generator prompts, the verifier and any future gold rows; the 12 rows they could not settle were dropped from `gold.reviewed.jsonl`.
+
+(a) Unprefixed self-deliberation or feelings ("trying to figure out if I should go freelance", "有点想辞职", "thinking about whether to take the job"): section 2 says both "thought -> note" and "feelings -> chat". Rule: with no cue word, a feeling, a doubt or a decision in progress is `chat` (Hi may respond); `note` needs an explicit cue (记一下 / note: / 日记:) or a plain fact or observation. Training data must not mix the two without a cue.
+
+(b) Events and standing rules stated without a user action ("meeting with Aria on Friday", "房租每月1号交", "tomorrow" + a delivery screenshot): `note`, unless there is a reminder cue (提醒我 / 别忘了 / remind me / don't forget) or an action verb aimed at the user (call, buy, 交, send, 取), which makes it `remind`.
+
+(c) Bare action imperatives are to-self `remind` by default, including verbs the assistant could also do ("book flights for March", "call Dana and leave the message"). They are `task` only with an address to the assistant: 帮我 / for me / can you / please / go ahead and, or an object that only the assistant can act on ("on my laptop", "from my laptop").
+
+(d) A bare noun phrase naming an app page or a list ("my todos", "我的待办", "审批") is `app` (open it); a question about its contents ("what are my todos", "我的待办有哪些") is `recall`. Generators should avoid the bare "my todos" form without the verb or question, as it is genuinely ambiguous.
+
+(e) Production verbs aimed at the assistant on inline text ("translate this paragraph into Chinese: ...", "总结这段文字：...") are `task`, `where = phone` (the policy in 8.2 falls back to chat below the task threshold, so the cost of the label being wrong is a normal answer). "How do I..." / "什么意思" / "explain" about the same text is `chat`.
+
+(f) Stage `chat` / `answer`: a short reaction that depends on Hi's last turn (嗯嗯, haha nice, 然后呢, 再详细点, ok) is `reply`. `affirm` for it: `yes` for a positive acknowledgement (ok, thanks, haha nice), `other` for a neutral reaction (哈哈, 然后呢). Without a stage the same words are `chat`.
