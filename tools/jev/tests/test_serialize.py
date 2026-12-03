@@ -1,11 +1,12 @@
 """serialize.py 的逐条规则测试（spec 4.1）。运行: tools/jev/.venv/bin/python -m pytest tools/jev/tests"""
+import json
 import sys
 import unicodedata
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
-from serialize import norm_link, norm_ocr, norm_text, normalise, serialize, validate  # noqa: E402
+from serialize import canonical_att, canonical_scene, norm_link, norm_ocr, norm_text, normalise, serialize, validate  # noqa: E402
 
 
 def ctx(**kw):
@@ -98,7 +99,9 @@ def test_newlines_to_slash():
 
 
 def test_leading_trailing_newline():
-    assert norm_text("\nabc\n") == "/ abc /"
+    # spec 12 DECISION-CORE 1: edges are trimmed before newlines become " / "
+    assert norm_text("\nabc\n") == "abc"
+    assert norm_text("\n\n  x  \r\n") == "x"
 
 
 def test_tabs():
@@ -111,10 +114,36 @@ def test_space_collapse_and_trim():
     assert norm_text("  a   b    c  ") == "a b c"
 
 
-def test_only_ascii_space_trimmed():
-    # 全角空格 / NBSP 不属于 trim 与折叠范围
-    assert norm_text("　a　") == "　a　"
-    assert norm_text("a  b") == "a  b"
+def test_nbsp_and_ideographic_space_folded_and_trimmed():
+    # spec 12 DECISION-CORE 1: U+00A0 / U+3000 are trimmed at the edges and folded to U+0020 inside
+    assert norm_text("\u3000a\u3000") == "a"
+    assert norm_text("\u00a0a\u00a0") == "a"
+    assert norm_text("a\u00a0\u3000 b") == "a b"
+    assert norm_text("a  b") == "a b"
+    # nothing else is touched
+    for ch in ("\u000b", "\u000c", "\u2028", "\u0085"):
+        assert norm_text("a" + ch + "b") == "a" + ch + "b"
+
+
+def test_att_canonical_merge_and_drop():
+    assert canonical_att(["video", "image*2", "image", "bogus", "file*0", "audio*x"]) == ["image*3", "video"]
+    assert canonical_att(["image*1", "file*12"]) == ["image", "file*12"]
+    assert serialize(ctx(att=["image*1", "image"], text="t")).split("\n")[1] == "att=image*2"
+    assert "att=" not in serialize(ctx(att=["foo"], text="t"))
+
+
+def test_scene_canonical():
+    assert canonical_scene(["error", "x", "error", "code", "document", "receipt"]) == ["error", "code", "document"]
+
+
+def test_matches_swift_golden():
+    """The shared fixture is the judge (spec 4.1): every case byte for byte (UTF-8)."""
+    fx = (Path(__file__).resolve().parents[3] / "Packages/HiKit/Tests/HiIntentTests/Fixtures/serialize-golden.jsonl")
+    lines = [l for l in fx.read_text(encoding="utf-8").split("\n") if l]
+    assert len(lines) >= 40
+    bad = [i + 1 for i, l in enumerate(lines)
+           if serialize(json.loads(l)["ctx"]).encode("utf-8") != json.loads(l)["body"].encode("utf-8")]
+    assert bad == []
 
 
 def test_ocr_quote_replacement():

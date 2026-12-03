@@ -1,20 +1,22 @@
-"""DecisionContext -> body（spec docs/design/intent/00-spec.md 4.1，逐字节契约）。
+"""DecisionContext -> body（spec docs/design/intent/00-spec.md 4.1 + 第 12 节 DECISION-CORE 决定，逐字节契约）。
 
-Swift 端必须逐字节一致；golden 由 export 阶段用本模块生成。
-长度一律按 Unicode scalar（Python len(str)）。
+这是唯一的定义：Swift 的 `DecisionSerializer`（Packages/HiKit/Sources/HiIntent/DecisionContext.swift）与本模块必须
+逐字节一致，共同的判官是 Packages/HiKit/Tests/HiIntentTests/Fixtures/serialize-golden.jsonl
+（tests/test_serialize.py::test_matches_swift_golden 逐条检查）。长度一律按 Unicode scalar（Python len(str)）。
 
-规范化（text / ocr / link）:
+规范化（text / ocr / link），顺序固定:
   1. NFC
-  2. \\r\\n、\\r、\\n -> " / "
-  3. \\t -> " "
-  4. 连续的 U+0020 折叠为一个
-  5. 两端去掉 U+0020（只去 ASCII 空格；其它 Unicode 空白原样保留，与 Swift 端
-     对齐时不要用 trimmingCharacters(.whitespaces)）
-  ocr 再把 `"` 换成 `'`。
-截断（规范化之后）:
+  2. 两端去掉 U+0020、TAB、CR、LF、U+00A0、U+3000（所以结尾的换行不会留下悬空的 " /"）
+  3. \\r\\n、\\r、\\n -> " / "
+  4. TAB、U+00A0、U+3000 -> U+0020
+  5. 连续的 U+0020 折叠为一个
+  ocr 再把 `"` 换成 `'`（只有 ocr；弯引号不动）。其它控制字符 / 空白（VT、FF、U+2028、U+0085）原样保留。
+截断（规范化之后，按 scalar，不再 trim、不再规范化）:
   text > 240 scalars -> 前 180 + "…" + 后 59（共 240）
-  ocr  > 160 -> 前 160（硬截断，不加省略号，不再 trim）
-  link >  80 -> 前 80（同上）
+  ocr  > 160 -> 前 160（硬截断，不加省略号）
+  link >  80 -> 前 80
+att: 同类相加，词表外 / N<1 / N 非整数的丢弃，按词表顺序输出，N>1 才写 *N。
+scene: 只留词表内的，去重保留首次出现，至多 3 个。
 """
 from __future__ import annotations
 
@@ -38,14 +40,17 @@ LINK_MAX = 80
 SCENE_MAX = 3
 
 _SPACES = re.compile(r" {2,}")
+_NEWLINES = re.compile(r"\r\n|\r|\n")
+_FOLD = re.compile("[\t\u00a0\u3000]")
+EDGE = " \t\r\n\u00a0\u3000"
 
 
 def normalise(s: str) -> str:
     s = unicodedata.normalize("NFC", s)
-    s = s.replace("\r\n", " / ").replace("\r", " / ").replace("\n", " / ")
-    s = s.replace("\t", " ")
-    s = _SPACES.sub(" ", s)
-    return s.strip(" ")
+    s = s.strip(EDGE)
+    s = _NEWLINES.sub(" / ", s)
+    s = _FOLD.sub(" ", s)
+    return _SPACES.sub(" ", s)
 
 
 def norm_text(s: str) -> str:
@@ -69,8 +74,34 @@ def _att_key(item: str) -> int:
 
 
 def sort_att(att: list[str]) -> list[str]:
-    """按 ATT_ORDER 稳定排序（同类保持输入顺序）。"""
+    """按 ATT_ORDER 稳定排序（同类保持输入顺序）。只用于构造数据；serialize 用 canonical_att。"""
     return sorted(att, key=_att_key)
+
+
+def canonical_att(att) -> list[str]:
+    """spec 12 DECISION-CORE 5：同类相加，丢弃非法项，按词表顺序，*N 仅当 N>1。"""
+    counts: dict[str, int] = {}
+    for item in att or []:
+        name, star, num = item.partition("*")
+        if name not in ATT_ORDER:
+            continue
+        n = 1
+        if star:
+            if not re.fullmatch(r"[0-9]+", num) or int(num) < 1:
+                continue
+            n = int(num)
+        counts[name] = counts.get(name, 0) + n
+    return [k if counts[k] == 1 else f"{k}*{counts[k]}" for k in ATT_ORDER if k in counts]
+
+
+def canonical_scene(scene) -> list[str]:
+    out: list[str] = []
+    for s in scene or []:
+        if s in SCENES and s not in out:
+            out.append(s)
+            if len(out) == SCENE_MAX:
+                break
+    return out
 
 
 def serialize(ctx: dict) -> str:
@@ -81,13 +112,13 @@ def serialize(ctx: dict) -> str:
     lines = [f"via={ctx.get('via', 'typed')} stage={stage_s} last={last_s} agents={ctx.get('agents', 'none')}"]
 
     parts = []
-    att = sort_att(list(ctx.get("att") or []))
+    att = canonical_att(ctx.get("att"))
     if att:
         parts.append("att=" + ",".join(att))
     ocr = norm_ocr(ctx.get("ocr") or "")
     if ocr:
         parts.append(f'ocr="{ocr}"')
-    scene = list(ctx.get("scene") or [])[:SCENE_MAX]
+    scene = canonical_scene(ctx.get("scene"))
     if scene:
         parts.append("scene=" + ",".join(scene))
     if parts:
