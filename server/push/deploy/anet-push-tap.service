@@ -1,0 +1,53 @@
+[Unit]
+Description=ANet push: read-only tap on the hub mailbox (ids and AIDs only)
+Documentation=file:///opt/anet-push/README
+After=anet-hub.service
+# Runs as the hub's own user, because only that user may read hub.db (0600, directory 0700). It is
+# therefore the one piece that holds hub-user rights, and it is confined to the least that can
+# read: read-only file system, no network at all, no capabilities, no write access anywhere.
+# anet-push (user anet-push) asks it over a Unix socket and never sees a file of the hub.
+
+[Service]
+Type=simple
+User=anet-hub
+Group=anet-push
+ExecStart=/opt/anet-push/bin/anet-push hubtap --hub-db /data/projs/anet-hub/data/hub.db --socket /run/anet-push-tap/tap.sock --socket-mode 0660
+Restart=on-failure
+RestartSec=5
+# Exit 3 means the hub.db schema is not the one this build reads: do not restart-loop on it.
+RestartPreventExitStatus=3
+RuntimeDirectory=anet-push-tap
+RuntimeDirectoryMode=0750
+UMask=0077
+LimitNOFILE=1024
+
+# Sandbox. ProtectSystem=strict makes every file system read-only for this unit, the hub's data
+# directory included (no ReadWritePaths at all): SQLite opens hub.db with mode=ro and, finding the
+# hub's -wal and -shm, reads through them. The hub's key material is hidden outright.
+NoNewPrivileges=yes
+ProtectSystem=strict
+InaccessiblePaths=-/data/projs/anet-hub/data/keys -/data/projs/anet-hub/admin
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+PrivateNetwork=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

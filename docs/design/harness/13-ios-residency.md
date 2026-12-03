@@ -146,6 +146,8 @@ Only user-started runs use this; scheduled mailbox drains never do.
 
 ## 6. Hub-triggered APNs wake (future; what the hub would need)
 
+Update 2026-12-03: superseded by `18-push-and-continuation.md`, which builds a separate relay (`server/push/`) that needs no hub change and reads the mailbox read-only; the list below stays as the alternative that puts the registry inside the hub.
+
 None of this exists in `ANetHub` today (no push or streaming code found). Minimum design:
 1. New signed endpoint `POST /relay/push-register` using the same `authRegistered` signature path (`server.go:1862`, new `relayauth.ActionPushRegister`; relayauth action list lives in `ANetCore/relayauth`) carrying `{apns_token, env: "sandbox|production", bundle_id}`; stored per AID. Must be revocable (`/relay/push-unregister`) and cleaned on deregister (`aghub/deregister.go`).
 2. After a successful `/relay/send` (`server.go:1250` area) for a recipient with a token, the hub enqueues a wake: APNs HTTP/2, `apns-push-type: background`, `apns-priority: 5`, `apns-topic: chat.anet.hi`, payload `{"aps":{"content-available":1}}`, nothing else (no sender, no count; sealed-sender privacy, ANetCore `seal` package, means the hub must not leak who wrote). `apns-collapse-id: "mbox"` so a burst coalesces to one wake.
