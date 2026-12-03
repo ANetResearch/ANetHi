@@ -7,7 +7,11 @@ struct SettingsSwitch: View {
     let description: String?
     @Binding var isOn: Bool
 
-    var body: some View { ShSwitch(isOn: $isOn, label: label, description: description) }
+    /// With a description the text, not the toggle, sets the row's height: it gets the same breathing room as an `ShItem` row.
+    var body: some View {
+        ShSwitch(isOn: $isOn, label: label, description: description)
+            .padding(.vertical, description == nil ? 0 : 8)
+    }
 }
 
 /// 设置分组：Geist Mono 大写小标签 + 一个 `outline` 的 `ShItem` 容器，里面的行用 `ShSeparator` 隔开。

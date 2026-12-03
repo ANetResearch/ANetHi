@@ -57,14 +57,25 @@ func TestAlertWake(t *testing.T) {
 	}
 }
 
-func TestWakeAndAlertTogetherSendsOnlyTheAlert(t *testing.T) {
+func TestWakeAndAlertTogetherSendsOneAlertThatAlsoWakes(t *testing.T) {
 	r := newRig(t, nil)
 	r.register(map[string]any{"topics": []string{"wake", "alert"}})
 	r.notify()
 	r.apns.waitFor(t, 1)
 	time.Sleep(50 * time.Millisecond)
-	if got := r.apns.all(); len(got) != 1 || got[0].PushType != apns.TypeAlert {
+	got := r.apns.all()
+	if len(got) != 1 || got[0].PushType != apns.TypeAlert || got[0].Priority != 10 {
 		t.Fatalf("%+v", got)
+	}
+	var m map[string]map[string]any
+	json.Unmarshal(got[0].Payload, &m)
+	if m["aps"]["content-available"] != float64(1) || m["aps"]["mutable-content"] != float64(1) {
+		t.Fatalf("an alert for a wake+alert device must also carry content-available: %s", got[0].Payload)
+	}
+	for _, s := range []string{r.c.AID(), tokA} {
+		if strings.Contains(string(got[0].Payload), s) {
+			t.Fatal("the payload names the AID or the token")
+		}
 	}
 }
 

@@ -322,7 +322,8 @@ struct AppSettingsPage: View {
                 }
             }
             ShSeparator()
-            SettingsSwitch(label: V4.node("node.enable"), description: V4.node("node.enable.d"),
+            // Off: say where the node will connect (Release joins the default hub when none is set). On: what happens next.
+            SettingsSwitch(label: V4.node("node.enable"), description: V4.node(node.enabled ? "node.enable.d" : "node.enable.hub.d"),
                            isOn: Binding(get: { node.enabled }, set: { on in
                                if on { HarnessHost.shared.enable(hub: session.hub) } else { HarnessHost.shared.disable(hub: session.hub) }
                            }))

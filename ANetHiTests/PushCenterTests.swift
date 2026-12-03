@@ -47,6 +47,7 @@ private struct CenterRig {
         c.requestToken = { cnt.requests += 1 }
         c.dropToken = { cnt.drops += 1 }
         c.nodeAccess = { (acc, n) }
+        c.notificationsAllowed = { true }
         let src = SecretSource(get: { $0 == "sign.current" ? Data(repeating: 1, count: 32) : (($0.hasPrefix("epoch.")) ? Data(repeating: 2, count: 32) : nil) },
                                names: { $0 == "epoch." ? ["epoch.20261203"] : [] })
         c.mirror = NotifyMirror(store: SharedKeyStore(accessGroup: nil, shim: kc.shim), source: src, snapshotURL: snap)
@@ -107,7 +108,7 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         let r = CenterRig(remind: true)
         await r.center.reconcile()
         let o = try json(r.http.requests.first)
-        #expect(o["topics"] as? [String] == ["alert"])
+        #expect(o["topics"] as? [String] == ["wake", "alert"])          // visible notifications never cost the phone its wakes
         #expect(r.keychain.items.keys.sorted() == ["epoch.20261203", "sign.current"])
         guard case .synced(let copied, _)? = r.center.lastMirror else { Issue.record("not synced: \(String(describing: r.center.lastMirror))"); return }
         #expect(copied == 2)
@@ -119,6 +120,16 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         await r.center.reconcile()
         #expect(r.keychain.items.isEmpty && !FileManager.default.fileExists(atPath: r.snapshot.path))
         #expect(r.http.requests.count == 2)                                                              // topics changed: registered again
+    }
+
+    /// Reminders on but notifications refused in iOS Settings: no banner can ever show, so the extension holds no keys.
+    @Test func noKeyCopyWhenNotificationsAreNotAllowed() async throws {
+        let r = CenterRig(remind: true)
+        await r.center.reconcile()
+        #expect(!r.keychain.items.isEmpty)
+        r.center.notificationsAllowed = { false }
+        await r.center.reconcile()
+        #expect(r.keychain.items.isEmpty && !FileManager.default.fileExists(atPath: r.snapshot.path) && r.center.lastMirror == nil)
     }
 
     @Test func switchingOffWithdrawsAndDropsTheToken() async throws {
@@ -154,10 +165,10 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         let o = try json(last)
         #expect(o["ttl"] as? Int == 0 && o["run_id"] as? String == "run_1")
         // a push-to-start token is stored and carried by the next registration
-        r.center.pushToStartToken(Data(repeating: 0x11, count: 20))
+        r.center.pushToStartToken(Data(repeating: 0x11, count: 32))
         await r.center.reconcile()
         let reg = try #require(r.http.requests.last { $0.url.path == "/push/v1/register" })
         let b = try json(reg)
-        #expect(b["la_start_token"] as? String == String(repeating: "11", count: 20))
+        #expect(b["la_start_token"] as? String == String(repeating: "11", count: 32))
     }
 }

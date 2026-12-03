@@ -197,7 +197,7 @@ func (s *Server) hRegister(w http.ResponseWriter, r *http.Request, aid string, b
 		writeErr(w, http.StatusBadRequest, "aid_mismatch", "body aid is not the signer")
 		return
 	case !store.ValidToken(req.APNsToken):
-		writeErr(w, http.StatusBadRequest, "bad_token", "apns_token must be lower-case hex, 64 to 200 characters")
+		writeErr(w, http.StatusBadRequest, "bad_token", "apns_token must be lower-case hex, 64 to 512 characters")
 		return
 	case req.Env != store.EnvSandbox && req.Env != store.EnvProduction:
 		writeErr(w, http.StatusBadRequest, "bad_env", "env is sandbox or production")

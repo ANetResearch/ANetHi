@@ -178,7 +178,8 @@ func TestValidToken(t *testing.T) {
 	for tk, want := range map[string]bool{
 		tok('a'): true, strings.Repeat("0f", 32): true, strings.Repeat("ab", 100): true,
 		"": false, "abc": false, strings.Repeat("A", 64): false, strings.Repeat("g", 64): false,
-		strings.Repeat("a", 63): false, strings.Repeat("a", 202): false, tok('a') + "/..": false,
+		strings.Repeat("ab", 128): true, strings.Repeat("ab", 256): true,
+		strings.Repeat("a", 63): false, strings.Repeat("a", 514): false, tok('a') + "/..": false,
 	} {
 		if ValidToken(tk) != want {
 			t.Errorf("ValidToken(%.12q...)=%v", tk, !want)

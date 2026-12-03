@@ -67,7 +67,7 @@ SIGN_PRE='KC=$HOME/Library/Keychains/anethi-signing.keychain-db; security unlock
 ASC_AUTH="OTHER_CODE_SIGN_FLAGS=--keychain=\$HOME/Library/Keychains/anethi-signing.keychain-db"
 GEN="xcodegen generate --quiet"
 if [[ "${ANETHI_NO_APPGROUP:-0}" == 1 ]]; then
-  GEN="$GEN && for f in App/ANetHi.entitlements Extensions/Share/HiShare.entitlements Extensions/Widgets/HiWidgets.entitlements; do printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict/></plist>' > \$f; done"
+  GEN="$GEN && for f in App/ANetHi.entitlements Extensions/Share/HiShare.entitlements Extensions/Widgets/HiWidgets.entitlements Extensions/Notify/ANetHiNotify.entitlements; do printf '<?xml version=\"1.0\" encoding=\"UTF-8\"?><!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \"http://www.apple.com/DTDs/PropertyList-1.0.dtd\"><plist version=\"1.0\"><dict/></plist>' > \$f; done"
 fi
 
 xb() { # xcodebuild 公共参数

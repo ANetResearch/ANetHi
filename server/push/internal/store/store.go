@@ -284,10 +284,16 @@ func b2i(b bool) int {
 	return 0
 }
 
+// MaxTokenHex is the longest token accepted, in hex characters. A device token is 32 bytes on a
+// phone today, but Apple does not promise a length: a simulator's device token is 80 bytes and
+// its Live Activity push-to-start token 128 bytes (seen 2026-12-03, Xcode 27.2), which the
+// earlier cap of 200 characters refused, taking the whole registration down with it.
+const MaxTokenHex = 512
+
 // ValidToken reports whether s looks like an APNs device or activity token: lower-case hex,
-// 64 to 200 characters (a token is 32 bytes today; Apple does not promise that).
+// 64 to MaxTokenHex characters.
 func ValidToken(s string) bool {
-	if len(s) < 64 || len(s) > 200 || len(s)%2 != 0 {
+	if len(s) < 64 || len(s) > MaxTokenHex || len(s)%2 != 0 {
 		return false
 	}
 	return strings.Trim(s, "0123456789abcdef") == ""

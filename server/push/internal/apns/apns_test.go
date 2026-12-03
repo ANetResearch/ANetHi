@@ -281,6 +281,10 @@ func TestPayloads(t *testing.T) {
 	if string(WakePayload()) != `{"aps":{"content-available":1}}` {
 		t.Error(string(WakePayload()))
 	}
+	want := `{"aps":{"alert":{"loc-key":"ANET_PUSH_BODY","title-loc-key":"ANET_PUSH_TITLE"},"content-available":1,"mutable-content":1,"thread-id":"anet"}}`
+	if string(AlertWakePayload()) != want {
+		t.Errorf("alert+wake payload %s", AlertWakePayload())
+	}
 }
 
 func TestLiveActivityPayload(t *testing.T) {

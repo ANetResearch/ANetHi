@@ -85,7 +85,7 @@ nonisolated final class ClockBox: @unchecked Sendable {
 @Suite struct PushRegistrarTests {
     @Test func registerSignsTheExactBodyItSends() async throws {
         let r = Rig()
-        #expect(await r.reg.apply(r.desired(topics: ["alert"], la: String(repeating: "ef", count: 20))) == .registered)
+        #expect(await r.reg.apply(r.desired(topics: ["alert"], la: String(repeating: "ef", count: 32))) == .registered)
         let req = try #require(r.http.requests.first)
         let signed = try #require(r.node.signed.first)
         #expect(req.url.absoluteString == "https://hub.agentnetwork.org.cn/push/v1/register")
@@ -93,7 +93,7 @@ nonisolated final class ClockBox: @unchecked Sendable {
         #expect(String(decoding: req.body, as: UTF8.self) == signed.body)          // the signed bytes are the sent bytes
         let o = try json(req)
         #expect(o["aid"] as? String == r.node.aid && o["apns_token"] as? String == tokenA && o["env"] as? String == "sandbox")
-        #expect(o["topics"] as? [String] == ["alert"] && o["la_start_token"] as? String == String(repeating: "ef", count: 20))
+        #expect(o["topics"] as? [String] == ["alert"] && o["la_start_token"] as? String == String(repeating: "ef", count: 32))
         #expect(Set(o.keys) == ["aid", "apns_token", "env", "topics", "la_start_token"])        // the relay refuses unknown fields
         for h in ["X-ANet-AID", "X-ANet-TS", "X-ANet-Seq", "X-ANet-Sig"] { #expect(req.headers[h]?.isEmpty == false) }
         #expect(req.headers["X-ANet-Seq"] == "1" && req.headers["Content-Type"] == "application/json")
@@ -167,6 +167,50 @@ nonisolated final class ClockBox: @unchecked Sendable {
         r2.http.script = [ScriptedHTTP.reason(400, "bad_token")]
         #expect(await r2.reg.apply(r2.desired()) == .refused("bad_token"))
         #expect(r2.http.requests.count == 1 && r2.sleeps.all.isEmpty)
+    }
+
+    /// Seen on the simulator: a refused registration was sent again after every wake (every few seconds in the e2e loop).
+    @Test func aRefusalIsHeldUntilSomethingChanges() async {
+        let r = Rig()
+        r.http.script = [ScriptedHTTP.reason(400, "bad_token")]
+        #expect(await r.reg.apply(r.desired()) == .refused("bad_token"))
+        #expect(await r.reg.apply(r.desired()) == .refused("held"))
+        #expect(await r.reg.apply(r.desired()) == .refused("held"))
+        #expect(r.http.requests.count == 1)
+        #expect(await r.reg.apply(r.desired(token: tokenB)) == .registered)         // a new token is a new request
+        #expect(r.http.requests.count == 2)
+        r.http.script = [ScriptedHTTP.reason(400, "bad_body")]
+        #expect(await r.reg.apply(r.desired(token: tokenA)) == .refused("bad_body"))
+        r.clock.advance(PushRegistrar.refusalHold + 1)                              // and after the hold, once more
+        #expect(await r.reg.apply(r.desired(token: tokenA)) == .registered)
+        #expect(await r.reg.apply(r.desired(token: tokenA), force: true) == .registered)
+    }
+
+    /// A token of a shape the relay refuses is never sent; a bad Live Activity token is left out instead of sinking the registration.
+    @Test func tokenShapesFollowTheRelayRule() async throws {
+        #expect(PushRegistrar.validToken(tokenA) && PushRegistrar.validToken(String(repeating: "0a", count: 100)))
+        #expect(PushRegistrar.validToken(String(repeating: "ab", count: 128)))      // a simulator's push-to-start token
+        #expect(!PushRegistrar.validToken(String(repeating: "ab", count: 20)) && !PushRegistrar.validToken(String(repeating: "ab", count: 257)))
+        #expect(!PushRegistrar.validToken(String(repeating: "AB", count: 32)) && !PushRegistrar.validToken(String(repeating: "a", count: 65)))
+        let r = Rig()
+        #expect(await r.reg.apply(r.desired(token: String(repeating: "ab", count: 257))) == .refused("token_shape"))
+        #expect(r.http.requests.isEmpty)
+        #expect(await r.reg.apply(r.desired(la: String(repeating: "ef", count: 300))) == .registered)
+        let o = try json(r.http.requests.first)
+        #expect(o["la_start_token"] == nil && o["apns_token"] as? String == tokenA)
+    }
+
+    /// An older relay (200 characters at most) refuses a 256-character push-to-start token with `bad_token`: the phone registers for the
+    /// wake without it instead of not at all, and does not send the refused body again on every wake.
+    @Test func aRefusedLiveActivityTokenDoesNotCostTheWake() async throws {
+        let r = Rig()
+        let la = String(repeating: "ef", count: 128)
+        r.http.script = [ScriptedHTTP.reason(400, "bad_token")]
+        #expect(await r.reg.apply(r.desired(la: la)) == .registered)
+        #expect(r.http.requests.count == 2)
+        #expect(try json(r.http.requests[0])["la_start_token"] as? String == la && json(r.http.requests[1])["la_start_token"] == nil)
+        #expect(await r.reg.apply(r.desired(la: la)) == .unchanged)
+        #expect(r.http.requests.count == 2)
     }
 
     @Test func unregisterWithdrawsAndForgets() async throws {

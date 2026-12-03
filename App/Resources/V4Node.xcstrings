@@ -347,13 +347,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The hub's push service pings this phone through Apple when mail is waiting. The ping holds no message, sender or address. Apple and the hub's operator can see that this phone was pinged."
+            "value" : "When a message is waiting, the hub's push service pings this phone through Apple. The ping holds no message, sender or address; Apple and the hub's operator only see that this phone was pinged. With reminders on, this phone opens the message itself to tell you who it is from."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "hub 的推送服务会在有邮件时通过 Apple 唤醒这台手机。唤醒信号不含消息、发送者或地址。Apple 和 hub 运营方能看到这台手机被唤醒过。"
+            "value" : "有消息在等待时，hub 的推送服务会通过 Apple 唤醒这台手机。唤醒信号不含消息、发送者或地址；Apple 和 hub 运营方只能看到这台手机被唤醒过。开启提醒后，由这台手机自己打开消息，告诉你是谁发来的。"
           }
         }
       }
@@ -660,6 +660,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "在这台手机上启动 ANet 节点。重新打开 App 后，后台检查才会开始。"
+          }
+        }
+      }
+    },
+    "node.enable.hub.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts the ANet node on this phone, on the ANet hub (hub.agentnetwork.org.cn) unless you set another one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台手机上启动 ANet 节点，默认连接 ANet hub（hub.agentnetwork.org.cn），也可以换成别的。"
           }
         }
       }

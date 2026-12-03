@@ -3,6 +3,7 @@ import Foundation
 import HiCore
 import OSLog
 import UIKit
+import UserNotifications
 
 private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "push")
 
@@ -10,8 +11,9 @@ private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "p
 /// told about it, withdraws it, and carries Live Activity tokens. The registrar, the wake handler and the mirror hold the logic; this class
 /// only decides WHEN, from the owner's switches and the node's state, and never throws at the UI: a phone with no relay works as before.
 ///
-/// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `alert` when "Remind me about waiting
-/// messages" is on (the relay then sends visible pushes the extension turns into words), otherwise `wake` (silent, content-free).
+/// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `wake` (silent, content-free), plus `alert`
+/// when "Remind me about waiting messages" is on: the relay then sends one visible push that the extension turns into words and that also
+/// carries `content-available`, so turning reminders on never costs the phone the wakes that keep its tasks going (design 18 section 10.2).
 @MainActor
 final class PushCenter {
     static let shared = PushCenter()
@@ -31,6 +33,13 @@ final class PushCenter {
     /// Replaced by tests: how the OS is asked for a token, and who the node is.
     var requestToken: @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
     var dropToken: @MainActor () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
+    /// Whether iOS lets this app show notifications. Without it a reminder can never appear, so the extension's key copy is not kept.
+    var notificationsAllowed: @Sendable () async -> Bool = {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: true
+        default: false
+        }
+    }
     var nodeAccess: @MainActor () -> (access: (any PushNodeAccess)?, node: (any ANetNodeControl)?) = {
         let p = HarnessHost.shared.parts; return (p?.push, p?.node)
     }
@@ -51,7 +60,7 @@ final class PushCenter {
     var laStartHex: String? { defaults.string(forKey: Key.laStart) }
 
     var isWanted: Bool { settings.enabled && settings.pushWake }
-    var topics: [String] { settings.remind ? ["alert"] : ["wake"] }
+    var topics: [String] { settings.remind ? ["wake", "alert"] : ["wake"] }
     /// Live Activities ask for update tokens only when someone is going to use them.
     var wantsLiveActivityTokens: Bool { isWanted }
 
@@ -209,7 +218,9 @@ final class PushCenter {
         guard let ctx = await context() else { lastOutcome = .deferred("not_ready"); return }
         let desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
         lastOutcome = await reg.apply(desired, force: force, attempts: background ? PushRegistrar.backgroundAttempts : PushRegistrar.backoff.count + 1)
-        if settings.remind {
+        // The extension gets the node's keys only while a worded reminder can actually be shown: reminders on AND notifications allowed
+        // in iOS Settings. Turning either off removes the copy at the next pass (launch, foreground, wake).
+        if settings.remind, await notificationsAllowed() {
             let m = mirror ?? NotifyMirror.live()
             lastMirror = m.sync(NotifySnapshot(aid: ctx.aid, hubURL: ctx.hubURL.absoluteString, hubAID: ctx.hubAID, keyStateSeq: ctx.keyStateSeq, peers: ctx.peers))
         } else {

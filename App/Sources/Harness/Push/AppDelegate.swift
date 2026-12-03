@@ -1,13 +1,22 @@
 import Foundation
 import HiCore
+import OSLog
 import UIKit
 import UserNotifications
+
+private nonisolated let wakeLog = Logger(subsystem: "chat.anet.hi", category: "push")
 
 /// The UIKit hooks push needs and SwiftUI's `App` does not offer: the device token callbacks, the silent-push wake, and the
 /// notification centre delegate (design 18 section 7.3). Everything here forwards to `PushCenter` and `PushWake`.
 final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        // Push e2e (scripts/push-e2e.sh perm): ask for notification permission at launch, so a UI test can tap Allow once.
+        if ProcessInfo.processInfo.arguments.contains("-HiAskNotifications") {
+            Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
+        }
+        #endif
         PushCenter.shared.appLaunched()
         return true
     }
@@ -24,6 +33,8 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     /// The handler is answered exactly once, whatever happens.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        // The kind of push and the app state only: never the payload (it is content-free anyway) or a token.
+        wakeLog.info("remote notification received wake=\(PushWake.isWake(userInfo), privacy: .public) state=\(application.applicationState.rawValue, privacy: .public)")
         #if DEBUG
         print("PUSH remote notification received wake=\(PushWake.isWake(userInfo)) state=\(application.applicationState.rawValue)")
         #endif
@@ -33,15 +44,41 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     // MARK: notification centre
 
-    /// A push that arrives while the app is open is not shown as a banner: the app is polling and shows what came.
+    /// A notification while the app is open. A relay push is not shown (the app is polling and shows what came) and starts a wake; a
+    /// reminder the person set is shown, because they asked for it at this time; the harness's own "waiting" notices are not shown, the app
+    /// already shows what is waiting. Before this delegate existed iOS showed none of them in the foreground.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        PushWakeHost.handle(completion: { _ in })
-        return []
+        let kind = ForegroundNotice.classify(identifier: notification.request.identifier, isRemote: notification.request.trigger is UNPushNotificationTrigger)
+        wakeLog.info("notification in the foreground kind=\(String(describing: kind), privacy: .public)")
+        if kind == .push { await MainActor.run { PushWakeHost.handle(completion: { _ in }) } }
+        return kind.presentation
     }
 
-    /// The person tapped a notification: the app is in front now and its own poll takes over; the wake only makes it sooner.
+    /// The person tapped a notification: the app is in front now and its own poll takes over; for a relay push the wake only makes it sooner.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        PushWakeHost.handle(completion: { _ in })
+        let req = response.notification.request
+        guard ForegroundNotice.classify(identifier: req.identifier, isRemote: req.trigger is UNPushNotificationTrigger) == .push else { return }
+        await MainActor.run { PushWakeHost.handle(completion: { _ in }) }
+    }
+}
+
+/// What a notification that arrives while the app is open is, and whether it is shown (pure, so it is a unit test).
+nonisolated enum ForegroundNotice: Equatable, Sendable {
+    case push, reminder, harness, other
+
+    static func classify(identifier: String, isRemote: Bool) -> ForegroundNotice {
+        if isRemote { return .push }
+        if identifier.hasPrefix("chat.anet.hi.reminder.") { return .reminder }        // SystemReminderScheduler.prefix
+        if identifier.hasPrefix("chat.anet.hi.notify.") { return .harness }          // LocalNotifier.Id
+        return .other
+    }
+
+    var presentation: UNNotificationPresentationOptions {
+        switch self {
+        case .push, .harness: []
+        case .reminder: [.banner, .list, .sound]
+        case .other: [.banner, .list]
+        }
     }
 }
 
@@ -60,6 +97,7 @@ enum PushWakeHost {
         let id = time.beginTask(name: "chat.anet.hi.pushwake", expiration: { rt?.expireNow(); box.finish(.failed) })
         box.setFinish { result in
             if let id { Task { @MainActor in time.endTask(id) } }
+            wakeLog.info("wake answered \(String(describing: result), privacy: .public) background=\(background, privacy: .public)")
             #if DEBUG
             print("PUSH wake answered \(result) background=\(background)")      // evidence for the simulator run; never a token or an AID
             #endif

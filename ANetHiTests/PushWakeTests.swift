@@ -1,6 +1,8 @@
 import Foundation
 import Testing
 import HiCore
+import UIKit
+import UserNotifications
 @testable import ANetHi
 
 // design 18 section 7.3 item 3: one bounded wake per push, answered exactly once, quiesced before the process is suspended.
@@ -142,5 +144,33 @@ private func settings() -> HarnessSettings {
         await PushWake.run(wake: { await rt2.wake(reason: .notification, deadline: $0) }, expire: {}, settle: {}, finish: { b.add($0) }).value
         #expect(b.all == [.noData])
         #expect(node.drainCalls.isEmpty)                                                    // unpaired: never touches the network
+    }
+}
+
+/// A notification while the app is open: a relay push wakes and is not shown, a reminder the person set is shown, the harness's own notices
+/// are not shown (the app shows what is waiting). Local notifications never start a push wake.
+@Suite struct ForegroundNoticeTests {
+    @Test func classifyAndPresent() {
+        #expect(ForegroundNotice.classify(identifier: "8F3A-UUID", isRemote: true) == .push)
+        #expect(ForegroundNotice.classify(identifier: SystemReminderScheduler.prefix + "n1", isRemote: false) == .reminder)
+        #expect(ForegroundNotice.classify(identifier: LocalNotifier.Id.waiting, isRemote: false) == .harness)
+        #expect(ForegroundNotice.classify(identifier: LocalNotifier.Id.floor, isRemote: false) == .harness)
+        #expect(ForegroundNotice.classify(identifier: "something.else", isRemote: false) == .other)
+        #expect(ForegroundNotice.push.presentation.isEmpty && ForegroundNotice.harness.presentation.isEmpty)
+        #expect(ForegroundNotice.reminder.presentation.contains(.banner) && ForegroundNotice.reminder.presentation.contains(.sound))
+    }
+}
+
+/// The system must be able to reach the wake handler through SwiftUI's delegate adaptor: UIKit asks the process's delegate (SwiftUI's own
+/// object) whether it answers the selector, and the adaptor forwards to `ANetHiAppDelegate`. A signature drift (Swift 6 isolation or
+/// `@Sendable` on the completion handler) would make the method a non-witness, silently invisible to UIKit.
+@Suite @MainActor struct WakeHandlerReachabilityTests {
+    @Test func uikitSeesTheRemoteNotificationHandlers() {
+        let fetch = #selector(UIApplicationDelegate.application(_:didReceiveRemoteNotification:fetchCompletionHandler:))
+        let token = #selector(UIApplicationDelegate.application(_:didRegisterForRemoteNotificationsWithDeviceToken:))
+        #expect(ANetHiAppDelegate().responds(to: fetch) && ANetHiAppDelegate().responds(to: token))
+        let installed = UIApplication.shared.delegate as? NSObject
+        #expect(installed?.responds(to: fetch) == true, "the process delegate (\(String(describing: installed.map { type(of: $0) }))) does not answer the wake")
+        #expect(installed?.responds(to: token) == true)
     }
 }
