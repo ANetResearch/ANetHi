@@ -253,6 +253,26 @@ nonisolated final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T)
         #expect(IntentCopy.label(.task, place: .phone) == "任务 · 本机" && IntentCopy.label(.task, place: .computer) == "任务 · 电脑")
     }
 
+    @Test func reminderTimeReadsLikeSpeech() {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = TimeZone(identifier: "Asia/Shanghai")!
+        let now = cal.date(from: DateComponents(year: 2026, month: 12, day: 3, hour: 21, minute: 10))!      // 周四晚上
+        func at(_ d: Int, _ h: Int, _ m: Int = 0) -> Date { cal.date(from: DateComponents(year: 2026, month: 12, day: d, hour: h, minute: m))! }
+        let was = LanguageStore.current
+        defer { LanguageStore.current = was; LanguageModel.shared.refresh() }
+        LanguageStore.current = .en; LanguageModel.shared.refresh()
+        #expect(IntentCopy.time(at(3, 22, 30), now: now, calendar: cal).hasPrefix("today at 10:30"))
+        #expect(IntentCopy.time(at(4, 8), now: now, calendar: cal).hasPrefix("tomorrow at 8:00"))
+        #expect(IntentCopy.time(at(5, 9), now: now, calendar: cal).hasPrefix("Saturday at 9:00"))
+        #expect(IntentCopy.time(at(20, 9), now: now, calendar: cal).hasPrefix("Dec 20 at 9:00"))
+        LanguageStore.current = .zhHans; LanguageModel.shared.refresh()
+        #expect(IntentCopy.time(at(4, 8), now: now, calendar: cal) == "明天 8:00")
+        #expect(IntentCopy.time(at(3, 15), now: now, calendar: cal) == "今天 15:00")
+        #expect(IntentCopy.time(at(5, 9), now: now, calendar: cal) == "周六 9:00")
+        let o = IntentOutcome(id: UUID(), mode: .remind, kind: .todo(.scheduled(at(4, 8))), predicted: .remind, isManual: false, at: now, body: "")
+        #expect(IntentCopy.line(for: o).map(V4.render) == "明天 8:00 提醒你")
+    }
+
     @Test func traceForAnOutcomeOpensTheKeptNote() {
         let o = IntentOutcome(id: UUID(), mode: .note, kind: .kept, predicted: .note, isManual: false, at: Date(), body: "", noteID: "mem_7", undoable: true, persists: false, place: nil)
         let t = IntentCopy.trace(for: o)

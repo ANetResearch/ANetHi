@@ -227,7 +227,7 @@ final class SessionIntentEnvironment: IntentEnvironment {
         guard let s = session else { return }
         let tag: String
         if let due {
-            let when = due.date.formatted(.dateTime.weekday(.abbreviated).month(.defaultDigits).day().hour(.twoDigits(amPM: .omitted)).minute(.twoDigits).locale(.hi))
+            let when = due.date.formatted(.dateTime.weekday(.abbreviated).month(.abbreviated).day().hour().minute().locale(.hi))
             tag = V4.home("intent.todo.tag.at", when)
         } else {
             tag = V4.home("intent.todo.tag")
