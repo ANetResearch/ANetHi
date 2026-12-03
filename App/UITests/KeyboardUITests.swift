@@ -189,6 +189,8 @@ final class KeyboardUITests: XCTestCase {
         XCTAssertTrue(photo.waitForExistence(timeout: 4), "attach menu did not open while composing")
         XCTAssertTrue(photo.isHittable)
         XCTAssertFalse(fieldText.isEmpty, "composed text must survive")
+        // 组合态不收键盘：收键盘会把原始拼音字母（"ni hao"）提交进草稿
+        XCTAssertTrue(keyboard.exists, "plus while composing must keep the keyboard (and the marked text) up")
         shot("plus-while-composing")
     }
 

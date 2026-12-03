@@ -117,7 +117,7 @@ struct HomeComposer: View {
         }
     }
 
-    /// 点 `+`：录音中 = 丢弃；菜单开着 = 关；键盘弹起 = 先收键盘（提交组合中的拼音，绝不在标记文本上 resign），等键盘落下再开菜单，
+    /// 点 `+`：录音中 = 丢弃；菜单开着 = 关；拼音组合中 = 键盘不动、菜单避开键盘向上开；键盘弹起 = 先收键盘，等键盘落下再开菜单，
     /// 这样菜单在输入区**上方**、不会压在键盘下面；其余直接开。
     private func plusTapped() {
         if recording { session.micDiscard(); return }
@@ -125,6 +125,9 @@ struct HomeComposer: View {
         if session.isAttachMenuOpen { session.isAttachMenuOpen = false; return }
         if plusPending { return }
         guard focused else { session.isAttachMenuOpen = true; return }
+        // 拼音还在组合（候选没选）：不收键盘——收键盘会把 "ni hao" 这样的原始字母提交进草稿。
+        // 菜单自己会避开键盘向上开（ShDropdownPlacement + ShKeyboard），组合态原样保留。
+        if session.isComposing { session.isAttachMenuOpen = true; return }
         plusPending = true
         refocusAfterMenu = true; menuChoseItem = false
         dismissKeyboard()
