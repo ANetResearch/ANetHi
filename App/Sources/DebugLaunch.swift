@@ -5,6 +5,7 @@ import HiDesign
 import SwiftUI
 import QuartzCore
 import Darwin
+import UserNotifications
 
 /// 仅 DEBUG：模拟器截图用。
 /// - `-HiDemoData` 注入示例记忆（旧）。
@@ -14,6 +15,10 @@ extension AppModel {
     func applyDebugLaunchArguments() {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-HiDemoData") { seedDemo() }
+        // Push e2e (scripts/push-e2e.sh perm): ask for notification permission at launch, so a UI test can tap Allow once.
+        if args.contains("-HiAskNotifications") {
+            Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
+        }
     }
 
     private func seedDemo() {

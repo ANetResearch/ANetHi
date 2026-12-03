@@ -1,12 +1,18 @@
 #if DEBUG
+import ANetNotify
 import Foundation
 import HiCore
+import Security
 
 /// DEBUG end-to-end run against the local rig (spec 8.4 C3). Launch with
 /// `-HiHarness 1 -HiHarnessFaux 1 -HiE2E 1 -HiE2EInvite <anethi://pair?...> [-HiE2ESend "text"] [-HiE2ESeconds 240]`.
 /// It pairs with the invite, waits for the computer to accept, sends one task out through the app's own `CommandHub`, keeps waking
 /// the runtime so a task from the computer is run by the real kernel (faux model), and prints `E2E ...` lines to stdout and to
 /// `tmp/e2e.log`. Never contacts anything but the hub named in the invite (the rig: HubURLPolicy allows loopback http in DEBUG only).
+///
+/// `-HiE2EProbe 1` (push e2e, design 18 section 10): once paired, the app stops draining and instead runs, every 2 s, exactly what the
+/// Notification Service Extension runs (`NotifyRun` with the App Group snapshot and the shared keychain group), printing the words it
+/// would show. The simulator does not run the extension for `simctl push`, so this is how its logic meets a real hub and real mail.
 @MainActor
 enum HarnessE2E {
     static var requested: Bool { DebugScenes.arg("-HiE2E") != nil }
@@ -35,15 +41,27 @@ enum HarnessE2E {
         do { let p = try await node.pair(invite); log("pair() -> \(p.pairing.rawValue) role=\(p.role.rawValue)") } catch { log("FAIL pair \(error)"); return }
 
         let total = Double(DebugScenes.arg("-HiE2ESeconds") ?? "") ?? 240
+        let probe = DebugScenes.arg("-HiE2EProbe") != nil
         let start = Date()
-        var lastState = "", sent = false, seenTasks: [String: String] = [:]
+        var lastState = "", sent = false, seenTasks: [String: String] = [:], lastProbe = "", probing = false
         while Date().timeIntervalSince(start) < total {
+            if probing {
+                let line = await notifyProbe()
+                if line != lastProbe { log(line); lastProbe = line }
+                try? await Task.sleep(for: .seconds(2))
+                continue
+            }
             _ = await rt.wake(reason: .foreground, deadline: .after(15))
             let st = await node.status()
             let peer = await node.peers().first { $0.aid == invite.peerAID }
             let line = "node=\(st.state) pairing=\(peer?.pairing.rawValue ?? "-") inbox_held=\(st.inboundHeld) outbox=\(st.outboxPending)"
             if line != lastState { log(line); lastState = line }
-            if peer?.pairing == .active, !sent {
+            if probe, peer?.pairing == .active, case .synced? = PushCenter.shared.lastMirror {
+                probing = true
+                log("probe on: no more drains; mirror \(mirrorItems())")
+                continue
+            }
+            if !probe, peer?.pairing == .active, !sent {
                 sent = true
                 await NodeModel.shared.refresh()
                 await hub.refreshAgents()
@@ -60,6 +78,35 @@ enum HarnessE2E {
             try? await Task.sleep(for: .seconds(3))
         }
         log("END")
+    }
+
+    /// One run of the extension's code path, in this process: same snapshot file, same keychain group, same words.
+    private static func notifyProbe() async -> String {
+        // The app's own language as the extension reads it (App Group `ui.language`), then the other one, to show both tables work.
+        let lang = NotifyShared.language() ?? "en"
+        var parts: [String] = []
+        for l in [lang, lang == "zh-Hans" ? "en" : "zh-Hans"] {
+            let o = await NotifyRun.run(snapshotURL: NotifyShared.container()?.appendingPathComponent(NotifyShared.snapshotFile),
+                                        keys: SharedKeyStore(accessGroup: NotifyShared.accessGroup()), language: l,
+                                        deadline: Date().addingTimeInterval(NotifyRun.budget))
+            parts.append("[\(l)] title=\"\(o.title)\" body=\"\(o.body)\" detail=\(o.detail)")
+        }
+        return "notify-probe app-language=\(lang) " + parts.joined(separator: " ")
+    }
+
+    /// Names and protection class of the mirrored items in the shared group (never a value): `ck` is AfterFirstUnlockThisDeviceOnly.
+    private static func mirrorItems() -> String {
+        var q: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: NotifyShared.keychainService,
+                                kSecReturnAttributes as String: true, kSecMatchLimit as String: kSecMatchLimitAll]
+        if let g = NotifyShared.accessGroup() { q[kSecAttrAccessGroup as String] = g }
+        var out: CFTypeRef?
+        guard SecItemCopyMatching(q as CFDictionary, &out) == errSecSuccess, let rows = out as? [[String: Any]] else { return "none" }
+        return rows.map { r in
+            let name = r[kSecAttrAccount as String] as? String ?? "?"
+            let cls = r[kSecAttrAccessible as String] as? String ?? "?"
+            let grp = (r[kSecAttrAccessGroup as String] as? String).map { $0.hasSuffix(".chat.anet.hi.shared") ? "shared" : "OTHER" } ?? "?"
+            return "\(name.hasPrefix("epoch.") ? "epoch.*" : name):\(cls):\(grp)"
+        }.sorted().joined(separator: ",")
     }
 }
 #endif

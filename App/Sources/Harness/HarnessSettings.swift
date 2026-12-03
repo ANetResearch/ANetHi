@@ -37,7 +37,12 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
 
     /// `bg.remind`: local notification when mail is waiting. Off by default; the permission is asked only when the user turns it on.
     var remind: Bool {
-        get { defaults.object(forKey: Key.remind) as? Bool ?? false }
+        get {
+            #if DEBUG
+            if let v = Self.launchArgument("-HiRemind") { return v == "1" }        // push e2e: visible notifications without the drawer
+            #endif
+            return defaults.object(forKey: Key.remind) as? Bool ?? false
+        }
         nonmutating set { defaults.set(newValue, forKey: Key.remind) }
     }
 
