@@ -7,6 +7,8 @@ enum SettingKey: String, CaseIterable {
     case cloudAsk, sensitive, enterKey, launch, marginPlus
     // UX v3 §6.7（WP3）：语言类 / 字幕 / 问候
     case language, speech, liveCaptions, smartFix, quietGreeting
+    // 文档 17 §12.1：Settings > Agents（锁屏上允许一次 / 锁屏显示任务 / 手机没法继续时）
+    case agentAllowOnce, agentShowTask, agentDelegation
 
     var title: String {
         switch self {
@@ -20,6 +22,9 @@ enum SettingKey: String, CaseIterable {
         case .liveCaptions: V3.strip("set.live")
         case .smartFix: V3.strip("set.smart")
         case .quietGreeting: V3.strip("set.quiet")
+        case .agentAllowOnce: V4.pages("settings.agents.allowonce")
+        case .agentShowTask: V4.pages("settings.agents.showtask")
+        case .agentDelegation: V4.pages("settings.agents.delegation")
         }
     }
 
@@ -34,6 +39,9 @@ enum SettingKey: String, CaseIterable {
         case .speech: ["auto", "zh", "en"]
         case .liveCaptions: ["on", "off"]
         case .smartFix, .quietGreeting: ["off", "on"]
+        case .agentAllowOnce: ["on", "off"]
+        case .agentShowTask: ["off", "on"]
+        case .agentDelegation: ["never", "ask"]
         }
     }
 
@@ -53,6 +61,10 @@ enum SettingKey: String, CaseIterable {
         case (.speech, "en"): V3.strip("speech.en")
         case (.liveCaptions, "on"), (.smartFix, "on"), (.quietGreeting, "on"): V3.strip("val.on")
         case (.liveCaptions, "off"), (.smartFix, "off"), (.quietGreeting, "off"): V3.strip("val.off")
+        case (.agentAllowOnce, "on"), (.agentShowTask, "on"): V3.strip("val.on")
+        case (.agentAllowOnce, "off"), (.agentShowTask, "off"): V3.strip("val.off")
+        case (.agentDelegation, "never"): V4.pages("settings.agents.delegation.never")
+        case (.agentDelegation, "ask"): V4.pages("settings.agents.delegation.ask")
         default: v
         }
     }
@@ -71,6 +83,12 @@ enum SettingKey: String, CaseIterable {
         case (.launch, "keyboard"): L("Opens with the keyboard up.")
         case (.marginPlus, "on"): L("Hi's margin notes are one size larger.")
         case (.marginPlus, "off"): L("Hi's margin notes are the default size.")
+        case (.agentAllowOnce, "on"): V4.pages("settings.agents.allowonce.on")
+        case (.agentAllowOnce, "off"): V4.pages("settings.agents.allowonce.off")
+        case (.agentShowTask, "on"): V4.pages("settings.agents.showtask.on")
+        case (.agentShowTask, "off"): V4.pages("settings.agents.showtask.off")
+        case (.agentDelegation, "never"): V4.pages("settings.agents.delegation.never.after")
+        case (.agentDelegation, "ask"): V4.pages("settings.agents.delegation.ask.after")
         default: nil
         }
     }
@@ -89,11 +107,14 @@ final class SettingsLedger {
         case .liveCaptions: return StripPrefs.liveCaptions ? "on" : "off"
         case .smartFix: return StripPrefs.smartFix ? "on" : "off"
         case .quietGreeting: return HiSharedDefaults.store.bool(forKey: "ui.quietGreeting") ? "on" : "off"
+        case .agentAllowOnce: return PresenceSettings.shared.allowOnceFromLockScreen ? "on" : "off"
+        case .agentShowTask: return PresenceSettings.shared.showTaskOnLockScreen ? "on" : "off"
+        case .agentDelegation: return PresenceSettings.shared.delegation == .ask ? "ask" : "never"
         default: break
         }
         guard let s = model?.settings else { return key.values[0] }
         switch key {
-        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting: return key.values[0]
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation: return key.values[0]
         case .cloudAsk: switch s.modelSource { case .builtIn: return "on"; case .custom: return "own"; case .local: return "off" }
         case .sensitive: return s.allowSensitive ? "on" : "off"
         case .enterKey: return s.enterKeySaves ? "save" : "newline"
@@ -110,6 +131,9 @@ final class SettingsLedger {
         case .liveCaptions: StripPrefs.liveCaptions = value == "on"; return
         case .smartFix: StripPrefs.smartFix = value == "on"; return
         case .quietGreeting: HiSharedDefaults.store.set(value == "on", forKey: "ui.quietGreeting"); return
+        case .agentAllowOnce: PresenceSettings.shared.allowOnceFromLockScreen = value == "on"; PresenceBridge.shared.settingsChanged(); return
+        case .agentShowTask: PresenceSettings.shared.showTaskOnLockScreen = value == "on"; PresenceBridge.shared.settingsChanged(); return
+        case .agentDelegation: PresenceSettings.shared.delegation = value == "ask" ? .ask : .never; return
         default: break
         }
         guard let model else { return }
@@ -120,7 +144,7 @@ final class SettingsLedger {
         case .enterKey: s.enterKeySaves = value == "save"
         case .launch: s.launchToKeyboard = value == "keyboard"
         case .marginPlus: s.marginPlus = value == "on"
-        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting: break
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation: break
         }
         if key == .cloudAsk || key == .sensitive { model.rebuildBrain() }
     }
