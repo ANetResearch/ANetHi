@@ -3,6 +3,7 @@ import Foundation
 import HiCore
 import OSLog
 import UIKit
+import UserNotifications
 
 private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "push")
 
@@ -32,6 +33,13 @@ final class PushCenter {
     /// Replaced by tests: how the OS is asked for a token, and who the node is.
     var requestToken: @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
     var dropToken: @MainActor () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
+    /// Whether iOS lets this app show notifications. Without it a reminder can never appear, so the extension's key copy is not kept.
+    var notificationsAllowed: @Sendable () async -> Bool = {
+        switch await UNUserNotificationCenter.current().notificationSettings().authorizationStatus {
+        case .authorized, .provisional, .ephemeral: true
+        default: false
+        }
+    }
     var nodeAccess: @MainActor () -> (access: (any PushNodeAccess)?, node: (any ANetNodeControl)?) = {
         let p = HarnessHost.shared.parts; return (p?.push, p?.node)
     }
@@ -210,7 +218,9 @@ final class PushCenter {
         guard let ctx = await context() else { lastOutcome = .deferred("not_ready"); return }
         let desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
         lastOutcome = await reg.apply(desired, force: force, attempts: background ? PushRegistrar.backgroundAttempts : PushRegistrar.backoff.count + 1)
-        if settings.remind {
+        // The extension gets the node's keys only while a worded reminder can actually be shown: reminders on AND notifications allowed
+        // in iOS Settings. Turning either off removes the copy at the next pass (launch, foreground, wake).
+        if settings.remind, await notificationsAllowed() {
             let m = mirror ?? NotifyMirror.live()
             lastMirror = m.sync(NotifySnapshot(aid: ctx.aid, hubURL: ctx.hubURL.absoluteString, hubAID: ctx.hubAID, keyStateSeq: ctx.keyStateSeq, peers: ctx.peers))
         } else {
