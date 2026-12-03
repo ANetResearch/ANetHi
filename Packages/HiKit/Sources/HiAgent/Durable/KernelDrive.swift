@@ -5,12 +5,14 @@ import HiCore
 /// Mutable facts about one drive of one run (what the journal listener saw).
 final class DriveFlags: @unchecked Sendable {
     private let lock = NSLock()
-    private var _dead = false, _quiesced = false, _deadlineStop = false, _turnLimit = false
+    private var _dead = false, _quiesced = false, _deadlineStop = false, _turnLimit = false, _pauseAbort = false
     private var _transient: String?
     private var _turns = 0
     var dead: Bool { get { lock.withLock { _dead } } set { lock.withLock { _dead = newValue } } }
     var quiesced: Bool { get { lock.withLock { _quiesced } } set { lock.withLock { _quiesced = newValue } } }
     var deadlineStop: Bool { get { lock.withLock { _deadlineStop } } set { lock.withLock { _deadlineStop = newValue } } }
+    /// The owner paused while a model request was in flight and the kernel cancelled it: every error result after this is the cancellation, not a failure.
+    var pauseAbort: Bool { get { lock.withLock { _pauseAbort } } set { lock.withLock { _pauseAbort = newValue } } }
     var turnLimit: Bool { get { lock.withLock { _turnLimit } } set { lock.withLock { _turnLimit = newValue } } }
     var transient: String? { get { lock.withLock { _transient } } set { lock.withLock { _transient = newValue } } }
     var turns: Int { get { lock.withLock { _turns } } set { lock.withLock { _turns = newValue } } }
@@ -41,10 +43,12 @@ extension HarnessKernel {
 
     func closeRun(_ run: RunRecord, outcome: HarnessOutcome, state: RunState) async {
         try? journal.update(run: run.id, state: state, phase: .idle, quiesced: true, outcome: .some(outcome))
+        if isPaused(run.id) { _ = try? journal.setPaused(run: run.id, false); setPausedMirror(run.id, false) }
         try? wakes.cancel(runID: run.id)
         let keys = ((try? journal.toolCalls(run: run.id)) ?? []).compactMap { Self.parkInfo($0, anyPhase: true)?.keys }.flatMap { $0 }
         try? signals.close(keys: keys)
         emit(.runEnded(HarnessRunID(raw: run.id), requestID: run.requestID, outcome))
+        publishStatus(run.id)
         await services.runEnded(context(of: run), outcome)
     }
 
@@ -91,6 +95,7 @@ extension HarnessKernel {
             try journal.update(run: run.id, state: .parked, phase: .tools, quiesced: true)
         }
         try await crashHook?(.duringPark)
+        publishStatus(run.id)
         if let k = keys.first(where: { $0.hasPrefix("approval:") }) {
             emit(.parked(HarnessRunID(raw: run.id), approvalID: String(k.dropFirst("approval:".count))))
         } else if let k = keys.first(where: { $0.hasPrefix("ask:") }), case .object(let o)? = cp, let q = o["question"]?.stringValue {
@@ -112,7 +117,7 @@ extension HarnessKernel {
 
     func runnableRuns() -> [RunRecord] {
         var out: [RunRecord] = []
-        for r in (try? journal.runs(states: [.running, .parked])) ?? [] where !isActive(r.id) {
+        for r in (try? journal.runs(states: [.running, .parked])) ?? [] where !isActive(r.id) && !isPaused(r.id) {
             if r.state == .running { out.append(r); continue }
             let rows = (try? journal.toolCalls(run: r.id)) ?? []
             if rows.contains(where: { $0.phase == .parked && parkWake($0) != nil }) { out.append(r) }
@@ -125,7 +130,6 @@ extension HarnessKernel {
         var report = WakeReport()
         await fireOwnerlessWakes()
         var driven = Set<String>()
-        defer { settleWakeRows(driven: driven) }
         for run in runnableRuns() {
             if isQuiescing() { break }
             if shortOnTime(reason, deadline) { report.stoppedByDeadline = true; break }
@@ -135,6 +139,7 @@ extension HarnessKernel {
             if r.finished { report.finishedRuns += 1 }
             if r.stopped { report.stoppedByDeadline = report.stoppedByDeadline || r.stopped }
         }
+        settleWakeRows(driven: driven)                       // before `nextWake`: a row this wake just served must not be reported as still pending
         report.stillParked = ((try? journal.runs(states: [.parked]))?.count) ?? 0
         report.nextWake = wakes.next
         return report
@@ -157,7 +162,8 @@ extension HarnessKernel {
         for w in (try? wakes.due()) ?? [] {
             guard let rid = w.runID else { continue }
             let state = (try? journal.run(id: rid))?.state
-            if driven.contains(rid) || (state != .running && state != .parked) { try? wakes.markFired(w.id) }
+            // A paused run is not driven; its wake row is only an alarm (a park's own deadline is read from the signal, so resume still sees it).
+            if driven.contains(rid) || (state != .running && state != .parked) || isPaused(rid) { try? wakes.markFired(w.id) }
         }
     }
 

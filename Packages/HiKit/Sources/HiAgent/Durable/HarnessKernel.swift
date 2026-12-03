@@ -42,13 +42,19 @@ public struct HarnessKernelConfig: Sendable {
     public var autoStart = true
     /// A transient provider failure parks the run on a sleep this long instead of failing it (Doc12 s9.4).
     public var transientRetryDelay: TimeInterval = 60
+    /// Consecutive failed provider attempts (no progress between them) before the run fails with the provider's error. The delay doubles each
+    /// time up to `transientRetryCap`, so a phone that is offline for a while keeps its run parked on its last checkpoint (doc 17 s5).
+    public var transientRetryLimit = 12
+    public var transientRetryCap: TimeInterval = 900
+    /// Tools whose execution is a hand-over to another ANet agent (presence `delegating` while they run).
+    public var delegatingTools: Set<String> = ["send_task"]
     public var maxTokens: Int? = 4096
     public init(model: ModelInfo) { self.model = model }
 }
 
 /// The resident kernel: `HarnessEngine` over the journal, session store, signals and wake rows. One instance per process; the main app is the
 /// single writer (spec D1). Methods are safe to call from any task.
-public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
+public final class HarnessKernel: HarnessEngine, HarnessControl, @unchecked Sendable {
     public let database: HarnessDatabase
     public let store: SessionStore
     public let journal: Journal
@@ -63,21 +69,27 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
     public let events: AsyncStream<HarnessEvent>
     private let continuation: AsyncStream<HarnessEvent>.Continuation
 
-    private let lock = NSLock()
+    let lock = NSLock()
     private var activeRuns: [String: ActiveRun] = [:]
     private var quiescing = false
     private var aborting: Set<String> = []
     private let mutex = AsyncMutex()
     private var autoTask: Task<Void, Never>?
     private var rerun = false
+    /// Runs the owner paused (mirror of `h_control`, loaded at open; the kernel is the only writer).
+    private var paused: Set<String> = []
+    var live: [String: LiveRun] = [:]
+    var lastStatus: [String: RunStatus] = [:]
+    var subscribers: [UUID: (run: String?, cont: AsyncStream<RunStatus>.Continuation)] = [:]
 
     /// A drive that is under way. `agent` is set once the loop exists; before that (finishing pending tool calls) `cancel` stops the work.
     final class ActiveRun: @unchecked Sendable {
         private let lock = NSLock()
-        private var _agent: Agent?, _cancel: (@Sendable () -> Void)?
+        private var _agent: Agent?, _cancel: (@Sendable () -> Void)?, _flags: DriveFlags?
         init(_ a: Agent? = nil) { _agent = a }
         var agent: Agent? { get { lock.withLock { _agent } } set { lock.withLock { _agent = newValue } } }
         var cancel: (@Sendable () -> Void)? { get { lock.withLock { _cancel } } set { lock.withLock { _cancel = newValue } } }
+        var flags: DriveFlags? { get { lock.withLock { _flags } } set { lock.withLock { _flags = newValue } } }
     }
 
     public init(database: HarnessDatabase, services: KernelServices, config: HarnessKernelConfig, clock: @escaping @Sendable () -> Date = { Date() }, crashHook: CrashHook? = nil) {
@@ -88,6 +100,7 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
         wakes = WakeScheduler(database: database, clock: clock)
         inbox = RunInbox(journal: journal, store: store)
         (events, continuation) = AsyncStream<HarnessEvent>.makeStream(bufferingPolicy: .unbounded)
+        paused = (try? journal.pausedRuns()) ?? []
     }
 
     public func setCrashHook(_ h: CrashHook?) { crashHook = h }
@@ -114,6 +127,7 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
         let (run, isNew) = try inbox.submitNew(input, runID: runID, system: sys)
         if isNew {
             continuation.yield(.runStarted(HarnessRunID(raw: run.id), requestID: run.requestID))
+            publishStatus(run.id)
             if autoStart { startAuto(reason: .foreground) }
         }
         return HarnessRunID(raw: run.id)
@@ -185,6 +199,11 @@ public final class HarnessKernel: HarnessEngine, @unchecked Sendable {
 
     func emit(_ e: HarnessEvent) { continuation.yield(e) }
     func isQuiescing() -> Bool { lock.withLock { quiescing } }
+    func isPaused(_ id: String) -> Bool { lock.withLock { paused.contains(id) } }
+    func setPausedMirror(_ id: String, _ on: Bool) { lock.withLock { if on { _ = paused.insert(id) } else { paused.remove(id) } } }
+    /// True when this run must stop at its next safe point: the process is suspending, or the owner paused this run.
+    func isStopping(_ id: String) -> Bool { lock.withLock { quiescing || paused.contains(id) } }
+    func activeRun(_ id: String) -> ActiveRun? { lock.withLock { activeRuns[id] } }
     func isAborting(_ id: String) -> Bool { lock.withLock { aborting.contains(id) } }
     func register(_ id: String, _ a: ActiveRun) { lock.withLock { activeRuns[id] = a } }
     func unregister(_ id: String) { lock.withLock { activeRuns[id] = nil } }

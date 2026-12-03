@@ -42,6 +42,7 @@ targets:
         type: folder
         buildPhase: resources
       - Assets/Icons.xcassets
+      - Assets/Brand.xcassets                    # ANet smiley (official SVG, vector); the same catalog is compiled into HiWidgets
       - Extensions/Widgets/Symbols.xcassets      # 仅 DEBUG 预览画廊显示控件图标
       - Extensions/Share/ShareSlip.swift         # 预览画廊复用分享便笺视图
       - App/PrivacyInfo.xcprivacy                # 隐私清单（规格 4.3）
@@ -103,7 +104,7 @@ targets:
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi
-            CFBundleURLSchemes: [anethi]
+            CFBundleURLSchemes: [anethi, hi]      # hi://run/<runID>: agent-presence Live Activity deep link
   ANetHiTests:
     type: bundle.unit-test
     platform: iOS
@@ -180,6 +181,7 @@ targets:
       - Shared
       - App/Sources/Intents/Shared     # 控件 / Live Activity 用的 Intent（与 App 同源）
       - Assets/Icons.xcassets
+      - Assets/Brand.xcassets          # ANet smiley for the agent-presence Live Activity
     dependencies:
       - package: HiKit
         product: HiCore

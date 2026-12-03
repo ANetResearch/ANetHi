@@ -1,0 +1,227 @@
+import AppIntents
+import HiCore
+import HiDesign
+import SwiftUI
+
+// Views of the agent-presence Live Activity (docs/design/harness/17-agent-presence.md).
+// Rendered by the Widgets extension and by the debug gallery in the app (same code, so the gallery shows what ships).
+//
+// Motion rules (Live Activities ignore custom SwiftUI animation curves; the system animates content changes itself):
+//   - only `contentTransition` and `.transition(.opacity)` on the surrounding UI (state badge, step line, count, bar);
+//   - the smiley has no transition, no id, no scale, no rotation, no tint: it is the one constant on the card;
+//   - nothing loops. A "working" state is a state, not an animation.
+// Colour rules: the smiley keeps its own colours. Interface red (`Color.anet.accentRed`) appears only as a 6 pt dot beside the
+// "Needs attention" label (`PresenceState.usesAccent`); all other states use the neutral shadcn ink ladder.
+
+// MARK: Island surface
+
+extension View {
+    /// The Dynamic Island is always black: render its content in the dark scheme with the dark foreground, whatever the system appearance.
+    func presenceIsland() -> some View {
+        environment(\.colorScheme, .dark).foregroundStyle(Color.sh.foreground)
+    }
+}
+
+// MARK: Small parts
+
+/// 6 pt interface-red dot. Used only for `PresenceState.needsAttention`.
+struct PresenceAccentDot: View {
+    var body: some View { Circle().fill(Color.anet.accentRed).frame(width: 6, height: 6).accessibilityHidden(true) }
+}
+
+/// Lucide glyph of a state at ICON-STD size 16; the accent dot precedes it for Needs attention.
+struct PresenceGlyph: View {
+    let state: PresenceState
+    var body: some View {
+        HStack(spacing: 4) {
+            if state.usesAccent { PresenceAccentDot() }
+            Icon(state.glyph, size: 16).foregroundStyle(Color.sh.foreground)
+        }
+        .id(state)
+        .transition(.opacity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: hiL(state.labelKey)))
+    }
+}
+
+/// Glyph + state word (lock screen and expanded island).
+struct PresenceStateBadge: View {
+    let state: PresenceState
+    var body: some View {
+        HStack(spacing: 6) {
+            if state.usesAccent { PresenceAccentDot() }
+            Icon(state.glyph, size: 16).foregroundStyle(Color.sh.mutedForeground)
+            Text(verbatim: hiL(state.labelKey)).font(.shMono(.xs)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                .contentTransition(.opacity)
+        }
+        .id(state)
+        .transition(.opacity)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: hiL(state.labelKey)))
+    }
+}
+
+/// Where the work happens, in one line. When the activity is stale the app has not updated it for a while, so say so instead of implying it is live.
+struct PresencePlaceLine: View {
+    let place: PresencePlace
+    let updatedAt: Date
+    var isStale = false
+
+    static func text(for place: PresencePlace) -> String {
+        switch place.kind {
+        case .phone: hiL("On this iPhone")
+        case .background: hiL("In the background")
+        case .remote: String(format: hiL("On %@"), locale: .hi, place.name ?? hiL("another computer"))
+        case .suspended: hiL("Saved, resumes later")
+        }
+    }
+
+    var icon: LucideIcon { place.kind == .remote ? .laptop : .smartphone }
+
+    var body: some View {
+        HStack(spacing: 6) {
+            Icon(icon, size: 12).foregroundStyle(Color.sh.mutedForeground)
+            if isStale {
+                (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+            } else {
+                Text(verbatim: Self.text(for: place)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                    .contentTransition(.opacity)
+            }
+        }
+    }
+}
+
+/// Progress as a hairline (lieflat style: 1 pt track, 2 pt capsule fill) plus `done/total` with numeric transition.
+struct PresenceProgress: View {
+    let progress: AgentPresenceAttributes.ContentState.Progress
+    var body: some View {
+        HStack(spacing: 8) {
+            GeometryReader { g in
+                ZStack(alignment: .leading) {
+                    Capsule().fill(Color.sh.border).frame(height: 1)
+                    Capsule().fill(Color.sh.foreground).frame(width: g.size.width * (progress.fraction ?? 0), height: 2)
+                }
+                .frame(maxHeight: .infinity)
+            }
+            .frame(height: 8)
+            Text(verbatim: "\(progress.done)/\(progress.total)")
+                .font(.shMono(.xs)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                .contentTransition(.numericText())
+        }
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(Text(verbatim: String(format: hiL("Step %lld of %lld"), locale: .hi, progress.done, progress.total)))
+    }
+}
+
+/// Pause / Resume / Stop (and Deny / Allow once for a low or medium risk approval). High risk and the end states get no buttons here:
+/// the card itself opens the run (`widgetURL`).
+struct PresenceControlsRow: View {
+    let state: AgentPresenceAttributes.ContentState
+
+    var body: some View {
+        HStack(spacing: 6) {
+            if state.state == .needsAttention, let id = state.approvalID {
+                if state.risk >= 2 {
+                    Link(destination: state.deepLink) { Text(verbatim: hiL("Open Hi to review")) }.buttonStyle(.sh(.outline, size: .sm))
+                } else {
+                    Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text(verbatim: hiL("Deny")) }.buttonStyle(.sh(.outline, size: .sm))
+                    Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
+                }
+            }
+            let c = state.visibleControls
+            if c.contains(.resume) {
+                Button(intent: ResumePresenceIntent(runID: state.runID)) { label(.play, "Resume") }.buttonStyle(.sh(.default, size: .sm))
+            }
+            if c.contains(.pause) {
+                Button(intent: PausePresenceIntent(runID: state.runID)) { label(.pause, "Pause") }.buttonStyle(.sh(.outline, size: .sm))
+            }
+            if c.contains(.stop) {
+                Button(intent: StopPresenceIntent(runID: state.runID)) { label(.stop, "Stop") }.buttonStyle(.sh(.outline, size: .sm))
+            }
+        }
+    }
+
+    private func label(_ icon: LucideIcon, _ key: String) -> some View {
+        HStack(spacing: 6) { Icon(icon, size: 12); Text(verbatim: hiL(key)).lineLimit(1).fixedSize() }
+    }
+}
+
+/// Place on the left, controls on the right when they fit on one line; otherwise the controls go under the place.
+struct PresenceFooter: View {
+    let state: AgentPresenceAttributes.ContentState
+    var isStale = false
+    var body: some View {
+        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale)
+        ViewThatFits(in: .horizontal) {
+            HStack(alignment: .center, spacing: 8) {
+                place.fixedSize()
+                Spacer(minLength: 8)
+                PresenceControlsRow(state: state).fixedSize()
+            }
+            VStack(alignment: .leading, spacing: 8) {
+                place
+                PresenceControlsRow(state: state)
+            }
+        }
+    }
+}
+
+// MARK: Lock screen / banner
+
+struct PresenceLockView: View {
+    let attrs: AgentPresenceAttributes
+    let state: AgentPresenceAttributes.ContentState
+    var isStale = false
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack(alignment: .top, spacing: 12) {
+                AnetSmiley(size: 24, clearSpace: false)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(verbatim: state.taskTitle).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                    if !state.stepLine.isEmpty {
+                        Text(verbatim: state.stepLine).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
+                            .contentTransition(.opacity)
+                    }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                PresenceStateBadge(state: state.state)
+            }
+            if let p = state.progress { PresenceProgress(progress: p) }
+            PresenceFooter(state: state, isStale: isStale)
+        }
+        .padding(.horizontal, 16).padding(.vertical, 10)
+    }
+}
+
+// MARK: Dynamic Island
+
+/// Compact trailing: one state glyph.
+struct PresenceCompactTrailing: View {
+    let state: PresenceState
+    var body: some View { PresenceGlyph(state: state).presenceIsland() }
+}
+
+/// Compact leading and minimal: the smiley alone, 24 pt (the brand minimum; the island pill is 37 pt high, so the vertical clear space is 6.5 pt).
+struct PresenceMark: View {
+    var body: some View { AnetSmiley(size: 24, clearSpace: false) }
+}
+
+/// Expanded bottom region: task, step, progress, place and controls.
+struct PresenceExpandedBottom: View {
+    let state: AgentPresenceAttributes.ContentState
+    var isStale = false
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            Text(verbatim: state.taskTitle).font(.sh(.sm, .medium)).lineLimit(1)
+            if !state.stepLine.isEmpty {
+                Text(verbatim: state.stepLine).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
+                    .contentTransition(.opacity)
+            }
+            if let p = state.progress { PresenceProgress(progress: p) }
+            PresenceFooter(state: state, isStale: isStale)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .presenceIsland()
+    }
+}

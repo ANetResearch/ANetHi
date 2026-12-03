@@ -47,6 +47,8 @@ struct ANetHiApp: App {
         }()
         if route == "icons" {
             IconStandardGallery()
+        } else if PresenceGallery.requested {           // agent presence: every state in lock / island presentations (-HiFixture gallery-island)
+            PresenceGallery()
         } else if SystemSurfacesGallery.requested {     // WP6 系统表面预览
             SystemSurfacesGallery()
         } else { HiView() }

@@ -16,6 +16,7 @@ struct HiWidgetBundle: WidgetBundle {
         // Live Activity（§10.2–10.3）
         CaptureLiveActivity()
         AgentLiveActivity()
+        AgentPresenceLiveActivity()      // agent presence (one card per run; 17-agent-presence.md)
         // 主屏小组件（§10.6）
         HiMicWidget()
         HiRecentWidget()
