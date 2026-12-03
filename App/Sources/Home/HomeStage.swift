@@ -109,7 +109,7 @@ struct HomeStage: View {
 
     private func traceButton(_ t: TraceItem, trailingAction: Bool) -> some View {
         // 前导 16 pt 的种类图标；`ask` 没有图标；`check` 只在 keptPulse 期间出现。
-        let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : LucideIcon.trace(t.glyph))
+        let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : TraceGlyphIcon.icon(t.glyph))
         let text = V4.render(t.text)
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
             HStack(spacing: 8) {
@@ -259,7 +259,7 @@ struct PeekList: View {
                 ForEach(ids, id: \.self) { id in
                     let t = session.entry(id).flatMap { TraceMaker.item(for: $0, session: session) }
                     ShItem(size: .xs, action: { session.stage.open(.peek(entryID: id)) }) {
-                        ShItemMedia(.icon(t.map { LucideIcon.trace($0.glyph) } ?? .penLine))
+                        ShItemMedia(.icon(t.map { TraceGlyphIcon.icon($0.glyph) } ?? .penLine))
                         ShItemContent { ShItemTitle(t.map { V4.render($0.text) } ?? id) }
                         ShItemActions { HiMonoCaption((t?.at ?? Date()).formatted(.dateTime.hour().minute().locale(.hi))) }
                     }
@@ -270,10 +270,10 @@ struct PeekList: View {
     }
 }
 
-extension LucideIcon {
-    /// Lucide 名（`message-circle`）-> 图标。`LucideIcon.all` 的键是 Swift 名（`hi`、`audioLines`），不能直接拿 Trace 的 Lucide 名去查。
+/// Trace 行的种类图标：Lucide 名（`message-circle`）-> 图标。`LucideIcon.all` 的键是 Swift 名（`hi`、`audioLines`），不能直接拿 Trace 的 Lucide 名去查。
+enum TraceGlyphIcon {
     private static let byLucideName: [String: LucideIcon] = Dictionary(LucideIcon.all.values.map { ($0.name, $0) }, uniquingKeysWith: { a, _ in a })
 
-    /// Trace 行的种类图标；目录里没有的名字退回 `pen-line`。
-    static func trace(_ g: TraceGlyph) -> LucideIcon { byLucideName[g.lucideName] ?? .penLine }
+    /// 目录里没有的名字退回 `pen-line`。
+    static func icon(_ g: TraceGlyph) -> LucideIcon { byLucideName[g.lucideName] ?? .penLine }
 }
