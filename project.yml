@@ -79,6 +79,20 @@ targets:
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi
             CFBundleURLSchemes: [anethi]
+  ANetHiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - App/UITests
+    dependencies:
+      - target: ANetHi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ANetHi
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
   HiShare:
     type: app-extension
     platform: iOS
@@ -155,3 +169,5 @@ schemes:
       config: Debug
     test:
       config: Debug
+      targets:
+        - ANetHiUITests

@@ -15,6 +15,10 @@ struct HomeComposer: View {
     @State private var downGlyph: Glyph = .mic
     @State private var holdTimer: Task<Void, Never>?
     @State private var menuShownThisTouch = false
+    /// `+` 在键盘弹起时先收键盘再开菜单：菜单没有选择就关闭时，焦点回到输入框（规格 10 项 2）。
+    @State private var refocusAfterMenu = false
+    @State private var menuChoseItem = false
+    @State private var plusPending = false
     @GestureState private var touching = false
 
     enum Glyph: Equatable { case mic, micOff, send, stop }
@@ -64,6 +68,8 @@ struct HomeComposer: View {
             } end: {
                 primary
             }
+            // 菜单挂在整个输入组上：向上开时落在输入区**上方**，不盖住正在写的字（而不是只在 `+` 上方、压在文本行上）。
+            .shDropdownMenu(isPresented: Bindable(session).isAttachMenuOpen, anchor: .trigger) { attachMenu }
         }
         .menuPanExclusion()
         .padding(.horizontal, HomeMetrics.chromeInset)
@@ -75,6 +81,13 @@ struct HomeComposer: View {
         }
         .onChange(of: focused) { _, f in session.isComposerFocused = f }
         .onChange(of: session.focusRequest) { _, _ in focused = true }
+        .onChange(of: session.blurRequest) { _, _ in dismissKeyboard() }
+        .onChange(of: session.isAttachMenuOpen) { _, open in
+            guard !open, refocusAfterMenu else { return }
+            refocusAfterMenu = false
+            if !menuChoseItem, !recording { focused = true }
+            menuChoseItem = false
+        }
         .onChange(of: session.draft) { _, _ in session.updatePredictedIntent() }
         .onChange(of: recording) { _, r in if r { focused = false; stage.attachMenuOpen = false } }
         .onChange(of: touching) { _, now in
@@ -90,20 +103,42 @@ struct HomeComposer: View {
 
     private var plus: some View {
         let open = session.isAttachMenuOpen
-        return ShButton(variant: .ghost, size: .iconLg, action: {
-            if recording { session.micDiscard() } else { HiHaptics.impactLight(); session.isAttachMenuOpen.toggle() }
-        }) {
+        return ShButton(variant: .ghost, size: .iconLg, action: plusTapped) {
             MorphIcon(recording || open ? .x : .plus, size: 20)
         }
         .accessibilityLabel(V4.home(recording ? "a11y.discard" : (open ? "a11y.plus.close" : "a11y.plus")))
+        .accessibilityIdentifier("home.plus")
         .disabled(askBusy && !recording)
-        .shDropdownMenu(isPresented: Bindable(session).isAttachMenuOpen, anchor: .trigger) { attachMenu }
     }
 
     @ViewBuilder private var attachMenu: some View {
         ForEach(AttachVerb.allCases) { v in
-            ShDropdownMenuItem(icon: attachIcon(v), title: V4.home(attachKey(v))) { session.attach(v) }
+            ShDropdownMenuItem(icon: attachIcon(v), title: V4.home(attachKey(v))) { menuChoseItem = true; session.attach(v) }
         }
+    }
+
+    /// 点 `+`：录音中 = 丢弃；菜单开着 = 关；键盘弹起 = 先收键盘（提交组合中的拼音，绝不在标记文本上 resign），等键盘落下再开菜单，
+    /// 这样菜单在输入区**上方**、不会压在键盘下面；其余直接开。
+    private func plusTapped() {
+        if recording { session.micDiscard(); return }
+        HiHaptics.impactLight()
+        if session.isAttachMenuOpen { session.isAttachMenuOpen = false; return }
+        if plusPending { return }
+        guard focused else { session.isAttachMenuOpen = true; return }
+        plusPending = true
+        refocusAfterMenu = true; menuChoseItem = false
+        dismissKeyboard()
+        Task { @MainActor in
+            _ = await ShKeyboard.shared.waitUntilHidden()
+            plusPending = false
+            session.isAttachMenuOpen = true
+        }
+    }
+
+    /// 收起键盘：先提交标记文本（`unmarkText` + 发布），再放弃焦点（`ShTextView` 在标记文本上不会 resign）。
+    private func dismissKeyboard() {
+        session.textHandle.commit()
+        focused = false
     }
 
     private func attachKey(_ v: AttachVerb) -> String { "attach." + (v == .screenshot ? "shot" : v.rawValue) }
@@ -143,6 +178,7 @@ struct HomeComposer: View {
         .accessibilityElement(children: .ignore)
         .accessibilityLabel(a11yLabel)
         .accessibilityAddTraits(.isButton)
+        .accessibilityIdentifier("home.primary")
         .accessibilityAction { activate() }
         .accessibilityAction(named: V4.home("send.ask")) { if glyph == .send, session.attachments.isEmpty { send(.ask) } }
         .accessibilityAction(named: V4.home("send.keep")) { if glyph == .send { send(.keep) } }
@@ -212,7 +248,9 @@ struct HomeComposer: View {
         let text = session.trimmedDraft
         if !text.isEmpty { ghost = text }
         driver.userSent()
-        focused = false
+        // 对话继续（回答 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）。
+        let effective: SendIntent = session.attachments.isEmpty ? session.intent : .keep
+        focused = SendFocusPolicy.keepsKeyboard(mode: effective.focusMode, wasFocused: focused)
         Task { await session.send() }
     }
 }

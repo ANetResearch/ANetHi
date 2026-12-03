@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Linux → Mac 开发闭环。用法：
 #   scripts/mac.sh sync                 同步代码到 Mac
-#   scripts/mac.sh test [kit|design]    在 Mac 上跑 HiKit（swift test）与 HiDesign（xcodebuild test，模拟器）测试
+#   scripts/mac.sh test [kit|design|app]  在 Mac 上跑 HiKit（swift test）、HiDesign（xcodebuild test，模拟器）、App UI 测试（app，需软键盘：断开硬件键盘）
+#                                       app：KB_LANG=en|zh-Hans KB_TAG=<截图目录> 经环境传入；截图在 Mac 的 /tmp/anethi-kb-shots/<tag>/
 #   scripts/mac.sh gen                  XcodeGen 生成工程
 #   scripts/mac.sh build-sim            编译模拟器版
 #   scripts/mac.sh run-sim [shot.png]   编译+装到模拟器+启动+截图回传
@@ -68,8 +69,12 @@ xb() { # xcodebuild 公共参数
 
 case "${1:-}" in
   sync) sync ;;
-  test)   # HiKit（swift test）+ HiDesign（xcodebuild test 在模拟器上跑；UIKit 依赖）。`mac.sh test kit|design` 只跑一个。
+  test)   # HiKit（swift test）+ HiDesign（xcodebuild test 在模拟器上跑；UIKit 依赖）。`mac.sh test kit|design|app` 只跑一个（`all` = kit + design）。
     sync
+    if [[ "${2:-all}" == app ]]; then
+      remote "xcodegen generate --quiet && TEST_RUNNER_KB_LANG='${KB_LANG:-en}' TEST_RUNNER_KB_TAG='${KB_TAG:-after}' xcodebuild test -project ANetHi.xcodeproj -scheme $SCHEME -only-testing:ANetHiUITests${KB_ONLY:+/$KB_ONLY} -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath build/DDui 2>&1 | grep -E 'Test Case .* (passed|failed)|error:|\\*\\* TEST|failed|XCTAssert' | tail -80"
+      exit 0
+    fi
     if [[ "${2:-all}" != design ]]; then remote "cd Packages/HiKit && swift test 2>&1 | tail -40"; fi
     if [[ "${2:-all}" != kit ]]; then
       remote "cd Packages/HiDesign && xcodebuild test -scheme HiDesign -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath ../../build/DDpkg 2>&1 | grep -E 'Test run with|error:|\\*\\* TEST|failed|passed after' | tail -60"

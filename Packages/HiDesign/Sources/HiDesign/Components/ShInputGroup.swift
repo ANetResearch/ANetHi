@@ -69,9 +69,10 @@ public struct ShInputGroup<Start: View, Field: View, End: View>: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: radius.value, style: .continuous)
         ShInputGroupLayout(align: addon, minHeight: minHeight) {
-            start
+            // addon 压在文本框上面：挂在 addon 上的叠层（下拉菜单向上开时盖住输入区）不能被 UITextView 画在上面。
+            start.zIndex(1)
             field
-            end
+            end.zIndex(1)
         }
         .padding(.horizontal, 4)
         .background { shape.fill(scheme == .dark ? Color.sh.input.opacity(0.3) : Color.sh.background).shShadow(.xs) }

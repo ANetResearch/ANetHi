@@ -9,6 +9,8 @@ public enum ShWindow {
         return scenes.first(where: { $0.activationState == .foregroundActive })?.keyWindow ?? scenes.first?.keyWindow ?? scenes.first?.windows.first
     }
     public static var bounds: CGRect { window?.bounds ?? CGRect(x: 0, y: 0, width: 428, height: 926) }
+    /// 窗口原点在屏幕坐标里的位置（全屏 App = 0,0）；键盘通知给的是屏幕坐标。
+    public static var screenOrigin: CGPoint { window?.frame.origin ?? .zero }
     public static var insets: EdgeInsets {
         let i = window?.safeAreaInsets ?? UIEdgeInsets(top: 47, left: 0, bottom: 34, right: 0)
         return EdgeInsets(top: i.top, leading: i.left, bottom: i.bottom, trailing: i.right)

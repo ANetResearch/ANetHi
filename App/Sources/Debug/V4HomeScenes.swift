@@ -75,6 +75,10 @@ enum V4HomeScenes {
             await wait(300)
             s.draft = zh ? "合同在哪里" : "where is the contract"
         }
+        /// 键盘 UI 测试（`App/UITests/KeyboardUITests.swift`）：Stage 上有一条回答，输入区空闲，由测试自己点按。
+        DebugScenes.register(name: "kb-answer") { s in
+            present(s)
+        }
         DebugScenes.register(name: "typing-keyboard-3lines") { s in
             present(s)
             await wait(300)
