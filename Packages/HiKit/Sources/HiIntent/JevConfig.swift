@@ -29,9 +29,12 @@ public struct JevConfig: Codable, Sendable, Equatable {
     public var heads: [Head]
     public var thresholds: [String: Double]
     public var sha256: [String: String]
+    /// 多函数包（一个 mlpackage 里每个形状一个静态函数，权重共享）：形状 -> 函数名，例如 {"64": "L64", "128": "L128", "256": "L256"}。
+    /// 缺省 = 单函数包（EnumeratedShapes），行为不变。静态形状让 GPU / ANE 不会在形状切换时重新特化（MODEL-V2 报告）。
+    public var functions: [String: String]?
 
     enum CodingKeys: String, CodingKey {
-        case version, backbone, quant, prefix, suffix, shapes, truncate, heads, thresholds, sha256
+        case version, backbone, quant, prefix, suffix, shapes, truncate, heads, thresholds, sha256, functions
         case layersUsed = "layers_used"
         case prefixIDs = "prefix_ids"
         case suffixIDs = "suffix_ids"
@@ -58,6 +61,7 @@ public struct JevConfig: Codable, Sendable, Equatable {
         try check("where", TaskPlace.allCases.map(\.rawValue))
         try check("affirm", AffirmLabel.allCases.map(\.rawValue))
         guard !shapes.isEmpty, shapes == shapes.sorted(), shapes.last == maxLen else { throw JevError.badConfig("shapes / max_len") }
+        if let functions, !shapes.allSatisfy({ functions[String($0)] != nil }) { throw JevError.badConfig("functions must name one function per shape") }
         guard truncate.contains("body_ids[:\(JevTokenizer.keepHead)] + body_ids[-("), maxLen > prefixIDs.count + suffixIDs.count + JevTokenizer.keepHead else {
             throw JevError.badConfig("truncate rule")
         }

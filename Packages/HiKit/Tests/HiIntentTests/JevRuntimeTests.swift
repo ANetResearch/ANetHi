@@ -63,6 +63,17 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
         #expect(policy.threshold(.task) == 0.8)
     }
 
+    @Test func multiFunctionPackageDeclaresOneFunctionPerShape() throws {
+        var cfg = try JSONDecoder().decode(JevConfig.self, from: fixture("jev.json"))
+        // jev.json of a multi-function package (MODEL-V2): one static function per shape, weights shared.
+        cfg.functions = ["64": "L64", "128": "L128", "256": "L256"]
+        try cfg.validate()
+        cfg.functions?["256"] = nil
+        #expect(throws: JevError.self) { try cfg.validate() }
+        cfg.functions = nil           // a single-function (enumerated shapes) package stays valid
+        try cfg.validate()
+    }
+
     @Test func rejectsUnknownLabelOrder() throws {
         var cfg = try JSONDecoder().decode(JevConfig.self, from: fixture("jev.json"))
         cfg.heads[0].labels.swapAt(0, 1)
