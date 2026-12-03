@@ -157,6 +157,13 @@ nonisolated final class FakeControlEngine: HarnessEngine, HarnessControl, Harnes
         }
         for c in targets { c.yield(s) }
     }
+    /// Changes a status without telling the subscribers (a change the stream missed).
+    func setSilently(_ s: RunStatus) {
+        lock.withLock {
+            if _statuses[s.run.raw] == nil { order.append(s.run.raw) }
+            _statuses[s.run.raw] = s
+        }
+    }
     func status(of run: HarnessRunID) async -> RunStatus? { lock.withLock { _statuses[run.raw] } }
     func activeStatuses() async -> [RunStatus] {
         onPoll?()

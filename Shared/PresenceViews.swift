@@ -123,25 +123,37 @@ struct PresenceControlsRow: View {
 
     var body: some View {
         HStack(spacing: 6) {
-            if state.state == .needsAttention {
-                if let id = state.approvalID, state.risk < 2 {
-                    Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text(verbatim: hiL("Deny")) }.buttonStyle(.sh(.outline, size: .sm))
-                    Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
-                } else {
-                    // A question, a risk 2 approval, or Allow once switched off in Settings: the decision happens in the app.
-                    Link(destination: state.deepLink) { Text(verbatim: hiL(state.approvalID != nil ? "Open Hi to review" : "Open Hi")) }.buttonStyle(.sh(.default, size: .sm))
-                }
+            if state.isStopArmed {
+                // Two-tap Stop (doc 17 s7.4): one thing at a time. The armed card shows only the confirming button; it disarms by itself after
+                // a few seconds. Ink, not red: red only means "something is waiting for you".
+                Button(intent: StopPresenceIntent(runID: state.runID, confirm: true)) { label(.stop, "Tap again to stop") }
+                    .buttonStyle(.sh(.default, size: .sm))
+                    .accessibilityLabel(Text(verbatim: hiL("Stop task, keeps finished steps")))
+            } else {
+                buttons
             }
-            let c = state.visibleControls
-            if c.contains(.resume) {
-                Button(intent: ResumePresenceIntent(runID: state.runID)) { label(.play, "Resume") }.buttonStyle(.sh(.default, size: .sm))
+        }
+    }
+
+    @ViewBuilder private var buttons: some View {
+        if state.state == .needsAttention {
+            if let id = state.approvalID, state.risk < 2 {
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: false)) { Text(verbatim: hiL("Deny")) }.buttonStyle(.sh(.outline, size: .sm))
+                Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
+            } else {
+                // A question, a risk 2 approval, or Allow once switched off in Settings: the decision happens in the app.
+                Link(destination: state.deepLink) { Text(verbatim: hiL(state.approvalID != nil ? "Open Hi to review" : "Open Hi")) }.buttonStyle(.sh(.default, size: .sm))
             }
-            if c.contains(.pause) {
-                Button(intent: PausePresenceIntent(runID: state.runID)) { label(.pause, "Pause") }.buttonStyle(.sh(.outline, size: .sm))
-            }
-            if c.contains(.stop) {
-                Button(intent: StopPresenceIntent(runID: state.runID)) { label(.stop, "Stop") }.buttonStyle(.sh(.outline, size: .sm))
-            }
+        }
+        let c = state.visibleControls
+        if c.contains(.resume) {
+            Button(intent: ResumePresenceIntent(runID: state.runID)) { label(.play, "Resume") }.buttonStyle(.sh(.default, size: .sm))
+        }
+        if c.contains(.pause) {
+            Button(intent: PausePresenceIntent(runID: state.runID)) { label(.pause, "Pause") }.buttonStyle(.sh(.outline, size: .sm))
+        }
+        if c.contains(.stop) {
+            Button(intent: StopPresenceIntent(runID: state.runID)) { label(.stop, "Stop") }.buttonStyle(.sh(.outline, size: .sm))
         }
     }
 

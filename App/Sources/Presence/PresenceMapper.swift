@@ -45,6 +45,8 @@ nonisolated enum PresenceMapper {
         var allowOnceFromLockScreen = true
         /// Risk (0 low, 1 medium, 2 high) of a waiting approval; nil when unknown.
         var approvalRisk: (String) -> Int? = { _ in nil }
+        /// The run whose Stop was tapped once and waits for the second tap (doc 17 s7.4).
+        var stopArmedRun: String?
         var now = Date()
     }
 
@@ -71,7 +73,8 @@ nonisolated enum PresenceMapper {
             state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
             stepLine: PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
             progress: progress, place: place, runID: s.run.raw, updatedAt: c.now,
-            controls: .all, approvalID: approval, risk: risk, others: others)
+            controls: .all, approvalID: approval, risk: risk, others: others,
+            stopArmed: c.stopArmedRun == s.run.raw && !s.isFinished)
     }
 }
 
