@@ -60,3 +60,25 @@ extension HarnessKernel {
         return .applied
     }
 }
+
+extension HarnessKernel: HarnessConnectivity {
+    public func connectivityRestored() async -> Int {
+        var brought: [String] = []
+        for run in (try? journal.runs(states: [.parked])) ?? [] where !isPaused(run.id) {
+            let rows = (try? journal.toolCalls(run: run.id)) ?? []
+            guard rows.contains(where: { $0.toolCallID == "retry" && $0.phase == .parked }) else { continue }
+            let now = clock().timeIntervalSince1970
+            var ok = true
+            do {
+                try database.db.transaction { () throws -> Void in
+                    try journal.setToolPhase(run: run.id, id: "retry", name: "provider", .parked,
+                                             checkpoint: ["keys": [], "until": .double(now), "sleep": true, "cp": .null])
+                    try database.db.run("UPDATE h_wake SET at=? WHERE run_id=? AND reason='retry' AND fired_at IS NULL", [.double(now), .text(run.id)])
+                }
+            } catch { ok = false }
+            if ok { brought.append(run.id) }
+        }
+        for id in brought { publishStatus(id) }
+        return brought.count
+    }
+}
