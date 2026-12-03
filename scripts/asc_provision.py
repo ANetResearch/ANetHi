@@ -88,6 +88,21 @@ def ensure_capability(bundle_id: str, cap: str):
     print("enabled", cap, "on", bundle_id)
 
 
+def remove_local(name: str):
+    """Deletes installed profiles called `name` (older runs of this script left them; Xcode may pick a stale one by name)."""
+    for f in os.listdir(PROFILE_DIR):
+        if not f.endswith(".mobileprovision"):
+            continue
+        path = os.path.join(PROFILE_DIR, f)
+        r = subprocess.run(["security", "cms", "-D", "-i", path], capture_output=True)
+        try:
+            if r.returncode == 0 and plistlib.loads(r.stdout).get("Name") == name:
+                os.remove(path)
+                print("removed stale local profile", name, f)
+        except Exception:
+            pass
+
+
 def main():
     app_groups = "--app-groups" in sys.argv
     push = "--no-push" not in sys.argv
@@ -113,6 +128,7 @@ def main():
                                                    "devices": {"data": [{"type": "devices", "id": x["id"]} for x in devices]}}}})
         content = base64.b64decode(d["data"]["attributes"]["profileContent"])
         uid = d["data"]["attributes"]["uuid"]
+        remove_local(pname)                          # Xcode picks a profile by name: stale copies of the same name must go
         with open(os.path.join(PROFILE_DIR, f"{uid}.mobileprovision"), "wb") as f:
             f.write(content)
         print("installed profile", pname, uid)
