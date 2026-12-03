@@ -11,6 +11,12 @@ private nonisolated let wakeLog = Logger(subsystem: "chat.anet.hi", category: "p
 final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        #if DEBUG
+        // Push e2e (scripts/push-e2e.sh perm): ask for notification permission at launch, so a UI test can tap Allow once.
+        if ProcessInfo.processInfo.arguments.contains("-HiAskNotifications") {
+            Task { _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge]) }
+        }
+        #endif
         PushCenter.shared.appLaunched()
         return true
     }
