@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import HiCore
+import UIKit
 import UserNotifications
 @testable import ANetHi
 
@@ -157,5 +158,19 @@ private func settings() -> HarnessSettings {
         #expect(ForegroundNotice.classify(identifier: "something.else", isRemote: false) == .other)
         #expect(ForegroundNotice.push.presentation.isEmpty && ForegroundNotice.harness.presentation.isEmpty)
         #expect(ForegroundNotice.reminder.presentation.contains(.banner) && ForegroundNotice.reminder.presentation.contains(.sound))
+    }
+}
+
+/// The system must be able to reach the wake handler through SwiftUI's delegate adaptor: UIKit asks the process's delegate (SwiftUI's own
+/// object) whether it answers the selector, and the adaptor forwards to `ANetHiAppDelegate`. A signature drift (Swift 6 isolation or
+/// `@Sendable` on the completion handler) would make the method a non-witness, silently invisible to UIKit.
+@Suite @MainActor struct WakeHandlerReachabilityTests {
+    @Test func uikitSeesTheRemoteNotificationHandlers() {
+        let fetch = #selector(UIApplicationDelegate.application(_:didReceiveRemoteNotification:fetchCompletionHandler:))
+        let token = #selector(UIApplicationDelegate.application(_:didRegisterForRemoteNotificationsWithDeviceToken:))
+        #expect(ANetHiAppDelegate().responds(to: fetch) && ANetHiAppDelegate().responds(to: token))
+        let installed = UIApplication.shared.delegate as? NSObject
+        #expect(installed?.responds(to: fetch) == true, "the process delegate (\(String(describing: installed.map { type(of: $0) }))) does not answer the wake")
+        #expect(installed?.responds(to: token) == true)
     }
 }

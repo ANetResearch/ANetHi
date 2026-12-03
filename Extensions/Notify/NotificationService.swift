@@ -18,6 +18,7 @@ final class NotificationService: UNNotificationServiceExtension, @unchecked Send
     private var work: Task<Void, Never>?
 
     override func didReceive(_ request: UNNotificationRequest, withContentHandler contentHandler: @escaping (UNNotificationContent) -> Void) {
+        notifyLog.info("notify start")                                   // proof the extension ran; nothing about the push
         let base = (request.content.mutableCopy() as? UNMutableNotificationContent) ?? UNMutableNotificationContent()
         lock.withLock { handler = contentHandler; current = base }
         let language = NotifyShared.language()

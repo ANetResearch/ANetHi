@@ -1,7 +1,10 @@
 import Foundation
 import HiCore
+import OSLog
 import UIKit
 import UserNotifications
+
+private nonisolated let wakeLog = Logger(subsystem: "chat.anet.hi", category: "push")
 
 /// The UIKit hooks push needs and SwiftUI's `App` does not offer: the device token callbacks, the silent-push wake, and the
 /// notification centre delegate (design 18 section 7.3). Everything here forwards to `PushCenter` and `PushWake`.
@@ -24,6 +27,8 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     /// The handler is answered exactly once, whatever happens.
     func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
                      fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        // The kind of push and the app state only: never the payload (it is content-free anyway) or a token.
+        wakeLog.info("remote notification received wake=\(PushWake.isWake(userInfo), privacy: .public) state=\(application.applicationState.rawValue, privacy: .public)")
         #if DEBUG
         print("PUSH remote notification received wake=\(PushWake.isWake(userInfo)) state=\(application.applicationState.rawValue)")
         #endif
@@ -38,6 +43,7 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     /// already shows what is waiting. Before this delegate existed iOS showed none of them in the foreground.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let kind = ForegroundNotice.classify(identifier: notification.request.identifier, isRemote: notification.request.trigger is UNPushNotificationTrigger)
+        wakeLog.info("notification in the foreground kind=\(String(describing: kind), privacy: .public)")
         if kind == .push { await MainActor.run { PushWakeHost.handle(completion: { _ in }) } }
         return kind.presentation
     }
@@ -85,6 +91,7 @@ enum PushWakeHost {
         let id = time.beginTask(name: "chat.anet.hi.pushwake", expiration: { rt?.expireNow(); box.finish(.failed) })
         box.setFinish { result in
             if let id { Task { @MainActor in time.endTask(id) } }
+            wakeLog.info("wake answered \(String(describing: result), privacy: .public) background=\(background, privacy: .public)")
             #if DEBUG
             print("PUSH wake answered \(result) background=\(background)")      // evidence for the simulator run; never a token or an AID
             #endif
