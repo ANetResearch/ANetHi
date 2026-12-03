@@ -1,6 +1,7 @@
 import Foundation
 import Testing
 import HiCore
+import UserNotifications
 @testable import ANetHi
 
 // design 18 section 7.3 item 3: one bounded wake per push, answered exactly once, quiesced before the process is suspended.
@@ -142,5 +143,19 @@ private func settings() -> HarnessSettings {
         await PushWake.run(wake: { await rt2.wake(reason: .notification, deadline: $0) }, expire: {}, settle: {}, finish: { b.add($0) }).value
         #expect(b.all == [.noData])
         #expect(node.drainCalls.isEmpty)                                                    // unpaired: never touches the network
+    }
+}
+
+/// A notification while the app is open: a relay push wakes and is not shown, a reminder the person set is shown, the harness's own notices
+/// are not shown (the app shows what is waiting). Local notifications never start a push wake.
+@Suite struct ForegroundNoticeTests {
+    @Test func classifyAndPresent() {
+        #expect(ForegroundNotice.classify(identifier: "8F3A-UUID", isRemote: true) == .push)
+        #expect(ForegroundNotice.classify(identifier: SystemReminderScheduler.prefix + "n1", isRemote: false) == .reminder)
+        #expect(ForegroundNotice.classify(identifier: LocalNotifier.Id.waiting, isRemote: false) == .harness)
+        #expect(ForegroundNotice.classify(identifier: LocalNotifier.Id.floor, isRemote: false) == .harness)
+        #expect(ForegroundNotice.classify(identifier: "something.else", isRemote: false) == .other)
+        #expect(ForegroundNotice.push.presentation.isEmpty && ForegroundNotice.harness.presentation.isEmpty)
+        #expect(ForegroundNotice.reminder.presentation.contains(.banner) && ForegroundNotice.reminder.presentation.contains(.sound))
     }
 }

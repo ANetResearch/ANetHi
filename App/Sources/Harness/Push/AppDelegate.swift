@@ -33,15 +33,40 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
 
     // MARK: notification centre
 
-    /// A push that arrives while the app is open is not shown as a banner: the app is polling and shows what came.
+    /// A notification while the app is open. A relay push is not shown (the app is polling and shows what came) and starts a wake; a
+    /// reminder the person set is shown, because they asked for it at this time; the harness's own "waiting" notices are not shown, the app
+    /// already shows what is waiting. Before this delegate existed iOS showed none of them in the foreground.
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        PushWakeHost.handle(completion: { _ in })
-        return []
+        let kind = ForegroundNotice.classify(identifier: notification.request.identifier, isRemote: notification.request.trigger is UNPushNotificationTrigger)
+        if kind == .push { await MainActor.run { PushWakeHost.handle(completion: { _ in }) } }
+        return kind.presentation
     }
 
-    /// The person tapped a notification: the app is in front now and its own poll takes over; the wake only makes it sooner.
+    /// The person tapped a notification: the app is in front now and its own poll takes over; for a relay push the wake only makes it sooner.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
-        PushWakeHost.handle(completion: { _ in })
+        let req = response.notification.request
+        guard ForegroundNotice.classify(identifier: req.identifier, isRemote: req.trigger is UNPushNotificationTrigger) == .push else { return }
+        await MainActor.run { PushWakeHost.handle(completion: { _ in }) }
+    }
+}
+
+/// What a notification that arrives while the app is open is, and whether it is shown (pure, so it is a unit test).
+nonisolated enum ForegroundNotice: Equatable, Sendable {
+    case push, reminder, harness, other
+
+    static func classify(identifier: String, isRemote: Bool) -> ForegroundNotice {
+        if isRemote { return .push }
+        if identifier.hasPrefix("chat.anet.hi.reminder.") { return .reminder }        // SystemReminderScheduler.prefix
+        if identifier.hasPrefix("chat.anet.hi.notify.") { return .harness }          // LocalNotifier.Id
+        return .other
+    }
+
+    var presentation: UNNotificationPresentationOptions {
+        switch self {
+        case .push, .harness: []
+        case .reminder: [.banner, .list, .sound]
+        case .other: [.banner, .list]
+        }
     }
 }
 
