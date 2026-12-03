@@ -50,7 +50,7 @@ private final class FakeEnv: IntentEnvironment {
     func startTask(_ text: String, place: TaskPlace, context: String?) -> String? { calls.append("task:\(place.rawValue)"); taskCalls.append((text, place, context)); return taskResult }
     func cancelTask(_ id: String) async -> Bool { calls.append("cancelTask:\(id)"); return cancelTaskResult }
     func answerRun(_ id: String, _ text: String) async -> Bool { calls.append("answerRun:\(id)"); answerRunCalls.append((id, text)); return answerRunResult }
-    func focusApproval(_ id: String, preselect: AffirmLabel?) { calls.append("focus:\(id)"); focusCalls.append((id, preselect)) }
+    func focusApproval(_ id: String, preselect: AffirmLabel?, said: String) { calls.append("focus:\(id)"); focusCalls.append((id, preselect)) }
     func amendNote(_ id: String, appending text: String) -> UndoAction? {
         calls.append("amend:\(id)")
         guard amendResult else { return nil }

@@ -273,6 +273,23 @@
         }
       }
     },
+    "approval.said" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "You said “%@” · nothing runs until you tap"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你说了「%@」· 点按钮之前不会执行"
+          }
+        }
+      }
+    },
     "approve" : {
       "extractionState" : "manual",
       "localizations" : {

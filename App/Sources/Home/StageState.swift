@@ -90,7 +90,8 @@ final class StageState {
     var modeMenuOpen = false
     var changeMenuOpen = false
     /// reply 到审批：Approve / Deny 里预选哪个（来自 affirm 头；用户仍要自己点，自然语言从不批准）。
-    struct ApprovalPreselect: Equatable { var id: String; var choice: AffirmLabel }
+    /// 对审批回了一句话：`choice` 只决定哪个按钮是主样式（nil = 不变）；`said` 在审批下面复述，说明点之前不会执行。
+    struct ApprovalPreselect: Equatable { var id: String; var choice: AffirmLabel?; var said: String }
     var approvalPreselect: ApprovalPreselect?
     /// 路由请求 `StageDriver` 把审批带到前台（消费后清空）。
     var requestedApprovalFocus: String?

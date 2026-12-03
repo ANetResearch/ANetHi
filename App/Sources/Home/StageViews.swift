@@ -321,6 +321,12 @@ struct ApprovalStage: View {
         return p.choice
     }
 
+    /// 用户对这个审批说的那句话（发送 reply 之后）。
+    private var said: String? {
+        guard let p = stage.approvalPreselect, p.id == approval.id, !p.said.isEmpty else { return nil }
+        return p.said.count > 40 ? String(p.said.prefix(39)) + "…" : p.said
+    }
+
     private var info: (trust: Int, line: String?) {
         let rec = ((try? session.store.vault.approval(id: approval.id)) ?? nil)
         let payload = rec.map { ApprovalPayloadInfo.decode($0.payload) }
@@ -360,6 +366,12 @@ struct ApprovalStage: View {
                 if lingering { AnimatedCheck(size: 28, color: Color.sh.foreground).transition(.opacity) }
             }
             .padding(.top, 4)
+            // 你说了「可以」：只复述、不执行。批不批准仍是一次点按（规格 8.3）。
+            if let said, !lingering {
+                HiMetaText(V4.home("approval.said", said))
+                    .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))
+                    .accessibilityIdentifier("approval.said")
+            }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

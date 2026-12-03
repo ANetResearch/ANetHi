@@ -76,7 +76,7 @@ struct HomeStage: View {
                     if showsChange {
                         ShButton(V4.home("intent.change"), variant: .outline, size: .sm) { HiHaptics.selection(); stage.changeMenuOpen.toggle() }
                             .accessibilityIdentifier("home.change")
-                            .shDropdownMenu(isPresented: Bindable(stage).changeMenuOpen, anchor: .trigger) {
+                            .shDropdownMenu(isPresented: Bindable(stage).changeMenuOpen, anchor: .trigger, align: .end) {
                                 ForEach(session.router.changeChoices) { c in
                                     ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c), checked: session.router.outcome.map { c == ModeChoice(mode: $0.mode, place: $0.place) } ?? false) {
                                         session.changeMode(to: c)

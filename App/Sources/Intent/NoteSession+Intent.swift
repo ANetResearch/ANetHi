@@ -287,9 +287,9 @@ final class SessionIntentEnvironment: IntentEnvironment {
         return await s.answerRun(id, text)
     }
 
-    func focusApproval(_ id: String, preselect: AffirmLabel?) {
+    func focusApproval(_ id: String, preselect: AffirmLabel?, said: String) {
         guard let s = session else { return }
-        s.stage.approvalPreselect = preselect.map { StageState.ApprovalPreselect(id: id, choice: $0) }
+        s.stage.approvalPreselect = StageState.ApprovalPreselect(id: id, choice: preselect, said: said)
         s.stage.requestedApprovalFocus = id
     }
 

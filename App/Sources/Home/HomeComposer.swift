@@ -300,8 +300,8 @@ struct HomeComposer: View {
         guard let p = session.prepareSend(manual: choice) else { return }
         if !p.text.isEmpty { ghost = p.text }
         driver.userSent()
-        // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）。
-        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused) == .keepKeyboard
+        // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）；回复审批 = 收起（下一步是点按）。
+        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused, stage: p.input.context.stage.kind) == .keepKeyboard
         Task { await session.perform(p) }
     }
 }

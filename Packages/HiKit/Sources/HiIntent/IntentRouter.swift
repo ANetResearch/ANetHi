@@ -63,8 +63,8 @@ public protocol IntentEnvironment: AnyObject {
 
     // reply
     func answerRun(_ id: String, _ text: String) async -> Bool
-    /// 把审批带到前台，Approve / Deny 按 `preselect` 预选；用户仍要自己点。
-    func focusApproval(_ id: String, preselect: AffirmLabel?)
+    /// 把审批带到前台，Approve / Deny 按 `preselect` 预选；用户仍要自己点。`said` = 用户这句话（审批下面复述一遍，说明还没执行）。
+    func focusApproval(_ id: String, preselect: AffirmLabel?, said: String)
     /// 在刚记下的那条后面补一行（同 id）。返回撤销（还原原文）；那条不在了返回 nil。
     func amendNote(_ id: String, appending text: String) -> UndoAction?
 
@@ -410,7 +410,7 @@ public final class IntentRouter {
     private func runReply(_ input: SendInput, _ resolved: ResolvedIntent, _ ctx: DecisionContext, env: any IntentEnvironment, media: String?) async -> IntentOutcome {
         switch input.context.stage.target {
         case .approval(let id):
-            env.focusApproval(id, preselect: resolved.affirmPreselect)
+            env.focusApproval(id, preselect: resolved.affirmPreselect, said: input.text)
             return finish(input, resolved, ctx, .approval(resolved.affirmPreselect), noteID: nil, undo: nil, persists: true)
         case .agentAsk(let id):
             guard await env.answerRun(id, input.text) else {
