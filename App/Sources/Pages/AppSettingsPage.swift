@@ -186,6 +186,16 @@ struct AppSettingsPage: View {
                 SettingsValue(stats.sentToday == 0 ? V4.pages("set.sentToday.none") : V4.pages("set.sentToday.n", stats.sentToday))
             }
             ShSeparator()
+            // 意图规格 8.5：纠正日志只在这部手机上；这里一键清掉并让偏置归零。
+            SettingsRow(V4.pages("set.resetintent"), description: V4.pages("set.resetintent.d")) {
+                ShButton(V4.pages("set.resetintent.btn"), variant: .outline, size: .sm) {
+                    session.router.resetLearning()
+                    HiHaptics.success()
+                    session.model.toaster.show(V4.pages("set.resetintent.done"))
+                }
+                .accessibilityIdentifier("settings.resetintent")
+            }
+            ShSeparator()
             permissions
         }
     }

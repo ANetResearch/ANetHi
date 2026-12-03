@@ -493,6 +493,11 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
     }
 
     public func submitText(_ text: String, attachments: [Attachment] = []) async -> String {
+        await submit(text, attachments: attachments).first ?? ""
+    }
+
+    /// 同 `submitText`，但返回这次落盘的**所有**条 id（文字在前，附件按顺序）。意图路由的撤销 / Change 要把整次记下一起删掉。
+    public func submit(_ text: String, attachments: [Attachment] = []) async -> [String] {
         let now = clock()
         let trimmed = text.trimmingCharacters(in: .whitespacesAndNewlines)
         var items: [MemoryItem] = []
@@ -523,9 +528,8 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
                 it.title = Titler.title(for: it); items.append(it)
             }
         }
-        guard !items.isEmpty else { return "" }
+        guard !items.isEmpty else { return [] }
         for it in items { save(it) }
-        let primary = items[0].id
         invalidateIndex()
         let days = Set(items.map { calendar.startOfDay(for: $0.capturedAt) })
         let ids = items.map(\.id)
@@ -535,7 +539,7 @@ public final class NoteStore: NoteStreaming, @unchecked Sendable {
             self.refresh(days: Array(days))
             for id in ids { await self.enrich(id) }
         })
-        return primary
+        return ids
     }
 
     private static func mime(_ u: URL) -> String { UTType(filenameExtension: u.pathExtension)?.preferredMIMEType ?? "application/octet-stream" }

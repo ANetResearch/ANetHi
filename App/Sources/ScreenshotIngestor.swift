@@ -85,13 +85,28 @@ final class ScreenshotIngestor {
         }
     }
 
-    /// 端侧 OCR（中英）。截图里的文字属于第三方内容，进 contentText，不会成为指令。
-    static func ocr(_ data: Data) async -> String? {
+    /// 端侧 OCR 的统一配置（中英、准确模式、语言纠正）：截屏入库与输入框的媒体信号（`MediaAnalyzer`）共用，不各写一份。
+    nonisolated static func textRequest() -> RecognizeTextRequest {
         var req = RecognizeTextRequest()
         req.recognitionLanguages = [Locale.Language(identifier: "zh-Hans"), Locale.Language(identifier: "en-US")]
         req.recognitionLevel = .accurate
-        guard let obs = try? await req.perform(on: data) else { return nil }
+        req.usesLanguageCorrection = true
+        return req
+    }
+
+    nonisolated static func text(from obs: [RecognizedTextObservation]) -> String? {
         let text = obs.compactMap { $0.topCandidates(1).first?.string }.joined(separator: "\n")
         return text.isEmpty ? nil : text
+    }
+
+    /// 端侧 OCR（中英）。截图里的文字属于第三方内容，进 contentText，不会成为指令。
+    nonisolated static func ocr(_ data: Data) async -> String? {
+        guard let obs = try? await textRequest().perform(on: data) else { return nil }
+        return text(from: obs)
+    }
+
+    nonisolated static func ocr(_ image: CGImage) async -> String? {
+        guard let obs = try? await textRequest().perform(on: image) else { return nil }
+        return text(from: obs)
     }
 }

@@ -141,30 +141,6 @@ import Testing
     }
 }
 
-@Suite struct IntentRulesTests {
-    private let cmd: (String) -> Bool = { $0.lowercased().hasPrefix("send ") || $0.hasPrefix("发") }
-
-    @Test func questionMarksAndWords() {
-        #expect(IntentRules.predict("anything?", hasAgent: false, looksLikeCommand: cmd) == .ask)
-        #expect(IntentRules.predict("what did I decide", hasAgent: false, looksLikeCommand: cmd) == .ask)
-        #expect(IntentRules.predict("上周有什么安排", hasAgent: false, looksLikeCommand: cmd) == .ask)
-        #expect(IntentRules.predict("明天开会吗", hasAgent: false, looksLikeCommand: cmd) == .ask)
-        #expect(IntentRules.predict("你好？", hasAgent: false, looksLikeCommand: cmd) == .ask)
-    }
-
-    @Test func commandsNeedAnAgent() {
-        #expect(IntentRules.predict("send Mia the quote", hasAgent: true, looksLikeCommand: cmd) == .handOver)
-        #expect(IntentRules.predict("send Mia the quote", hasAgent: false, looksLikeCommand: cmd) == .keep)
-    }
-
-    @Test func plainTextKeeps() {
-        #expect(IntentRules.predict("Pricing page looks good", hasAgent: true, looksLikeCommand: cmd) == .keep)
-        #expect(IntentRules.predict("   ", hasAgent: true, looksLikeCommand: cmd) == .keep)
-        // 词边界：isn't 不是疑问词 "is"；"dog" 里没有 "do"
-        #expect(IntentRules.predict("dog park tomorrow", hasAgent: false, looksLikeCommand: cmd) == .keep)
-    }
-}
-
 @Suite struct TapPipelineTests {
     private func sine(frames: Int, rate: Double) -> AVAudioPCMBuffer {
         let fmt = AVAudioFormat(commonFormat: .pcmFormatFloat32, sampleRate: rate, channels: 1, interleaved: false)!

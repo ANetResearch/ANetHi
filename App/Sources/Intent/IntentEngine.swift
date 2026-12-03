@@ -4,9 +4,9 @@ import HiIntent
 import OSLog
 import UIKit
 
-/// 端侧意图判别的 App 侧入口（规格 §5、§8.1）。ROUTER-APP 流之后会在输入框 / 发送路径里用 `IntentEngine.shared.decider`；
+/// 端侧意图判别的 App 侧入口（规格 §5、§8.1）。输入框的模式词与发送路径（`NoteSession.router`）用 `IntentEngine.shared.decider` / `policy`；
 /// 这里只负责：启动时在后台找到并加载 Jev 模型（Models/HiIntent 打进 bundle，或 Application Support/HiIntentModel），
-/// 加载完成前（或没有模型、加载失败、内存告警卸载后）`decider` 给出 RulesDecider 的结果。不改任何界面。
+/// 加载完成前（或没有模型、加载失败、内存告警卸载后）`decider` 给出 RulesDecider 的结果。
 ///
 /// `decider` 是一个稳定的对象：拿着它不用怕换实现，每次 `decide` 在调用时才选 Jev 还是规则。
 nonisolated final class IntentEngine: @unchecked Sendable {
@@ -43,6 +43,11 @@ nonisolated final class IntentEngine: @unchecked Sendable {
     var loadSeconds: Double? { lock.withLock { _loadSeconds } }
     /// 稳定的判别器：就绪走 Jev，否则规则。
     var decider: any IntentDecider { AdaptiveDecider(engine: self) }
+    /// 策略：模型就绪用 jev.json 里的阈值，否则缺省阈值（同一组数字，见规格 §5）。
+    var policy: IntentPolicy {
+        guard let c = config else { return IntentPolicy() }
+        return IntentPolicy(config: .fromJev(thresholds: c.thresholds))
+    }
 
     private func setState(_ s: State) {
         lock.withLock { _state = s }
