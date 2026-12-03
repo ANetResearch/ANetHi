@@ -26,9 +26,10 @@ struct BackgroundDrawer: View {
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
-                    ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
+                    // The wake first: it is what keeps a task going; its paragraph sits under it and ends with what reminders add.
                     ShSwitch(isOn: Binding(get: { pushWake }, set: { setPushWake($0) }), label: V4.node("bg.push"))
                     para(V4.node("bg.push.d"))
+                    ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
                     if off || lowPower {
                         if lowPower { para(V4.node("bg.lowpower")) }
                         ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }

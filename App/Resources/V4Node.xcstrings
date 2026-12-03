@@ -653,13 +653,30 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starts the ANet node on this phone. It uses the ANet hub, hub.agentnetwork.org.cn, unless you set another one. Background checks begin after you reopen the app."
+            "value" : "Starts the ANet node on this phone. Background checks begin after you reopen the app."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台手机上启动 ANet 节点。默认使用 ANet hub（hub.agentnetwork.org.cn），你也可以换成别的。重新打开 App 后，后台检查才会开始。"
+            "value" : "在这台手机上启动 ANet 节点。重新打开 App 后，后台检查才会开始。"
+          }
+        }
+      }
+    },
+    "node.enable.hub.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Starts the ANet node on this phone, on the ANet hub (hub.agentnetwork.org.cn) unless you set another one."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在这台手机上启动 ANet 节点，默认连接 ANet hub（hub.agentnetwork.org.cn），也可以换成别的。"
           }
         }
       }
