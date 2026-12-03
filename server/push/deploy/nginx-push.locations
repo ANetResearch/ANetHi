@@ -1,0 +1,20 @@
+# /etc/nginx/snippets/anet-push.conf: included once, in the 443 server block of the hub vhost,
+# before "location /". Serves https://hub.agentnetwork.org.cn/push/ from anet-push on 127.0.0.1:8099.
+#
+# Privacy: no access log (the vhost already has none, stated again so a later edit of the vhost
+# cannot turn it on for this path), and NO X-Real-IP / X-Forwarded-For: the relay must not learn
+# where a phone is. The request target reaches anet-push unchanged (proxy_pass without a URI part),
+# because the phone's signature covers it.
+location ^~ /push/ {
+    access_log off;
+    client_max_body_size 16k;
+    proxy_pass http://127.0.0.1:8099;
+    proxy_http_version 1.1;
+    proxy_set_header Host $host;
+    proxy_set_header Connection "";
+    proxy_set_header X-Real-IP "";
+    proxy_set_header X-Forwarded-For "";
+    proxy_read_timeout 15s;
+    proxy_send_timeout 15s;
+    proxy_buffering on;
+}

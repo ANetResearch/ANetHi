@@ -1,0 +1,60 @@
+[Unit]
+Description=ANet push relay (APNs wake pushes for ANet Hi)
+Documentation=file:///opt/anet-push/README
+After=network-online.target anet-hub.service anet-push-tap.service
+Wants=network-online.target anet-push-tap.service
+
+# The relay learns that mail arrived for an AID, from the hub-mailbox tap, and tells Apple to wake
+# that AID's phone. It sees AIDs and APNs tokens, never message content. Loopback only: nginx on
+# the hub vhost proxies /push/ to it (nginx-push.locations).
+
+[Service]
+Type=simple
+User=anet-push
+Group=anet-push
+# Flags come from ANET_PUSH_<FLAG> in the environment file (key id, team id, topic, service id).
+# Nothing in the file is secret; the APNs key is the credential below.
+EnvironmentFile=/etc/anet-push/anet-push.env
+ExecStart=/opt/anet-push/bin/anet-push serve --listen 127.0.0.1:8099 --data-dir /var/lib/anet-push --hub-url http://127.0.0.1:8088 --tap-socket /run/anet-push-tap/tap.sock --admin-socket /run/anet-push/admin.sock --apns-key-file %d/apns.p8
+Restart=on-failure
+RestartSec=5
+RestartPreventExitStatus=3
+StateDirectory=anet-push
+StateDirectoryMode=0700
+RuntimeDirectory=anet-push
+RuntimeDirectoryMode=0750
+# The .p8 stays root:root 0600 on disk; systemd hands the service a private copy in memory.
+LoadCredential=apns.p8:/etc/anet-push/AuthKey.p8
+UMask=0077
+LimitNOFILE=4096
+
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/anet-push
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged @resources
+CapabilityBoundingSet=
+AmbientCapabilities=
+# Optional, once the first real push has been seen to work: allow only loopback (the hub, the tap,
+# systemd-resolved at 127.0.0.53) and Apple's 17.0.0.0/8 [unverified that APNs stays inside it].
+#IPAddressDeny=any
+#IPAddressAllow=localhost 17.0.0.0/8
+
+[Install]
+WantedBy=multi-user.target
