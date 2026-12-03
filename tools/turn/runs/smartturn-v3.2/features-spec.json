@@ -1,0 +1,52 @@
+{
+ "sample_rate": 16000,
+ "window_samples": 128000,
+ "window_seconds": 8,
+ "window_rule": "keep the last 128000 samples; if shorter, LEFT-pad with zeros to 128000 (audio_utils.truncate_audio_to_last_n_seconds)",
+ "normalise_waveform": "x = (x - mean) / sqrt(var + 1e-7) over all 128000 samples, population variance, float32 math ok (padding zeros included)",
+ "stft": {
+  "n_fft": 400,
+  "hop": 160,
+  "window": "hann periodic: 0.5 - 0.5*cos(2*pi*n/400), n=0..399",
+  "center": true,
+  "pad": "reflect 200 samples each side (no edge sample repeated)",
+  "frames_before_drop": 801,
+  "drop_last_frame": true,
+  "frames": 800,
+  "power": 2.0,
+  "bins": 201
+ },
+ "mel": {
+  "n_mels": 80,
+  "fmin": 0.0,
+  "fmax": 8000.0,
+  "scale": "slaney",
+  "norm": "slaney",
+  "file": "mel_filters.f32",
+  "layout": "[201 freq][80 mel] float32 LE; mel[m,t] = sum_f filt[f,m]*power[f,t]"
+ },
+ "log": "log10(max(mel, 1e-10)); then x = max(x, max(x over whole [80,800]) - 8.0); then x = (x + 4.0) / 4.0",
+ "output": {
+  "name": "input_features",
+  "shape": [
+   1,
+   80,
+   800
+  ],
+  "dtype": "float32",
+  "layout": "[batch][mel][frame]"
+ },
+ "model_output": {
+  "name": "probability",
+  "shape": [
+   1,
+   1
+  ],
+  "decision": "p > 0.5 => turn complete"
+ },
+ "reference": "transformers.WhisperFeatureExtractor(chunk_length=8)(audio, sampling_rate=16000, padding='max_length', max_length=128000, truncation=True, do_normalize=True)",
+ "pins": {
+  "model": "pipecat-ai/smart-turn-v3@f766f81d3cfdf7737ac64aad813d91bbfd56bf93",
+  "code": "https://github.com/pipecat-ai/smart-turn.git@4e12f2bbef04e47c348836f57100885f6973a5ae"
+ }
+}
