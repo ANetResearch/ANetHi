@@ -45,6 +45,9 @@ nonisolated enum MediaAnalyzer {
             let times = MediaOCR.keyframeTimes(duration: duration).map { CMTime(seconds: $0, preferredTimescale: 600) }
             let gen = AVAssetImageGenerator(asset: asset)
             gen.appliesPreferredTrackTransform = true
+            // 允许落在附近的关键帧上（快），但不要差得太远，否则稀疏关键帧的视频会 6 帧都取到同一张。
+            gen.requestedTimeToleranceBefore = CMTime(seconds: 1, preferredTimescale: 600)
+            gen.requestedTimeToleranceAfter = CMTime(seconds: 1, preferredTimescale: 600)
             gen.maximumSize = CGSize(width: maxPixel, height: maxPixel)
             var texts: [String] = []
             var first: CGImage?

@@ -151,6 +151,12 @@ public struct IntentOutcome: Identifiable, Sendable, Equatable {
     public var place: TaskPlace?
 
     public var failed: Bool { if case .failed = kind { true } else { false } }
+
+    public init(id: UUID = UUID(), mode: IntentMode, kind: Kind, predicted: IntentMode, isManual: Bool, at: Date, body: String, noteID: String? = nil,
+                undoable: Bool = false, persists: Bool = false, place: TaskPlace? = nil) {
+        self.id = id; self.mode = mode; self.kind = kind; self.predicted = predicted; self.isManual = isManual; self.at = at
+        self.body = body; self.noteID = noteID; self.undoable = undoable; self.persists = persists; self.place = place
+    }
 }
 
 /// 一次发送的原料（文字在 `context.text`）。`Change` 用同一份重新执行。

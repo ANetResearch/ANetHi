@@ -229,7 +229,7 @@ final class IntentUITests: XCTestCase {
         tapSend()
         XCTAssertTrue(app.buttons["home.change"].waitForExistence(timeout: 5))
         let gone = NSPredicate(format: "exists == false")
-        XCTAssertTrue(XCTWaiter().wait(for: [expectation(for: gone, evaluatedWith: app.buttons["home.change"])], timeout: 9), "Change must go away after about 5 s")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: gone, evaluatedWith: app.buttons["home.change"])], timeout: 9), .completed, "Change must go away after about 5 s")
     }
 
     // MARK: 规格 7：图片附件的 OCR 进入判别
