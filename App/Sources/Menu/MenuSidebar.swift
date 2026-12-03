@@ -19,9 +19,8 @@ struct MenuSidebar: View {
 
     @ViewBuilder private var content: some View {
         ShSidebarHeader {
-            // 品牌标：栅格标去掉（模板化后只剩一块实心剪影）；只留字 + 一个 6 pt 的 ShDot（红色只属于 ShDot；规格 10.3.7 的「或移除」）。
+            // 品牌标：只留字（规格 10.3.7「或移除」）。红点在本 App 里只表示「等你处理」，品牌处不再用，免得被读成未读。
             Text(V4.menu("brand")).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground)
-            ShDot(size: 6).accessibilityHidden(true)
             Spacer(minLength: 0)
             ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) { newNote() }
                 .accessibilityLabel(V4.menu("new"))
