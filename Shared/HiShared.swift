@@ -62,6 +62,8 @@ final class HiRuntime {
     var drainSpool: (@MainActor () -> Void)?
     /// 问 Hi：返回已脱敏管线产出的短答（与 App 内 Ask 同一管线）。
     var ask: (@MainActor (String) async -> String?)?
+    /// Agent presence (Live Activity Pause / Resume / Stop). nil = the agent runtime is not registered (buttons do nothing).
+    var presence: (any AgentPresenceControlling)?
     /// "note" / "tell" / "ask:<q>" / "approval:<id>"…，App 前台后消费。
     var pendingRoute: String?
 }
