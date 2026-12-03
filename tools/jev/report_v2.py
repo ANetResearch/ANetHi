@@ -28,11 +28,12 @@ def main():
     ap = argparse.ArgumentParser()
     ap.add_argument("--dir", required=True)
     ap.add_argument("--out")
+    ap.add_argument("--source", default="Core ML int8, macOS CPU", help="what produced the logits (shown in the summary heading)")
     a = ap.parse_args()
     d = Path(a.dir)
     ev = {k: j(d / f"eval-{k}.json") for k in ("val", "gold", "goldb")}
     L = []
-    L += ["### Summary (Core ML int8, macOS CPU)", "",
+    L += [f"### Summary ({a.source})", "",
           "| set | n | macro-F1 | accuracy | where acc | affirm acc | ECE mode | ECE where | ECE affirm | policy macro-F1 | fallback rate | tasks started | wrongly | task precision |",
           "|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|"]
     for k, e in ev.items():
@@ -52,7 +53,7 @@ def main():
     for k, e in ev.items():
         if not e:
             continue
-        L += ["", f"### Confusion matrix, {LABEL[k]} (rows gold, columns predicted)", "", "| gold \\ pred | " + " | ".join(MODES) + " | recall |", "|---|" + "---:|" * (len(MODES) + 1)]
+        L += ["", f"### Confusion matrix, {LABEL[k]} (rows gold, columns predicted)", "", "| gold \\ pred | " + " | ".join(MODES) + " | row recall |", "|---|" + "---:|" * (len(MODES) + 1)]
         for i, m in enumerate(MODES):
             row = e["confusion"][i]
             tot = sum(row)
