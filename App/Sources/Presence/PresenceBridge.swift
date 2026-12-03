@@ -43,6 +43,8 @@ final class PresenceBridge {
     private(set) var place: ExecutionPlace = .localForeground
     private(set) var networkLost = false
     private(set) var current: AgentPresenceAttributes.ContentState?
+    /// The last content handed to ActivityKit, including the final one of an ended card (the debug mirror shows it).
+    private(set) var lastSent: AgentPresenceAttributes.ContentState?
     /// Number of updates sent to the system (requests count once); tests and the debug status line read it.
     private(set) var sentCount = 0
     private(set) var requestFailed = false
@@ -123,7 +125,7 @@ final class PresenceBridge {
                 trace?("PRESENCE adopt \(a.state.runID)")
                 activity = a; shownRun = a.state.runID
                 coalescer.reset(); coalescer.didSend(a.state, at: clock())
-                current = a.state
+                current = a.state; lastSent = a.state
                 onActivityChanged?()
             } else {
                 presenceLog.info("ending a leftover presence activity")
@@ -240,7 +242,7 @@ final class PresenceBridge {
         var s = st; s.updatedAt = now
         do {
             let a = try host.request(attributes: AgentPresenceAttributes(startedAt: now), content: content(s, now: now))
-            activity = a; shownRun = s.runID; current = s; requestFailed = false
+            activity = a; shownRun = s.runID; current = s; lastSent = s; requestFailed = false
             trace?("PRESENCE request " + Self.describe(s))
             coalescer.reset(); coalescer.didSend(s, at: now)
             sentCount += 1
@@ -256,7 +258,7 @@ final class PresenceBridge {
     private func send(_ s0: AgentPresenceAttributes.ContentState, alert: Bool, on act: any PresenceActivity, now: Date) {
         var s = s0; s.updatedAt = now
         coalescer.didSend(s, at: now)
-        shownRun = s.runID; current = s; sentCount += 1
+        shownRun = s.runID; current = s; lastSent = s; sentCount += 1
         let c = content(s, now: now)
         let cfg = alert ? Self.alert(for: s) : nil
         trace?("PRESENCE update \(alert ? "alert " : "")" + Self.describe(s))
@@ -289,6 +291,7 @@ final class PresenceBridge {
         var final = PresenceMapper.content(for: f, others: 0, c)
         final.updatedAt = now
         let stopped = f.step == .finished(.stopped)
+        lastSent = final
         trace?("PRESENCE end \(stopped ? "immediate" : "after15m") " + Self.describe(final))
         if stopped {
             perform { await act.end(ActivityContent(state: final, staleDate: nil), dismissal: .immediate) }

@@ -164,6 +164,11 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         var k = started(st(.working))
         #expect(k.offer(st(.needsAttention, run: "r2", approval: "a2"), now: t0.addingTimeInterval(0.1)) == .send(st(.needsAttention, run: "r2", approval: "a2"), alert: true))
         _ = k
+        // Why it is paused or waiting is never held back: Pausing -> Stopped at a safe point, Retrying -> Waiting for the network
+        for p in [ANetHi.PresenceState.paused, .waiting] {
+            var w = started(st(p, step: "Pausing"))
+            #expect(w.offer(st(p, step: "Stopped"), now: t0.addingTimeInterval(0.5)) == .send(st(p, step: "Stopped"), alert: false), "\(p)")
+        }
     }
 
     @Test func aLiveRunIsRefreshedEveryFourMinutesSoTheCardDoesNotGoStale() {
@@ -1058,5 +1063,27 @@ private actor Gate {
         #expect(l.current(.agentAllowOnce) == "on"); #expect(l.current(.agentShowTask) == "off"); #expect(l.current(.agentDelegation) == "never")
         p.delegation = .ask
         #expect(l.current(.agentDelegation) == "ask")
+    }
+}
+
+@Suite struct PresenceStartWordsTests {
+    @Test func aRunQueuedWhileTheAppIsOnScreenIsThinkingNotWaiting() {
+        var c = PresenceMapper.Context()
+        let queued = PresenceMapper.content(for: makeStatus("r1", .waiting, step: .queued), others: 0, c)
+        #expect(queued.state == .thinking, "the E2E trace showed waiting / thinking / waiting / thinking within 10 ms at every start")
+        #expect(queued.stepLine.isEmpty, "the badge says Thinking; the step line does not repeat it")
+        #expect(PresenceMapper.content(for: makeStatus("r1", .thinking), others: 0, c).stepLine.isEmpty)
+        #expect(!PresenceMapper.content(for: makeStatus("r1", .working), others: 0, c).stepLine.isEmpty, "a tool has a step line")
+        c.networkLost = true
+        #expect(PresenceMapper.content(for: makeStatus("r1", .waiting, step: .queued), others: 0, c).state == .waiting, "offline stays Waiting")
+        c.networkLost = false; c.place = .localWakeWindow
+        #expect(PresenceMapper.content(for: makeStatus("r1", .waiting, step: .queued), others: 0, c).state == .waiting, "off screen nothing promises to drive it")
+    }
+
+    @Test func thePlaceLineOnlyPromisesResumingWhenIOSResumesIt() {
+        #expect(PresencePlaceLine.text(for: .suspended, state: .waiting) == hiL("Saved, resumes later"))
+        for s in [ANetHi.PresenceState.paused, .needsAttention, .failed] {
+            #expect(PresencePlaceLine.text(for: .suspended, state: s) == hiL("Saved on this iPhone"), "\(s) waits for the owner, not for iOS")
+        }
     }
 }

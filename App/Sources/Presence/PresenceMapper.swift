@@ -52,12 +52,19 @@ nonisolated enum PresenceMapper {
 
     static func appState(_ p: HiCore.PresenceState) -> PresenceState { PresenceState(rawValue: p.rawValue) ?? .waiting }
 
+    static func queuedInForeground(_ s: RunStatus, _ c: Context) -> Bool {
+        s.presence == .waiting && s.step == .queued && c.place == .localForeground && !c.networkLost
+    }
+
     /// What the card says for `s`. `others` = other unfinished runs.
     static func content(for s: RunStatus, others: Int, _ c: Context) -> AgentPresenceAttributes.ContentState {
         var state = appState(s.presence)
         // The place is honest first: when nothing executes here any more, the card must not say "working".
         let suspended = c.place == .suspendedCheckpointed
         if suspended, state.isRunning { state = .waiting }
+        // Queued while the app is on screen means "about to be driven" (autoStart picks it up within milliseconds): saying "Waiting to
+        // continue" for that blink made the card flap waiting / thinking at every start and resume.
+        if Self.queuedInForeground(s, c) { state = .thinking }
 
         var approval: String?, risk = 0
         if s.presence == .needsAttention, case .approval(let id) = s.step, c.allowOnceFromLockScreen, let r = c.approvalRisk(id) {
@@ -69,9 +76,11 @@ nonisolated enum PresenceMapper {
             if s.presence == .delegating { return PlaceTracker.presencePlace(.delegatedRemote, computer: c.computerName) }
             return PlaceTracker.presencePlace(c.place, computer: c.computerName)
         }()
+        // The badge already says Thinking; "Working on your task / Working on it" said the same thing twice.
+        let thinkingOnly = state == .thinking && (s.step == .model || Self.queuedInForeground(s, c))
         return AgentPresenceAttributes.ContentState(
             state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
-            stepLine: PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
+            stepLine: thinkingOnly ? "" : PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
             progress: progress, place: place, runID: s.run.raw, updatedAt: c.now,
             controls: .all, approvalID: approval, risk: risk, others: others,
             stopArmed: c.stopArmedRun == s.run.raw && !s.isFinished)

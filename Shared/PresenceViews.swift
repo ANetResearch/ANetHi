@@ -68,13 +68,20 @@ struct PresencePlaceLine: View {
     var isStale = false
     /// Other unfinished runs behind the one shown (one activity for the agent, D6).
     var others = 0
+    /// The state shown: "resumes later" is only true for a run that waits for iOS, not for one that waits for the owner.
+    var state: PresenceState = .waiting
 
-    static func text(for place: PresencePlace) -> String {
+    static func text(for place: PresencePlace, state: PresenceState = .waiting) -> String {
         switch place.kind {
         case .phone: hiL("On this iPhone")
         case .background: hiL("In the background")
         case .remote: String(format: hiL("On %@"), locale: .hi, place.name ?? hiL("another computer"))
-        case .suspended: hiL("Saved, resumes later")
+        case .suspended:
+            // Paused, waiting for an answer, or ended: nothing resumes by itself, so the card does not promise it.
+            switch state {
+            case .paused, .needsAttention, .completed, .failed: hiL("Saved on this iPhone")
+            case .thinking, .working, .delegating, .waiting: hiL("Saved, resumes later")
+            }
         }
     }
 
@@ -86,7 +93,7 @@ struct PresencePlaceLine: View {
             if isStale {
                 (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             } else {
-                Text(verbatim: Self.text(for: place) + (others > 0 ? " · " + String(format: hiL("and %lld more"), locale: .hi, others) : ""))
+                Text(verbatim: Self.text(for: place, state: state) + (others > 0 ? " · " + String(format: hiL("and %lld more"), locale: .hi, others) : ""))
                     .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
                     .contentTransition(.opacity)
             }
@@ -167,7 +174,7 @@ struct PresenceFooter: View {
     let state: AgentPresenceAttributes.ContentState
     var isStale = false
     var body: some View {
-        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale, others: state.othersCount)
+        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale, others: state.othersCount, state: state.state)
         ViewThatFits(in: .horizontal) {
             HStack(alignment: .center, spacing: 8) {
                 place.fixedSize()

@@ -50,6 +50,9 @@ nonisolated struct PresenceCoalescer {
         let entersAttention = s.state == .needsAttention && (sent.state != .needsAttention || sent.runID != s.runID)
         let important = s.runID != sent.runID || s.place != sent.place || s.approvalID != sent.approvalID || s.risk != sent.risk
             || s.isStopArmed != sent.isStopArmed
+            // Paused and waiting say WHY in the step line (Pausing -> Stopped at a safe point, Retrying -> Waiting for the network). Held for
+            // 5 s, a kill in that window left "Pausing" on the card for good (seen in the simulator E2E run).
+            || (s.state == sent.state && (s.state == .paused || s.state == .waiting) && s.stepLine != sent.stepLine)
             || s.state != sent.state && !(Self.isRunningKind(s.state) && Self.isRunningKind(sent.state))
         if important { return .send(s, alert: entersAttention) }
 
