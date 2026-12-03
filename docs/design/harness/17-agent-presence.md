@@ -1,3 +1,449 @@
+# 17 - Agent presence: a persistent agent, honest background execution, Dynamic Island
+
+Status: kernel controls implemented and tested (section 11); everything app-side (Live Activity wiring, intents, delegation handoff) is design for the next phase. The widget-extension views written in parallel by the UI worker are Appendix A at the end of this file.
+Scope: iOS 26 deployment target (`project.yml:5`), checked against the Xcode 27.2 / iPhoneOS 27.2 SDK on the Mac.
+Supersedes one rule of doc 13: "do not also start our own Live Activity for the same continued run" (13 s2.6) is replaced by section 9 below. Everything else in doc 13 stands.
+
+## 0. Claim tags and sources
+
+Every factual claim carries `[verified: source]` (read in a primary source during this work) or `[unverified]` (memory, secondary reports, or not testable here).
+Sources used:
+
+- SDK = `iPhoneOS27.2.sdk` on the Mac (`ssh mac; xcrun --show-sdk-path --sdk iphoneos`, Xcode 27.2, build 27B52). Headers: `BackgroundTasks.framework/Headers/{BGTask,BGTaskRequest,BGTaskScheduler}.h`. Swift interfaces: `ActivityKit.framework/Modules/ActivityKit.swiftmodule/arm64e-apple-ios.swiftinterface`, `WidgetKit...swiftinterface`, `AppIntents...swiftinterface`.
+- DOC = Apple documentation pages fetched on 2026-12-03 as `developer.apple.com/tutorials/data/documentation/<path>.json` through the Mac proxy (`HTTPS_PROXY=http://127.0.0.1:1087`; port 1089 named in the task is not listening, 1087 is the xray HTTP port). Pages: `backgroundtasks/{bgcontinuedprocessingtask, bgcontinuedprocessingtaskrequest, bgtaskscheduler, performing-long-running-tasks-on-ios-and-ipados}`, `activitykit/{displaying-live-data-with-live-activities, starting-and-updating-live-activities-with-activitykit-push-notifications, activitycontent, activity}`, `appintents/liveactivityintent`, `widgetkit/{adding-interactivity-to-widgets-and-live-activities, animating-data-updates-in-widgets-and-live-activities, linking-to-specific-app-scenes-from-your-widget-or-live-activity}`, `design/human-interface-guidelines/live-activities` (HIG).
+- WWDC25-227 = transcript of "Finish tasks in the background" (`developer.apple.com/videos/play/wwdc2025/227/`).
+- BRAND = `/data/projs/anet-ref/brand/{brand.html, anet-brand-colors.md, anet-smiley-dark.svg, anet-smiley-light.svg, smiley.py}`.
+- CODE = this repository at `jev/presence` (cited by path and symbol).
+
+Limits of the research: the Mac has only the iOS 27.2 SDK and simulator runtime (`xcodebuild -showsdks` lists no iOS 26) [verified: xcodebuild -showsdks], so iOS 26 behaviour cannot be exercised here and an SDK header diff 26 -> 27 is not possible. No device was used. Nothing below about how the system draws its own UI was observed on a screen.
+
+## 1. What iOS allows (the facts the design stands on)
+
+### 1.1 BGContinuedProcessingTask
+
+- iOS 26.0+, user-initiated, "must report progress via NSProgressReporting", "subject to expiration based on changing system conditions and user input. Tasks that appear stalled may be forcibly expired" [verified: SDK BGTask.h:121-128].
+- Starts in the foreground and only in response to an action such as a button tap; can use network and CPU in the background, GPU on supported devices [verified: DOC performing-long-running-tasks].
+- The system shows the task in "a Live Activity"; the person can cancel it there; cancel invokes the task's expiration handler; otherwise the completion handler gets success [verified: DOC bgcontinuedprocessingtask, performing-long-running-tasks]. BGTask.h:136 says `updateTitle:subtitle:` updates "the live activity displayed to the user" [verified: SDK BGTask.h:136].
+- Whether that Live Activity sits in the Dynamic Island, only on the Lock Screen, or both, and how it coexists with an app's own Live Activity, is not stated anywhere I could read [unverified]. WWDC25-227 says the Journal export shows progress "through the system UI" and that on completion "the system briefly updates, then automatically dismisses the UI" [verified: WWDC25-227].
+- The system cancels running tasks when the person closes the app in the app switcher, with no indication to the app [verified: DOC performing-long-running-tasks, note]. Queued requests are cancelled the same way [verified: SDK BGTaskRequest.h:110-112].
+- Tasks that report no progress "will be expired"; if progress is slower than expected "the system will prompt the initiator, asking if they want the work to continue"; a task must call `setTaskCompleted` [verified: WWDC25-227].
+- Submission: `BGContinuedProcessingTaskRequest(identifier:title:subtitle:)` is created "on behalf of the currently foregrounded app"; `earliestBeginDate` is ignored in favour of now; the identifier uses wildcard notation `<bundle>.<context>.*` [verified: SDK BGTaskRequest.h:155-164]. `strategy` default `.queue`, `.fail` fails the submit when there is no room or the system is under load [verified: SDK BGTaskRequest.h:106-114, 145-148]. Error codes: `notPermitted` (also for unavailable resources or a denied user), `tooManyPendingTaskRequests`, `unavailable`, `immediateRunIneligible` (strategy `.fail` only) [verified: SDK BGTaskScheduler.h:24-56].
+- Registration of a continued-processing handler is exempt from "before launch finishes" and may happen when the intent is expressed; registering the same identifier twice kills the app [verified: SDK BGTaskScheduler.h:80-90, WWDC25-227].
+- Priority: lower in the background, boosted on return to the foreground [verified: WWDC25-227].
+- Time limit: not stated by Apple [verified: absent from DOC and SDK]. Doc 13 s2.3 reports forum threads about unpredictable expiry and an iOS 26 handler regression [unverified].
+- iOS 27 delta seen in the SDK: `submitTaskRequest:error:` (Swift `submit(_:)`) is deprecated at 27.0 and replaced by `submitTaskRequest(_:completionHandler:)` / `try await submitTaskRequest(_:)`, "do not call from the main thread", completion on an arbitrary queue after an arbitrary delay [verified: SDK BGTaskScheduler.h:106-146]. No other change to `BGContinuedProcessingTask*` is visible in the 27.2 headers (class still `API_AVAILABLE(ios(26.0))`) [verified: SDK BGTask.h:127]. `ContinuedRunController.start` still calls the deprecated `submit` (CODE `App/Sources/Harness/ContinuedRunController.swift`); the next phase must move to the async call behind `#available(iOS 27, *)`.
+- Limits for the other task types: one pending refresh task and ten processing tasks [verified: SDK BGTaskScheduler.h:99-100].
+
+### 1.2 ActivityKit and Live Activities
+
+- Active up to 8 h; the Dynamic Island entry is removed at once at the limit, the Lock Screen entry stays up to 4 h more (12 h in total) [verified: DOC displaying-live-data]. After `end`, default dismissal is up to 4 h; `.immediate`, `.after(date)` within the 4 h window [verified: DOC; SDK ActivityKit.swiftinterface:455-459].
+- Static plus dynamic data, including updates and push payloads, must not exceed 4 KB combined [verified: DOC displaying-live-data, important note]. `ActivityAuthorizationError.attributesTooLarge`, `.globalMaximumExceeded`, `.targetMaximumExceeded`, `.denied`, `.visibility` exist [verified: SDK ActivityKit.swiftinterface:560-575]. The number of simultaneous activities per app and device "may depend on a variety of factors" and scheduled ones count [verified: DOC displaying-live-data]. A device shows one activity in compact form; with several apps, minimal form (up to three) or reduced-width compact [verified: HIG].
+- Lock Screen / expanded presentation: system may truncate above 160 pt; height range 84-160 pt [verified: DOC; HIG iOS dimensions]. iPhone 393 x 852: compact element 52.33 x 36.67, minimal 36.67-45 x 36.67, expanded 371 x 84-160, limited width 28 x 28 [verified: HIG Specifications]. Dynamic Island background is opaque black and cannot be customised; Lock Screen background can be [verified: HIG Choosing colors].
+- Images: "image assets for a Live Activity [must be] smaller or equal to the size of the presentation"; a larger asset "might fail to start the Live Activity" [verified: DOC displaying-live-data]. A Live Activity "can't access the network or receive location updates" and runs in its own sandbox [verified: DOC].
+- Start: normally only while the app is in the foreground; update and end are allowed while the app runs in the background (the doc names BackgroundTasks); a `LiveActivityIntent` may start one from the background [verified: DOC displaying-live-data]. A scheduled start exists from iOS 26.0 (`request(..., style:, alertConfiguration:, start:)`, needs an alert) [verified: SDK ActivityKit.swiftinterface:62-68; DOC]. `ActivityStyle.transient` request from iOS 18.0 ends when the device locks or the island collapses [verified: SDK :55-61; DOC].
+- `ActivityContent(state:staleDate:relevanceScore:)`: `staleDate` flips `activityState` to `.stale` and `context.isStale` to true; `relevanceScore` picks which of an app's activities shows in the island and the Lock Screen order, equal scores favour the first started [verified: SDK :408-412; DOC]. States: `pending, active, ended, dismissed, stale` [verified: SDK :379-395].
+- Alerts: `update(_:alertConfiguration:)` shows the expanded island (or a banner on devices without an island) and plays the sound; HIG: alert only for essential updates and do not pair with a push for the same update [verified: DOC; HIG].
+- Update budget for local `Activity.update`: not documented [verified: absent]; HIG: "Update a Live Activity only when new content is available" [verified: HIG]. Budget for ActivityKit pushes exists and is not published as a number; priority 5 does not count against it, priority 10 does; `NSSupportsLiveActivitiesFrequentUpdates` raises it and the person can turn it off (`frequentPushesEnabled`) [verified: DOC starting-and-updating].
+- Animation: SwiftUI transitions `opacity, move(edge:), slide, push(from:)` and combinations, `contentTransition(_:)`, `transition(_:)`, `animation(_:value:)`, `numericText(countsDown:)` for timers; "maximum duration of two seconds"; no animation at all on an Always-On display with reduced luminance (check `isLuminanceReduced`); text changes blur-transition by default, absent views fade [verified: DOC animating-data-updates; HIG; DOC displaying-live-data]. The statement "system ignores animation modifiers" applies to iOS 16 and earlier [verified: DOC animating-data-updates]. `Transaction` is not available in Live Activities [verified: same page].
+- Buttons and toggles may appear in the expanded and Lock Screen presentations, not in compact or minimal [verified: DOC adding-interactivity]. They need an App Intent; a `LiveActivityIntent` runs in the app's process (the system launches the process without opening the app); on a locked device buttons "are inactive and the system doesn't perform actions unless a person authenticates and unlocks"; in CarPlay they do nothing [verified: DOC adding-interactivity, liveactivityintent, displaying-live-data]. `LiveActivityIntent` is iOS 17.0; `LiveActivityStartingIntent` is deprecated at 17 [verified: SDK AppIntents.swiftinterface:16581-16590]. Intent time budget: [unverified] (doc 13 assumes about 30 s).
+- Deep links: one `widgetURL(_:)` per hierarchy ("more than one: behaviour undefined") plus `Link` controls; `DynamicIsland` itself has `widgetURL` and `keylineTint` [verified: DOC linking-to-specific-app-scenes; SDK WidgetKit.swiftinterface:346-347]. The app already registers `hi://` and `anethi://` (CODE `project.yml:97-99`, comment "hi://run/<runID>: agent-presence Live Activity deep link").
+- `isDynamicIslandLimitedInWidth` (landscape, many activities) exists only from iOS 27.0 [verified: SDK WidgetKit.swiftinterface:614-621]; `isActivityFullscreen` (StandBy) is available from 16.1, back-deployed before 17 [verified: SDK :412-428]. On iOS 26 the reduced width cannot be detected, only designed for (28 x 28).
+- Remote: push-to-start token (`Activity.pushToStartToken`, iOS 17.2), update token per activity, `apns-push-type: liveactivity`, topic `<bundle>.push-type.liveactivity`, event `start|update|end`, `stale-date`, `relevance-score`, `dismissal-date`, payload within 4 KB [verified: SDK :127-141; DOC starting-and-updating].
+
+### 1.3 What this phone has today
+
+- Live Activity code: `App/Sources/LiveActivityBridge.swift` (recording activity and one `AgentActivityAttributes` activity per task, phases `running|approve`), widget side `Extensions/Widgets/HiLiveActivities.swift`, shared types `Shared/HiShared.swift` [verified: CODE]. `NSSupportsLiveActivities: true`; no push entitlement (`aps-environment`), no `NSSupportsLiveActivitiesFrequentUpdates` [verified: CODE project.yml, grep]. Interface of the new presence views: Appendix A.
+- `BGTaskSchedulerPermittedIdentifiers` already has `chat.anet.hi.run.*`; `UIBackgroundModes: [audio, screen-capture, fetch, processing]` [verified: CODE project.yml:84-85].
+- The raster mark in the app is `App/Resources/Assets.xcassets/AnetSmile.imageset/anet-smile.png`, whose red is documented as about `#F52717`, and `Color.sh.brand` is `#F52717` / `#FF3B2B` (`Packages/HiDesign/.../Theme/Tokens.swift:34`) [verified: CODE]. Neither is the official logo red `#E93024` or interface red `#E60000` (section 8.1). `scripts/check-red.py` detects `#F52717`-like pixels only (R >= 235, G 25-75) so it would not see either official red [verified: CODE].
+
+## 2. Where a run executes: the place state machine
+
+A run has a presence (what it is doing, section 3) and a place (where code runs). They are separate: a run can be `thinking` in `localForeground` or in `localWakeWindow`. The kernel knows presence; the app knows place. The pure table below is implemented as `ExecutionPlace` / `PlaceMachine.next` in `Packages/HiKit/Sources/HiCore/Agent/ExecutionPlace.swift` and tested row by row (`ExecutionPlaceTests`).
+
+| Place | Meaning | Bound | Network | Who may start model requests / tools |
+|---|---|---|---|---|
+| `localForeground` | app on screen | none | yes | kernel, full speed |
+| `localBackgroundContinued` | a user-started `BGContinuedProcessingTask` runs, app off screen | minutes, system decides [verified: 1.1] | yes [verified: DOC] | kernel, until expiry; progress must keep moving |
+| `localWakeWindow` | grace period after backgrounding, `BGAppRefresh`, `BGProcessing`, intent, (future) silent push | seconds to tens of seconds [unverified] | yes | kernel until `Deadline`; no request with < 10 s left (`HarnessSchedule.minProviderTimeInRefresh`) |
+| `delegatedRemote` | the rest runs on an authorized ANet agent | by the remote | phone only waits | nobody local; a drain is not execution |
+| `suspendedCheckpointed` | nothing runs; everything is in `harness.sqlite` | until the next wake | no | nobody |
+| `completed` / `failed` | terminal (`failed` includes the owner's Stop) | | | |
+
+Transitions (event -> from -> to) and who raises the event:
+
+| Event | Raised by | Transitions |
+|---|---|---|
+| `sceneActive` | SwiftUI `scenePhase == .active` (existing hook `ANetHiApp`) | any local or suspended -> `localForeground`; `delegatedRemote` stays |
+| `sceneBackground(continuedTaskActive)` | scene `.background` (not `.inactive`: Face ID and system alerts make the scene inactive, doc 00 s4.1) | `localForeground` -> `localBackgroundContinued` if a continued task owns a run, else `localWakeWindow` (grace) |
+| `continuedTaskStarted` | `BGTaskScheduler` handler call, after the owner's tap | `localForeground` unchanged (it takes over at the next `sceneBackground`) |
+| `continuedTaskExpired` | expiration handler: system expiry, or Cancel in the system UI (the two cannot be told apart [verified: DOC]) | `localBackgroundContinued` -> `suspendedCheckpointed` |
+| `wakeGranted` / `wakeEnded` | `BackgroundTaskCoordinator`, `WakeCoordinator`, intent | `suspendedCheckpointed` <-> `localWakeWindow` |
+| `delegated` | `DelegationPolicy.decide == .delegate` and the handoff was accepted by the node | any local place -> `delegatedRemote` (never from `suspendedCheckpointed`: a handoff needs a live process) |
+| `delegateReturned(sceneActive)` | inbound ANet result or failure mirrored into the kernel (signal `task:<ix>`) | `delegatedRemote` -> `localForeground` or `localWakeWindow` |
+| `runFinished(success)` | kernel `HarnessEvent.runEnded` | any non-terminal -> `completed` / `failed` |
+
+```
+  sceneActive: any state except delegatedRemote ------------------------------> localForeground
+  localForeground --sceneBackground(continued: false)--> localWakeWindow --wakeEnded--> suspendedCheckpointed
+  localForeground --sceneBackground(continued: true)---> localBackgroundContinued --continuedTaskExpired--> suspendedCheckpointed
+  suspendedCheckpointed --wakeGranted--> localWakeWindow
+  any local place --delegated--> delegatedRemote --delegateReturned--> localForeground | localWakeWindow
+  any non-terminal place --runFinished--> completed | failed
+```
+
+Rules that follow from iOS and are not negotiable:
+
+1. Never assume indefinite background execution. `localForeground` is the only unbounded place; the others end on the system's schedule, so entering any of them must be paired with the next place already persisted (the journal is, by section 5).
+2. On leaving a local place the app calls `engine.quiesce()` (cancels the request in flight, marks the run `quiesced`, no restart counted) before it returns control to iOS (existing: `WakeCoordinator`, `ContinuedRunController.expireNow`).
+3. A system Cancel in the continued-task UI is treated as the owner's wish: the app calls `HarnessControl.pause(run)` right after the quiesce (section 4) so the run never silently restarts at the next wake. System expiry cannot be told from Cancel, so it is paused too; the Live Activity then offers Resume. This is a decision the owner may flip (section 12, D2).
+4. Resume from a background context cannot start a new continued task ("on behalf of the currently foregrounded app" [verified: SDK BGTaskRequest.h:155-157]); the Resume button therefore opens the app (section 7.4).
+
+## 3. Presence: the seven states plus Failed, and where each comes from
+
+`PresenceState` (HiCore `HarnessPresence.swift`): `thinking, working, delegating, waiting, needsAttention, paused, completed, failed`. The owner listed seven; `failed` is the eighth because a run can end without a result, and `stopped` is a `RunEnding` of `failed` (no card is shown for it, section 7.2).
+
+The kernel derives presence; it never stores it. Source of truth in `HarnessKernel.computeStatus` (`Durable/KernelStatus.swift`):
+
+| Presence | `RunStep` | Derived from | Kernel event that moves into it |
+|---|---|---|---|
+| `thinking` | `.model` | run `running`, a driver is active, no tool executing | drive starts; request starts; assistant message committed; tool result committed |
+| `working` | `.tool(name)` | `LiveRun.tool` set | `toolExecutionStart` (and the recovery replay of a pending call) |
+| `delegating` | `.delegate(name)` | tool name in `HarnessKernelConfig.delegatingTools` (default `send_task`) is executing, or the run is parked on a `task:` signal | same, or `commitPark` with a `task:` key |
+| `waiting` | `.queued` | run `running` with no driver in this process (suspended, or waiting for the next wake) | `drive` ended without finishing (deadline, quiesce) |
+| `waiting` | `.sleeping(until)` | run `parked` on a sleep, a `schedule_wake`, or the provider-retry row | transient provider failure (`offline`, timeout, 429, 5xx) |
+| `needsAttention` | `.approval(id)` / `.question` | run `parked` with an `approval:` or `ask:` key (or outcome `needsInput`) | `commitPark` |
+| `paused` | `.paused` | durable `h_control.paused` | `pause(_:)` |
+| `completed` | `.finished(.done)` | run `done` | `closeRun` |
+| `failed` | `.finished(.failed(reason))` / `.finished(.stopped)` | run `failed`; reason `aborted` is the owner's Stop | `closeRun`, `abort`, restart limit, retry limit |
+
+Precedence: finished states first, then `paused`, then parked kinds, then live work. `paused` beats a pending approval on purpose: the owner stopped the run, so it does not ask for them. `RunStatus.stopping` is true while a pause is requested and a request or tool call is still finishing (the UI says "Pausing" and keeps the state `paused`).
+
+`delegating` has two sources and only one exists today: the `send_task` tool call (a task is drafted and handed to the node) and, once a handoff API exists, a park on `task:<ix>`. There is no tool that waits for the remote result yet (section 12, G3). While the model works after `send_task` returned, presence is `thinking`/`working` again, which is accurate for the phone.
+
+Progress (`RunProgress`): steps are model turns committed plus tool calls settled. `planned` is `done` plus the calls the model announced and has not finished plus one more turn; it never decreases while the run works and equals `done` when the run ends. This is an estimate and is labelled so; the system progress for a continued task and the Live Activity use the same two numbers (`HarnessEvent.progress` is emitted from the same function). A run with no tools shows `0 of 1`, then done. Doc 13's floor of 5 units for the BG task stays an app-side choice (`ContinuedRunController`).
+
+The kernel never emits user-facing text. The step line ("Searching your notes") is built in the app from `RunStep` and the tool name, from `.xcstrings` (lint-copy, en + zh-Hans, no emoji).
+
+## 4. Interrupt semantics
+
+API (`HarnessControl` in HiCore, implemented by `HarnessKernel`; `abort` stays on `HarnessEngine`):
+
+```swift
+func pause(_ run: HarnessRunID) async -> ControlResult
+func resume(_ run: HarnessRunID) async -> ControlResult
+func steer(_ run: HarnessRunID, text: String, requestID: String) async -> ControlResult     // redirect
+func followUp(_ run: HarnessRunID, text: String, requestID: String) async -> ControlResult  // inject
+func status(of run: HarnessRunID) async -> RunStatus?
+func activeStatuses() async -> [RunStatus]
+func statusUpdates(for run: HarnessRunID?) -> AsyncStream<RunStatus>    // snapshot first, then every change
+// ControlResult: applied | duplicate | ended | notFound | invalid
+```
+
+| Action | Meaning | When it takes effect | Durable how | Survives kill |
+|---|---|---|---|---|
+| Pause | stop at the next safe point | a model request in flight is cancelled and discarded (commits nothing, repeated on resume); a tool call in flight finishes and commits; then the drive stops before the next call or request; the rest of a multi-call message is refused with an internal marker that is never committed, so those calls keep no row and run normally on resume; a turn that has no tool calls (the final answer) is allowed to conclude | `h_control.paused`, written before the call returns | yes: relaunch reports `paused`, no wake drives it, wake rows of a paused run are only alarms |
+| Resume | clear the flag, drive again | immediately if `autoStart`, else at the next `wake` | same row | yes |
+| Redirect (`steer`) | new instruction replaces the course | delivered as a user message at the next turn boundary, before the next model request. It does not cancel anything: the calls of the current assistant message still run first (to hold those back, Pause, then redirect) | `h_queue` row (kind `steer`), idempotent by `requestID` | yes |
+| Inject (`followUp`) | add work without cutting the current task | delivered when the agent would otherwise stop (after its final answer), as another user message, then one more turn | `h_queue` row (kind `followUp`) | yes |
+| Stop (`abort`) | end the run, keep what is done | cancels request and call in flight; a call that ends up with no result gets an error result ("aborted") so the transcript stays valid; run `failed(aborted)`, presence `failed` with ending `stopped` | `h_run` | yes; completed steps and their results stay in the session |
+
+Delivery is exactly once: the transcript entry and `h_queue.delivered_entry_id` are written in one transaction (`HarnessQueue.markDelivered` inside `SessionStore.append(also:)`); a crash before it re-offers the row, a crash after it leaves nothing to redeliver (`aCrashRightAfterTheDeliveryCommitDoesNotDeliverTwice`). A message queued after the loop's last poll and before the run closes is picked up by one more round (bounded to four) instead of being stranded.
+
+Redirect on a run parked for approval does not resolve the approval: the message waits until the approval is answered or expires; the UI should show the approval first. A follow-up or steer for a finished run returns `.ended` (the app starts a new run; reopening finished runs is not done because a peer already got its answer, G5). Owner text is prefixed in the transcript with a short bracketed tag so the model can tell a redirect from the original goal; the tag is model-facing English, not UI copy.
+
+Pause cannot hold a tool that must not be interrupted mid-effect, so it never interrupts one; a hard stop is `abort`. Stop pressed while a pause is still draining wins: the drive ends the run as stopped instead of leaving it paused (`stopWhilePausingEndsTheRunAndKeepsTheFinishedCall`). The tools' replay policy then decides what recovery does (section 5).
+
+Who drives after a control call: with `HarnessKernelConfig.autoStart` (the default) `resume` and a `steer` on an idle run start an unbounded driver, which `engine.quiesce()` cuts at the grace handler. A control call that arrives from a background `LiveActivityIntent` has no grace handler, so the app wiring must run such a call as a bounded wake (`HarnessRuntime.wake(reason: .intent, deadline:)` then `quiesce`) instead of relying on `autoStart`, otherwise iOS suspends the process mid-request and the stop is counted as an unclean restart.
+
+## 5. Checkpoints and exactly-once
+
+### 5.1 What the journal already guaranteed (unchanged)
+
+`harness.sqlite` (WAL, `synchronous=FULL`): `h_run` (state, phase, restarts, quiesced), `h_entry` (the transcript, a session tree), `h_tool_call` (intent committed before the effect, with final args, replay policy and idempotency key `hi:` + sha256(session:toolCallId), then `settled` in the same transaction as the result entry), `h_signal`, `h_wake`, `h_queue`, `h_redaction` [verified: CODE `Session/Schema.swift`, `Durable/Journal.swift`, `Durable/DurableTool.swift`, `Durable/Recovery.swift`].
+
+Recovery of the last assistant message's calls (`Recovery.plan`): result present -> skip; no row -> gate and run; parked -> wait for its signal; intent or settled-without-result -> replay only if the stored policy AND the current tool say `safe` (same key), otherwise write an error result "Tool X was interrupted and may have partially run" [verified: CODE Recovery.swift].
+
+| Crash point (`CrashPoint`) | What is on disk | After restart | Tool effect runs again? |
+|---|---|---|---|
+| `afterUserCommit` | goal or steer entry stored | request is made | no effect existed |
+| `midRequest` | nothing of the reply (partial stream is not stored) | request repeated (costs tokens) | no |
+| `afterAssistantCommit` | calls announced, no rows | gate and run | no |
+| `afterIntent` | row `intent` | `safe`: run; `never`: "interrupted" result | no, it never ran |
+| `afterEffectBeforeResult` | row `intent`, effect done | `safe`: run again under the SAME key (the tool must upsert); `never`: "interrupted" | **possibly, by design** for `safe` tools |
+| `afterResultBeforeNextRequest` | result entry + `settled` | request is made | no |
+| `duringPark` | park row, run `parked`, wake row | waits for the signal, wake row re-armed from disk | no |
+| `afterSignalBeforeWake` | signal delivered | wake picks it up | no |
+
+The one window the kernel cannot close is "effect done, result not recorded". It is closed by the tool: the four write tools (`capture_note`, `create_task`, `schedule_wake`, `request_approval`) derive their object id from the idempotency key, so a replay overwrites the same row; `send_task` is `.never` until the ANet submit is proven idempotent on the task id (`HiToolEnv.sendTaskReplaySafe`) [verified: CODE `Tools/HiToolSet.swift:109,124,135,153,182`]. A completed call (result recorded) is never executed again; that is the property the new `ExactlyOnceTests` pin per phase, with a two-call run where the first call completed before the crash (`aCompletedCallIsNeverRunAgain`: 8 cases, `twoCrashesInARowStillRunAOnce`, `aCrashBetweenTwoCallsOfOneMessageKeepsTheFirstAndRunsTheSecondOnce`). Mutation check run on the Mac copy only: making `Recovery.plan` ignore an existing result makes the batch test fail.
+
+### 5.2 What was missing and what changed
+
+| Owner requirement (1) | State before | Now |
+|---|---|---|
+| state independent of the UI lifecycle | yes: `HarnessKernel` is a process-level object, journal on disk | unchanged |
+| interrupt, pause, resume | `abort` only; `quiesce` is system-driven | `pause`/`resume` durable, per run |
+| redirect and inject without terminating | `HarnessQueue` (`h_queue`) and the loop's polling existed, nothing exposed them | `steer`/`followUp`, journaled, idempotent, tested across kill |
+| context, tool calls, intermediate results persisted | yes (`h_entry`, `h_tool_call`) | unchanged |
+| task plans | no plan object exists; the model's plan lives only in the transcript | still none (G2); progress is derived |
+| pending operations | parks, signals, wake rows, outbox in the node store | unchanged; `delegating` added to status |
+| recover from the last valid checkpoint, not restart | yes for crash and quiesce | extended to long offline: a provider failure parks the run with doubling delay (60 s, 120 s, ... capped at 900 s) and only fails after 12 consecutive failed attempts with no progress (was 5 attempts at a flat 60 s), `HarnessKernelConfig.transientRetryLimit/Cap`; `goingOfflineParksOnTheCheckpointAndNothingIsRedone` |
+| completed operations not executed again | yes (above) | proven per phase |
+| observable status | `HarnessEvent.progress(done, planned = done + 1)` (always one more) | `RunStatus` stream with presence, step, honest progress, queued messages; `HarnessEvent.progress` now carries the same numbers |
+
+Also fixed while here: `WakeReport.nextWake` could still include the wake row the same call had just served (the app uses `engine.nextWake`, which was right); the report is now computed after the rows are settled.
+
+Remaining risks, not fixed: (a) five unclean terminations without progress between them fail the run with `restart_limit`; a long single request that iOS keeps killing counts the same as a crash loop (the grace handler's quiesce is clean and does not count); (b) the partial model stream is never checkpointed, so a kill mid-request repeats the request; (c) `abort` of a run with a call in flight synthesizes a settled row, so `progress.done` can rise by one at Stop; (d) the restart counter is per run, not per day.
+
+## 6. Delegate to an authorized ANet agent, or suspend
+
+Delegation means: when this phone is about to lose its local place, hand the rest of the task to an ANet agent the owner already authorized (a paired computer), park the local run on `task:<ix>`, and finish the run from the remote result. Suspension means: do nothing, the journal keeps the state and the next wake continues. Delegation is optional and off by default.
+
+Decision function `DelegationPolicy.decide(DelegationInput)` (pure, HiCore, tested in `ExecutionPlaceTests`), evaluated when a local place is about to end (scene leaves the screen, continued task expiry, wake window closing). First match wins, in the order the owner would be told:
+
+1. run is `paused` -> suspend (`paused`)
+2. run `needsAttention` (approval or question) -> suspend; the owner is on the phone and must answer there
+3. owner policy `never` (default) -> suspend (`ownerPolicy`)
+4. no paired, authorized, recently seen computer agent -> suspend (`noAuthorizedAgent`). Authorized means the existing first-controller trust of the pairing flow (spec 3.5), not any peer.
+5. any remaining step needs a phone-only tool (memory, approvals, this phone's wakes) -> suspend (`needsPhoneOnlyTools`). The app computes it from the tools the run has used and the calls the model has announced; marking tools phone-only is a one-line metadata addition in the next phase.
+6. the checkpoint summary that would travel does not pass the privacy guard (`RedactingRequestGuard` / outbound verify) -> suspend (`privacy`)
+7. a model request or tool call is in flight -> suspend now, ask again at the boundary (`retryAtBoundary`); never mid-call
+8. otherwise `delegate(askFirst: policy == .ask)`
+
+The owner is told every time: a step line "Handing this to <computer>" in the Live Activity, a row in Tasks, never silent. Copy must not claim delivery before the hub accepted the envelope (P9, same rule as `task.queued`).
+
+Mechanics (next phase, existing pieces): the handoff is a normal ANet `delegate` task created by `create_task`/`send_task` machinery with the original goal plus the privacy-checked summary of the steps done (the compaction summarizer already produces one); the local run then parks with a `task:<ix>` key (the `Park.signal` mechanism, durable, wake row optional); `InboundMirror` delivers the result as `signals.deliver(key: "task:<ix>")`; the next wake finishes the run. Nothing in the kernel waits on a remote result today (G3). `delegateReturned` while the run is not `needsAttention` re-enters a local place only to produce the final reply.
+
+What delegation does not promise: the remote agent's own limits and trust (it is another party; its answer is data, not instructions, same framing as peer input), and that a computer is awake. If the computer never answers the run stays `delegating` until its `until` deadline expires, then falls back to `waiting` locally.
+
+## 7. Live Activity lifecycle and budget (design)
+
+### 7.1 One activity for the agent
+
+Replace "one activity per task" (`LiveActivityBridge.agent: [taskID: Activity]`) by one `AgentPresenceAttributes` activity that represents the agent: HIG prefers a single activity that rotates through events, and several activities push each other into minimal form [verified: HIG]. The activity shows the most urgent unfinished run; `others` says how many more exist. (The UI worker's current type is per run, Appendix A and section 12a, open decision D6.)
+
+```swift
+struct AgentPresenceAttributes: ActivityAttributes {
+    struct ContentState: Codable, Hashable {
+        var runID: String            // deep link and intents
+        var presence: String         // PresenceState.rawValue
+        var place: String            // ExecutionPlace.rawValue
+        var title: String            // short task line, already localized and, by default, generic
+        var step: String             // short step line, localized, <= 40 characters
+        var done: Int; var planned: Int
+        var since: Date              // presence started; drives Text(timerInterval:)
+        var others: Int              // other unfinished runs
+        var stopArmed: Bool          // second tap needed for Stop
+    }
+    var agentName: String            // static, "Hi"
+}
+```
+
+Size: about 300 bytes encoded, far below 4 KB [verified: 4 KB limit]. Nothing is shown from the task text unless the owner opted in (HIG: avoid sensitive information; Lock Screen is visible to others) [verified: HIG]; default title is the generic "Working on your task" family.
+
+### 7.2 Start, update, end
+
+| Moment | Action | Notes |
+|---|---|---|
+| owner starts a run (composer `task`, Stage Run) | `Activity.request` in the foreground, `relevanceScore` by presence, `staleDate = now + 5 min` | foreground start is the normal path [verified: DOC]. Only if `areActivitiesEnabled`; else a local notification for `needsAttention` only (existing `LocalNotifier`) |
+| presence changes | `update` at once, with `alertConfiguration` only on entering `needsAttention` | alert = expanded island or banner [verified: DOC]; no alert for completion |
+| step or progress changes | coalesce to at most one update per 5 s | local update budget is not published [verified: absent]; 5 s is our choice, one step takes 10-60 s anyway |
+| elapsed time | `Text(timerInterval: since...)`, no updates | the system drives it; existing capture activity does the same |
+| leaving the last local place | final update before the grace window closes: presence `waiting`, step "Continues when iOS allows", `staleDate = nil` | the island must not keep claiming "Working" when no process runs |
+| app killed or suspended with no time | nothing can update; `staleDate` (now + 5 min, renewed by every update) flips the view to a stale layout | `context.isStale` [verified: DOC]; stale layout says "Not updating", never "Working" |
+| run ends `completed` / `failed` | `end(finalContent, .after(now + 15 min))` | HIG: 15-30 min [verified: HIG] |
+| run ends `stopped` | `end(finalContent, .immediate)` | the owner just pressed it |
+| next launch | `Activity<AgentPresenceAttributes>.activities`: end orphans whose run is finished, re-sync the rest | system can stop the app with an activity running [verified: DOC "Observe active Live Activities"] |
+| 8 h limit | the island entry disappears by itself; the app re-requests on next foreground if a run is unfinished | [verified: DOC] |
+
+Runs that begin while the app is not in the foreground (a peer task arriving on a refresh wake) cannot get an activity: start needs the foreground or a `LiveActivityIntent`, or a push-to-start [verified: DOC]. They get the existing generic local notification, and the activity appears when the app is next opened with a run still unfinished.
+
+### 7.3 Push and what is blocked without a server
+
+We have no push server: the hub has no APNs code and the app has no `aps-environment` entitlement (doc 13 s6, project.yml). Therefore: (1) no push-to-start, so no island for background-started runs; (2) no update while the process is suspended, only the stale flip; (3) no remote end, so a run that finishes on a computer while the phone is asleep shows `delegating` until the phone wakes (section 6) or the stale date passes; (4) no use of `NSSupportsLiveActivitiesFrequentUpdates` (it only concerns pushes). When the hub grows `push-register`, the phone sends `Activity.pushToStartToken` and per-activity `pushToken` to it (opaque, revocable), the hub forwards `liveactivity` pushes with priority 5 for routine updates and 10 only for `needsAttention`, payload within 4 KB, `stale-date` set, no task text in it unless the owner allowed it. Until then the design works without it and says so.
+
+### 7.4 Controls: Pause, Resume, Stop
+
+- Placement: expanded and Lock Screen only [verified: DOC]. HIG asks for few, direct actions and ideally one [verified: HIG]: expanded shows one primary (Pause when running, Resume when paused) and one secondary text button (Stop); needs-attention shows "Open" only (decisions stay in the app, Face ID rules unchanged; the UI worker's card additionally offers Deny / Allow once for risk 0-1 through the existing approval intent, Appendix A); completed shows none.
+- Implementation: `PauseRunIntent`, `ResumeRunIntent`, `StopRunIntent` as `LiveActivityIntent` in the app target; they run in the app process [verified: DOC], where the kernel lives (single writer), and call `HarnessControl`. If the process was gone, the system launches it without opening the app; `HarnessHost` assembles lazily today.
+- Locked device: the system does not perform a button's action unless the person authenticates and unlocks [verified: DOC adding-interactivity]. I found no API to read the lock state from the extension [unverified], so the card does not change its copy; a Pause tapped on a locked phone is simply not executed until the person unlocks, and the card keeps showing the true state because it is driven by `RunStatus`.
+- Resume: opens the app (intent with a foreground mode, `supportedModes` / `openAppWhenRun` [verified: SDK AppIntents.swiftinterface:7222-7224 exist]) because a continued task must be submitted from the foreground app [verified: SDK BGTaskRequest.h:155-157]; whether the combination `LiveActivityIntent` + foreground mode behaves is [unverified] (spike S5). Pause and Stop run in the background.
+- Stop uses two taps: the first sets `stopArmed` and the button reads "Tap again to stop" for 5 s, then disarms. Stop keeps completed steps; it cannot be resumed.
+- Deep link: one `widgetURL(URL("hi://run/<runID>"))` on the whole hierarchy; compact leading and trailing both link to the same screen (HIG) [verified: HIG]. The app opens the Stage run card for that run (Stage owned by the agentux worker; routing is wiring for the next phase).
+
+### 7.5 Animation budget
+
+Meaningful transitions, not decoration [owner requirement 3]. Allowed: state glyph cross-fade (`.transition(.opacity)`, 0.2 s), step text change with the default blur transition, `numericText(countsDown: false)` for `done of planned`, the progress bar value (system-animated), the system's expanded flash on an alert. Total never above 2 s [verified: HIG]. Not allowed: any repeating animation (spinner, pulse, breathing smiley): the system caps animation at two seconds and stops all of it on an Always-On display [verified: DOC], so a looping effect would be wrong in exactly the state where it matters. Check `isLuminanceReduced` and render the static final state. The mark itself never moves, scales, rotates or fades.
+
+## 8. Dynamic Island layout per state
+
+### 8.1 Brand rules applied [verified: BRAND]
+
+- Use the official SVG geometry only; the dark-face version "works on any background" and is the only one used (the island is opaque black [verified: HIG]; on the Lock Screen the background varies). Light-face version is for light backgrounds only and is not used.
+- Minimum 24 px, clear space at least 1/4 of the width, no recolour, stretch, rotate, outline, shadow, glow or gradient; never substitute `#E60000` for the logo red.
+- Colours: Logo Red `#E93024` lives only inside the mark (it is part of the SVG); Interface Accent Red `#E60000`; Near Black `#0D0D0F`; Light Background `#F7F8FB`; White `#FFFFFF`. `#E60000` appears only as the Needs Attention accent (a 6 pt dot beside the label, and the word "Needs you" in `#E60000` on a light Lock Screen card, contrast checked). No other state uses red; the colours are not status colours (BRAND s5.3) and the app rule "red means something is waiting for you" holds. Failed is neutral. The supporting indigo and teal are for text on web only and are not used.
+- Mark at 24 pt: 24 / 1194 x 1210 px viewBox gives eye 1.65 pt, smile stroke 0.84 pt, node 1.73 pt, connector 0.46 pt, so at 3x the connectors are 1.4 px and the eyes 4.9 px: legible, and 24 pt is the brand minimum [verified: computed from `anet-smiley-dark.svg` geometry]. Compact height 36.67 pt holds a 24 pt mark with 6 pt clear space above and below (24 x 1.0134 + 12 = 36.3) [verified: arithmetic on HIG sizes], so 24 pt is the size in every presentation.
+- Reduced width (landscape, iOS 27: 28 x 28 circle [verified: HIG]): 24 + 2 x 6 clear space does not fit in 28. Decision D3 (section 12): keep the mark at 24 pt (minimum size wins) and accept 2 pt clearance in that mode only, or show the trailing glyph alone; the owner chooses. On iOS 26 the mode cannot be detected [verified: 1.2].
+- Drawing the mark: the UI worker ships the official SVG as a vector asset in `Assets/Brand.xcassets` (Appendix A). A SwiftUI `Shape` generated from the SVG constants is the alternative that removes the asset-size rule for widget images [verified: DOC 1.2]; whether a vector asset stays vector inside ActivityKit is [unverified] (spike). The existing raster `AnetSmile` (`#F52717`-ish) is not used here and should be replaced app-wide in a separate change.
+
+### 8.2 State glyphs and words (ICON-STD v1)
+
+Glyphs are the existing Lucide set at 16 pt (stroke 1.5), `Color.sh.foreground` or `mutedForeground`, no opacity on icons, icon swap = 150 ms cross-fade [verified: CODE `16-track-ui-notes.md` ICON-STD 1-5]; names exist in the catalogue (`scripts/gen_icons.py ICONS`) [verified: CODE]. Words are 1-2 words, localized, in `Extensions/Widgets/Localizable.xcstrings`. The UI worker picked `brain`, `network`, `hourglass` for Thinking, Delegating, Waiting (Appendix A); the table lists my proposal and the code is the source of truth.
+
+| Presence | compact trailing | Expanded status | Lock Screen | Accent |
+|---|---|---|---|---|
+| Thinking | `circle-dashed` or `brain` | "Thinking" | same | none |
+| Working | `loader-circle` (static) + `done/planned` | step line, e.g. "Searching your notes" + bar | same | none |
+| Delegating | `laptop` or `network` | "With <computer name>" (name from pairing, 14 chars max) | same | none |
+| Waiting | `clock` or `hourglass` | "Continues when iOS allows" or "Retrying shortly" | same | none |
+| Needs Attention | `circle-alert` + 6 pt dot `#E60000` | "Needs you" + what (approval or question), button Open | label in `#E60000` on light cards | `#E60000` |
+| Paused | `pause` | "Paused" + Resume, Stop | same | none |
+| Completed | `circle-check` | "Done"; the first line of the result is NOT shown (privacy), button Open | same | none |
+| Failed | `circle-x` | "Didn't finish" + reason class (offline, limit) | same | none (not red) |
+
+### 8.3 Mockups (monospace; widths not to scale; `(:)` = the official ANet smiley, dark face, 24 pt)
+
+Compact (one activity; the black island, the camera between leading and trailing):
+
+```
+ Thinking          Working            Delegating         Waiting
+ [(:)  ..  o- ]    [(:)  ..  o 2/5]   [(:)  ..  lap ]    [(:)  ..  clk ]
+ Needs Attention   Paused             Completed          Failed
+ [(:)  ..  ! *]    [(:)  ..  ||   ]   [(:)  ..  ok  ]    [(:)  ..  x   ]
+                                       * = 6 pt #E60000 dot (only this state)
+```
+
+Minimal (another app owns the compact slot): the mark only, 24 pt in a 36.67 pt circle. Needs Attention is carried by the island keyline tint (`DynamicIsland.keylineTint`, [verified: SDK WidgetKit.swiftinterface:347]) because there is no room for a dot outside the mark's clear space.
+
+Expanded (touch and hold, or an alert update). Leading = mark, trailing = elapsed or count, bottom = line, bar, controls:
+
+```
+Working
++------------------------------------------------------------+
+|  (:)                                      2 of 5   0:42    |
+|  Searching your notes                                      |
+|  [=========-----------------------]                        |
+|  [ Pause ]                                       Stop      |
++------------------------------------------------------------+
+
+Needs Attention                                   Delegating
++--------------------------------------------+   +--------------------------------------+
+|  (:)                      * Needs you      |   |  (:)                       0:18      |
+|  Approve sending the message?              |   |  With Studio Mac                     |
+|  [ Open ]                                  |   |  [=====----------]  3 of 7           |
++--------------------------------------------+   |  [ Pause ]                  Stop     |
+                                                 +--------------------------------------+
+Paused                                            Completed
++--------------------------------------------+   +--------------------------------------+
+|  (:)                          Paused       |   |  (:)                       Done      |
+|  Stopped after step 3 of 5                 |   |  Your task is finished               |
+|  [ Resume ]                          Stop  |   |  [ Open ]                            |
++--------------------------------------------+   +--------------------------------------+
+```
+
+Lock Screen / banner: the expanded layout at the Lock Screen width, height 84-160 pt, standard 14 pt margins, background `Color.sh.background` tint (not custom artwork), `activitySystemActionForegroundColor` set so the system dismiss button is legible [verified: HIG, SDK WidgetKit.swiftinterface:1346-1363]. StandBy: minimal, tap expands to the Lock Screen layout at 2x; the mark is vector so it stays sharp.
+
+### 8.4 Behaviour per transition
+
+- Entering `needsAttention`: one `update` with `alertConfiguration` (expanded flash), relevance highest, no push notification for the same event (HIG) [verified: HIG].
+- Any state -> `paused`: glyph cross-fade to `pause`; the bar stops (no animation); button flips Pause -> Resume.
+- `working` <-> `thinking`: glyph cross-fade only when the state has lasted at least 1 s, so a quick tool call does not flicker (the app applies a 1 s debounce before sending the update; presence itself is not delayed in the kernel).
+- `completed`: the bar fills (system-animated), glyph -> `circle-check`, activity ends with a 15 min dismissal.
+- Reduce Motion and Always-On: no transition; the final state is drawn.
+
+### 8.5 Accessibility
+
+- Every presentation has an `accessibilityLabel` that carries state, step and progress in words, e.g. "ANet Hi, working, searching your notes, step 2 of 5" [verified: DOC asks for labels on each presentation]; the compact leading mark is decorative to VoiceOver (label "ANet Hi"), the trailing glyph carries the state label. State is never conveyed by colour alone: glyph and word always change (Needs Attention is also a distinct glyph and label). Buttons carry the action as label ("Pause task", "Resume task", "Stop task, keeps finished steps"); hit target 44 pt in expanded and Lock Screen (system layout of `Button` in expanded regions; to be measured, [unverified]). Text uses medium weight or heavier and large sizes (HIG) [verified: HIG].
+- Contrast of `#E60000` computed with the WCAG formula: 4.36:1 on `#000000` (the island), 4.04:1 on `#0D0D0F`, 4.53:1 on `#F7F8FB`, 4.81:1 on `#FFFFFF` [verified: computed]. Normal text needs 4.5:1, so red text is allowed only on the light card and the white card, and not on the black island: there the state is the dot (a non-text mark needs 3:1) plus white text. The Lock Screen card in dark appearance is dark, so its red label has the island's 4.04-4.36:1 and is therefore also dot plus white text; `scripts/check-contrast.py` must be run on the final colours before shipping.
+- Dynamic Type inside Live Activities: [unverified] (system layout is fixed height; test at the largest sizes on a device).
+- Language: the extension sets `hiLanguage()` today (CODE `HiLiveActivities.swift`); copy for both locales.
+
+## 9. Reconciling with the system UI of BGContinuedProcessingTask
+
+Facts: the system draws its own Live Activity for the continued task, with the title and subtitle we provide, the progress we report and a Cancel [verified: 1.1]. Whether it uses the island, how it stacks with ours: [unverified]. Our own activity is mandatory (owner requirement 3), so both may appear for the same run.
+
+Design (config A, default until the device spike says otherwise):
+
+1. Ours is the primary surface. The system's is made redundant, not hidden: the request is created with `title` = the same generic title and `subtitle` = the same short step line as ours, and `updateTitle` is called from the same function that feeds our `ContentState` (`PresenceCopy(RunStatus) -> (title, step)`), so if the person sees two cards they say the same thing. `task.progress` is set from the same `RunStatus.progress` (`totalUnitCount = max(planned, 1)`, `completedUnitCount = min(done, total)`), never faked [verified: HIG/DOC require accurate progress].
+2. The two have different roles: the system's is the safety surface (Cancel, "looks stuck" prompt, guaranteed by iOS); ours is the product surface (smiley, states, Pause/Resume/Stop, needs-attention). We never remove or fight the system's.
+3. Ownership flag: `LiveActivityBridge.agentSuppressed` (set today by `ContinuedRunController.onOwnership`, which currently ends our agent activities during a continued run) is removed. The old "no second surface" rule becomes: exactly one of OUR activities per run (or per agent, D6), whatever the place.
+4. Cancel in the system UI -> expiration handler -> `engine.quiesce()` -> `pause(run)` -> our activity moves to `paused` with Resume. They stay consistent because our state is driven by `RunStatus`, not by the BG task callbacks.
+5. Completion: both end; ours uses the 15 min dismissal, the system dismisses its own shortly after [verified: WWDC25-227].
+6. If a continued task is not granted (`notPermitted`, `unavailable`, `.fail` strategy `immediateRunIneligible`) the run continues in the foreground only and our activity says `waiting` once the app leaves ("Continues when iOS allows"); no pretence.
+
+Fallback B if the spike shows the duplicate cards confusing or one suppressing the other: keep ours while the app is foreground or wake-windowed, and while a continued task runs let the system card own the screen but still update our activity silently (it stays on the Lock Screen list). Fallback C if both cannot coexist at all: the old rule (system only during the continued run) and the smiley appears only outside it. The owner requirement asks for the smiley while working, so C is a regression and needs their decision.
+
+Spikes to run on a device (iOS 26 and 27), in order: S1 start a continued task and our activity, background the app, photograph the island and Lock Screen (do both appear; which is in the island; relevance score effect); S2 Cancel in the system UI: expiration handler time and what our activity shows; S3 force-quit: both vanish, no callback; S4 `Activity.update` from a process running only because of the continued task: delivered while locked?; S5 Resume intent with foreground mode from the Lock Screen, and Pause and Stop in the background; S6 stale flip with the process suspended; S7 reduced width on iOS 27 landscape; S8 three presentations with VoiceOver on; S9 Pause and Stop with `authenticationPolicy = .alwaysAllowed` tapped on the locked Lock Screen card.
+
+## 10. How the pieces connect (next phase wiring)
+
+```
+HarnessKernel (journal) --statusUpdates--> PresenceBridge (app, main actor)
+        ^   pause/resume/steer/followUp/abort        |-- ExecutionPlace (PlaceMachine) <- scene, BG callbacks, ANet results
+        |                                            |-- DelegationPolicy.decide at each place exit
+   LiveActivityIntents (app process) <------------   |-- Activity<AgentPresenceAttributes>.request/update/end (coalesced)
+                                                     |-- BGContinuedProcessingTask progress/title (same RunStatus)
+```
+
+App-side steps are in section 12 and in the final report of this task.
+
+## 11. Implemented in this change (all in `Packages/HiKit`)
+
+New and changed, public surface only:
+
+- HiCore `Agent/HarnessPresence.swift`: `PresenceState`, `RunEnding`, `RunStep` (+ `presence`, `isFinished`), `RunProgress`, `RunStatus`, `ControlResult`, `HarnessControl`.
+- HiCore `Agent/ExecutionPlace.swift`: `ExecutionPlace`, `PlaceEvent`, `PlaceMachine`, `DelegationInput`, `DelegationDecision`, `DelegationPolicy`.
+- HiAgent: `HarnessKernel` conforms to `HarnessControl`; `HarnessKernelConfig.delegatingTools`, `transientRetryLimit`, `transientRetryCap`; schema table `h_control` (created on open, no migration needed); `Journal.isPaused/setPaused/settledCalls/turns`.
+- `HarnessEngine`, `HarnessEvent` and `WakeReport` are unchanged (frozen contract): consumers that only know the engine keep compiling; the app reaches the controls with `engine as? HarnessControl`.
+
+Tests (`scripts/mac.sh test kit`): `KernelControlTests.swift` (`PauseResumeTests` 7, `SteerAndFollowUpTests` 5, `StatusStreamTests` 5, `PresenceMappingTests` 1), `KernelExactlyOnceTests.swift` (`ExactlyOnceTests`: 8 parameterized cases + 3), HiCore `ExecutionPlaceTests` (4). The new kernel suites were also run 25 times in a row on the Mac with no failure.
+
+## 12. Open decisions, gaps, and what a human must test
+
+Decisions for the owner:
+- D1 Live Activity text on the Lock Screen: default generic title; opt-in to show the task line.
+- D2 A system Cancel or expiry pauses the run (no silent restart). Alternative: let it continue at the next foreground wake.
+- D3 Mark in reduced width (28 pt): minimum size with less clear space, or trailing glyph only.
+- D4 Delegation default `never`, offering `ask`; whether `always` exists at all.
+- D5 Failed shown neutral (no red) with the reason class; red stays "waiting for you".
+- D6 One Live Activity per agent (section 7.1) or per run (sibling UI, 12a).
+
+Gaps (not done):
+- G1 Everything on the device and the system's drawing of the continued-task UI (section 9 spikes). iOS 26 behaviour untested; only iOS 27.2 SDK exists on the Mac.
+- G2 No plan object; `planned` is an estimate.
+- G3 No handoff API and no tool that waits on `task:<ix>`; `delegating` from a park cannot happen yet. Phone-only tool metadata is missing.
+- G4 No push, so no background start and no update while suspended (7.3).
+- G5 A finished run cannot be reopened by a follow-up.
+- G6 `BGTaskScheduler.submit` is deprecated at 27.0; migrate with `#available`.
+- G7 `check-red.py` and `check-owners.sh` do not know the official reds / these new files (`owners.txt` lists WP-owned globs; the two new HiCore files are not in any WP list).
+- G8 Unpaired devices: the presence bridge must keep the "unpaired never starts" rule of `LiveActivityBridge`.
+
+Device checklist additions to `pr-body.md` item list: spikes S1-S9 above; one run killed during each of the three tool phases on a real phone with the app force-quit and relaunched (Stage shows the same status, no duplicate effect in the vault).
+
+## 12a. Sibling work in this worktree (read, not changed)
+
+While this change was made, another worker added the app-side presence UI to the same worktree (untracked at the time of writing: `Shared/AgentPresence.swift`, `Shared/PresenceViews.swift`, `Shared/AnetSmiley.swift`, `Extensions/Widgets/HiPresenceActivity.swift`, `App/Sources/Intents/Shared/PresenceIntents.swift`, `ANetHiTests/PresenceTests.swift`, `Packages/HiDesign/.../BrandTokens.swift`) and wrote its own `17-agent-presence.md` over this file; both texts are kept in this file (that one as Appendix A). I read `AgentPresence.swift` and `PresenceIntents.swift` to keep the contracts aligned and did not edit them. How they meet the kernel types:
+
+| App side (`Shared/AgentPresence.swift`) | Kernel side (HiCore) | Mapping |
+|---|---|---|
+| `PresenceState` (same eight raw values) | `PresenceState` | by `rawValue`; the app module's type shadows HiCore's where both are visible, so convert explicitly and pin the case sets equal in a test |
+| `PresencePlace.Kind` `phone / background / remote / suspended` | `ExecutionPlace` | `localForeground` -> `phone`; `localBackgroundContinued`, `localWakeWindow` -> `background`; `delegatedRemote` -> `remote` (name = the computer); `suspendedCheckpointed` -> `suspended`; terminal places end the activity |
+| `ContentState.Progress(done,total)` | `RunProgress(done, planned)` | `total = planned`; draw no bar for a run that has not reported a step |
+| `controls` mask, `offeredControls` | `ControlResult` | a button's result `applied/duplicate` = accepted; `ended` = hide the buttons; the remote-delegated run offers Stop only until a remote pause exists |
+| `AgentPresenceControlling.pause/resume/stop(runID:)` | `HarnessControl.pause/resume`, `HarnessEngine.abort` | `stop` = `abort`; `resume` of a run the system paused after Cancel needs a foreground app (section 7.4), the sibling stubs declare `.background` for it |
+| one `AgentPresenceAttributes` activity per run | section 7.1 recommends one per agent | with one run both are the same; with several runs per-run stacks into minimal presentations (HIG). Open: D6 |
+
+Two differences to settle in wiring. (1) `PausePresenceIntent` and `StopPresenceIntent` use `authenticationPolicy = .alwaysAllowed` (`IntentAuthenticationPolicy` exists in the SDK [verified: SDK AppIntents.swiftinterface:7284-7287]); Apple's page says a locked device does not perform widget or Live Activity button actions without unlock [verified: DOC adding-interactivity], and I could not read whether `.alwaysAllowed` lifts that for Live Activity buttons: spike S9. (2) Appendix A section 4 says Live Activities "do not honour custom SwiftUI animation curves"; Apple's current page says that holds for iOS 16 and earlier only, and from iOS 17 transitions, `contentTransition`, `animation(_:value:)` and `numericText` work, capped at two seconds and absent on an Always-On display [verified: DOC animating-data-updates]. The conclusion (no custom motion, never on the smiley, no loops) is unchanged.
+
+## 13. Evidence index
+
+Kernel behaviour is in tests, not prose: pause across relaunch (`pauseStopsAfterTheCallInFlightAndSurvivesRelaunch`), pause cancels only a request (`pauseCancelsARequestInFlightAndResumeRepeatsIt`), pause between two calls (`pauseBetweenTwoCallsOfOneMessageRunsNeitherTheRest`), pause beats a pending approval (`aParkedRunStaysPausedEvenWhenTheApprovalArrives`), Stop wins over a draining pause (`stopWhilePausingEndsTheRunAndKeepsTheFinishedCall`), steer once and across kill (`steerIsDeliveredAtTheNextTurnBoundaryAndOnlyOnce`, `aSteerSurvivesTerminationBeforeDelivery`, `aCrashRightAfterTheDeliveryCommitDoesNotDeliverTwice`), follow-up ordering (`aFollowUpWaitsUntilTheAgentWouldStopThenRunsAnotherTurn`), status sequence and progress (`aPlainRunReportsThinkingWorkingThinkingCompletedWithGrowingProgress`), delegating and needs attention (`aSendTaskCallIsDelegatingAndAnApprovalNeedsAttention`), offline backoff (`offlineParksTheRunAsWaitingWithBackoffAndOnlyFailsAfterTheRetryLimit`), Stop keeps steps (`stopKeepsTheCompletedStepsAndReportsStoppedNotFailed`), exactly-once per phase (`ExactlyOnceTests`).
+
+---
+
+# Appendix A. Widget-extension implementation notes (UI worker)
+
+The text below is the UI worker's own `17-agent-presence.md`, kept verbatim as found in this worktree at 05:48 on 2026-12-03 (it had replaced this file). Its section numbers are its own. Where it differs from the body above, section 12a says which one to follow.
+
 # 17 - Agent presence: Live Activity and Dynamic Island for a resident agent run
 
 Status: widget-extension side implemented and verified in the simulator as far as the headless simulator allows (section 9). App-side wiring (starting, updating and ending the activity, the controller behind Pause / Resume / Stop, the `hi://run/<id>` route) is the next phase (section 8).
@@ -24,7 +470,7 @@ One Live Activity per agent run: `AgentPresenceAttributes` (`Shared/AgentPresenc
 
 ## 3. Presentations
 
-- **Lock screen / banner** (`PresenceLockView`): smiley 24 pt top-left, task title (14, medium) and step line (14, muted, 2 lines) beside it, state badge (glyph + mono label) top-right, hairline progress with `done/total`, then place line and controls on one line (controls drop under the place line when they do not fit: `ViewThatFits`). Measured about 150 pt tall (Live Activity lock cards are capped around 160 pt [DOC]). Background `Color.anet.surface` (brand Light Background in light, Near Black in dark).
+- **Lock screen / banner** (`PresenceLockView`): smiley 24 pt top-left, task title (14, medium) and step line (14, muted, 2 lines) beside it, state badge (glyph + mono label) top-right, hairline progress with `done/total`, then place line and controls on one line (controls drop under the place line when they do not fit: `ViewThatFits`). Measured 145-156 pt tall in the gallery (the 2-line step + progress + two buttons case is the tallest) (Live Activity lock cards are capped around 160 pt [DOC]). Background `Color.anet.surface` (brand Light Background in light, Near Black in dark).
 - **Compact**: leading = smiley, trailing = one state glyph (16 pt, no text). Needs attention puts the accent dot before the glyph.
 - **Minimal**: smiley only. Needs attention is carried by `DynamicIsland.keylineTint(accentRed)` (`WidgetKit.swiftinterface`, `DynamicIsland.keylineTint(_:)`), the only way to say it there without crowding the mark.
 - **Expanded**: leading smiley (28 pt), trailing state badge, bottom region = task, step, hairline progress, place, controls (`DynamicIslandExpandedRegion(.bottom)`).
