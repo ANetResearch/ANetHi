@@ -53,6 +53,8 @@ final class LocalAgent {
         var keptID: String?
         /// 这次运行是否还占着（或排队等着占）Stage 的 run 卡。
         var onStage = true
+        /// 已经要求暂停、但正在执行的工具调用还没结束（内核 `RunStatus.stopping`）：卡上说「正在暂停」，不说「已停在安全的位置」。
+        var pausing = false
 
         var isActive: Bool { switch phase { case .working, .waiting, .asking, .paused: true; default: false } }
         /// 内核此刻可能在驱动它（暂停的不算）。
@@ -69,7 +71,9 @@ final class LocalAgent {
             case .stopped: p = .stopped
             case .paused: p = .paused
             }
-            return StageRun(id: id, task: text, step: isActive ? RunStepNames.sentence(tool: tool) : nil, phase: p, result: result, kept: keptID != nil)
+            let step: V4Sentence? = phase == .paused ? .home(pausing ? "presence.step.pausing" : "presence.step.paused")
+                : isActive ? RunStepNames.sentence(tool: tool) : nil
+            return StageRun(id: id, task: text, step: step, phase: p, result: result, kept: keptID != nil)
         }
     }
 
@@ -84,6 +88,10 @@ final class LocalAgent {
         var history: () async -> [RunRecord]
         /// 把回答交给停在 `ask` 上的运行。
         var answer: (HarnessRunID, String) async -> Bool
+        /// 内核眼里没结束的运行此刻的状态（暂停是 `h_control` 里的一个标记，`history` 不带它）。
+        var statuses: () async -> [RunStatus] = { [] }
+        /// 改方向（`HarnessControl.steer`）：run、文字、requestID（幂等键）。
+        var steer: (HarnessRunID, String, String) async -> ControlResult = { _, _, _ in .notFound }
         var backgroundTime: (() -> (any BackgroundTimeProviding)?)?
         var now: () -> Date
 
@@ -216,6 +224,15 @@ final class LocalAgent {
         return true
     }
 
+    /// 对在做（或暂停着）的运行说一句新指示：在下一个回合边界交给它。已结束 / 不存在 / 空文字 = false（文字回到输入框）。
+    func redirect(_ id: String, _ text: String) async -> Bool {
+        guard let r = run(id), r.isActive, let rid = r.runID else { return false }
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return false }
+        let result = await env.steer(rid, t, "steer_" + UUID().uuidString)
+        return result == .applied || result == .duplicate
+    }
+
     // MARK: Stage 交接
 
     /// 用户放下一次运行（Keep 之后 / 关掉 / 发了新输入）：它不再占 Stage。只放下已经结束的；在跑的继续占着。
@@ -240,8 +257,8 @@ final class LocalAgent {
     func noteStatus(_ s: RunStatus) {
         guard let i = index(run: s.run) ?? index(requestID: s.requestID), runs[i].isActive else { return }
         if runs[i].runID == nil { runs[i].runID = s.run }
-        if s.presence == .paused { runs[i].phase = .paused; runs[i].tool = nil }
-        else if runs[i].phase == .paused, !s.isFinished { runs[i].phase = .working }
+        if s.presence == .paused { runs[i].phase = .paused; runs[i].tool = nil; runs[i].pausing = s.stopping }
+        else if runs[i].phase == .paused, !s.isFinished { runs[i].phase = .working; runs[i].pausing = false }
     }
 
     // MARK: 内核事件
@@ -330,6 +347,8 @@ final class LocalAgent {
         if runs.count > Self.historyLimit { runs.removeLast(runs.count - Self.historyLimit) }
         applyPendingFocus()
         if recovered {
+            // 暂停的运行在日志里仍是 running：先按内核的状态把它标成暂停，否则 Stage 上会说「在做」而什么都没在跑。
+            for st in await env.statuses() { noteStatus(st) }
             listen(to: engine)
             beginBackgroundTime()
             await engine.recover()
@@ -380,6 +399,8 @@ extension LocalAgent {
                 return await host.kernelEngine.userRuns(limit: LocalAgent.historyLimit)
             },
             answer: { rid, text in await host.kernelEngine.answer(run: rid, text: text) },
+            statuses: { await host.kernelEngine.activeStatuses() },
+            steer: { rid, text, req in await host.kernelEngine.steer(rid, text: text, requestID: req) },
             backgroundTime: { time },
             now: { Date() })
     }

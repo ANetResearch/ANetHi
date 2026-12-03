@@ -32,6 +32,8 @@ private final class FakeEnv: IntentEnvironment {
     var cancelTaskResult = true
     var answerRunResult = true
     var answerRunCalls: [(String, String)] = []
+    var redirectResult = true
+    var redirectCalls: [(String, String)] = []
     var focusCalls: [(String, AffirmLabel?)] = []
     var amendResult = true
     var amended: [(String, String)] = []
@@ -50,6 +52,7 @@ private final class FakeEnv: IntentEnvironment {
     func startTask(_ text: String, place: TaskPlace, context: String?) -> String? { calls.append("task:\(place.rawValue)"); taskCalls.append((text, place, context)); return taskResult }
     func cancelTask(_ id: String) async -> Bool { calls.append("cancelTask:\(id)"); return cancelTaskResult }
     func answerRun(_ id: String, _ text: String) async -> Bool { calls.append("answerRun:\(id)"); answerRunCalls.append((id, text)); return answerRunResult }
+    func redirectRun(_ id: String, _ text: String) async -> Bool { calls.append("redirect:\(id)"); redirectCalls.append((id, text)); return redirectResult }
     func focusApproval(_ id: String, preselect: AffirmLabel?) { calls.append("focus:\(id)"); focusCalls.append((id, preselect)) }
     func amendNote(_ id: String, appending text: String) -> UndoAction? {
         calls.append("amend:\(id)")
@@ -233,6 +236,18 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         env.answerRunResult = false
         let o2 = await r.send(input("用正式的语气", env: env, stage: StageSnapshot(kind: .agentAsk, since: env.now, target: .agentAsk("loc_7"))))
         #expect(o2.kind == .failed(.answer))
+    }
+
+    /// Owner requirement (doc 17 s4): redirect a task at any time. A reply to a working or paused run is a new instruction for that run, never a chat.
+    @Test func replyToARunningTaskRedirectsIt() async {
+        let (r, env, _) = make([.reply: 0.9, .chat: 0.1])
+        let stage = StageSnapshot(kind: .taskRunning, since: env.now, target: .run("loc_7"))
+        let o = await r.send(input("also include last week", env: env, stage: stage))
+        #expect(o.kind == .redirected && env.redirectCalls.first?.0 == "loc_7" && env.redirectCalls.first?.1 == "also include last week")
+        #expect(!env.calls.contains { $0.hasPrefix("chat") || $0.hasPrefix("keep") || $0.hasPrefix("task") })
+        env.redirectResult = false
+        let o2 = await r.send(input("also include last week", env: env, stage: stage))
+        #expect(o2.kind == .failed(.answer), "a run that ended meanwhile: the words go back into the field")
     }
 
     @Test func replyToAnAnswerContinuesTheSameThread() async {

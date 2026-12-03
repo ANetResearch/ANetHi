@@ -1531,6 +1531,23 @@
         }
       }
     },
+    "intent.out.redirected" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Told the task · used at the next step"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已告诉任务 · 下一步照做"
+          }
+        }
+      }
+    },
     "intent.out.remind.at" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2717,6 +2734,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "没能交给电脑"
+          }
+        }
+      }
+    },
+    "run.pause" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停"
           }
         }
       }

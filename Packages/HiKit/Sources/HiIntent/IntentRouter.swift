@@ -63,6 +63,8 @@ public protocol IntentEnvironment: AnyObject {
 
     // reply
     func answerRun(_ id: String, _ text: String) async -> Bool
+    /// 给在做 / 暂停着的运行一条新指示（redirect，文档 17 §4 `steer`）：在下一个回合边界交给它，暂停着的同时继续。false = 运行已经结束或不存在。
+    func redirectRun(_ id: String, _ text: String) async -> Bool
     /// 把审批带到前台，Approve / Deny 按 `preselect` 预选；用户仍要自己点。
     func focusApproval(_ id: String, preselect: AffirmLabel?)
     /// 在刚记下的那条后面补一行（同 id）。返回撤销（还原原文）；那条不在了返回 nil。
@@ -123,6 +125,8 @@ public struct IntentOutcome: Identifiable, Sendable, Equatable {
         case task(TaskRoute)
         case approval(AffirmLabel?)
         case answered
+        /// 回复交给了在做的运行（改方向）：它在下一步之前读到。
+        case redirected
         case followUp(chat: Bool)
         case amended
         case command(AppCommand)
@@ -411,6 +415,11 @@ public final class IntentRouter {
                 return finish(input, resolved, ctx, .failed(.answer), noteID: nil, undo: nil, persists: false)
             }
             return finish(input, resolved, ctx, .answered, noteID: nil, undo: nil, persists: true)
+        case .run(let id):
+            guard await env.redirectRun(id, input.text) else {
+                return finish(input, resolved, ctx, .failed(.answer), noteID: nil, undo: nil, persists: false)
+            }
+            return finish(input, resolved, ctx, .redirected, noteID: nil, undo: nil, persists: true)
         case .answer:
             guard let id = await env.recall(input.text, context: media) else {
                 return finish(input, resolved, ctx, .failed(.save), noteID: nil, undo: nil, persists: false)

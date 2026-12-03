@@ -709,10 +709,29 @@ private actor Gate {
 // MARK: - delegation (D4)
 
 @Suite @MainActor struct DelegationTests {
-    private func rig(policy: DelegationInput.OwnerPolicy, reachable: Bool = true, tools: [String] = []) -> (DelegationCoordinator, [String]) {
+    /// `handoff`: pretend the hand-off exists (it does not yet), to test the decision table behind the question.
+    private func rig(policy: DelegationInput.OwnerPolicy, reachable: Bool = true, tools: [String] = [], handoff: Bool = true) -> (DelegationCoordinator, [String]) {
         let s = PresenceSettings(defaults: freshDefaults()); s.delegation = policy
-        let d = DelegationCoordinator(env: DelegationCoordinator.Environment(settings: s, computerReachable: { reachable }, computerName: { "Studio Mac" }, toolsUsed: { _ in tools }))
+        var env = DelegationCoordinator.Environment(settings: s, computerReachable: { reachable }, computerName: { "Studio Mac" }, toolsUsed: { _ in tools })
+        env.handoffAvailable = { handoff }
+        let d = DelegationCoordinator(env: env)
         return (d, [])
+    }
+
+    @Test func todayAskNeverAsksBecauseThereIsNoHandOff() {
+        #expect(DelegationCoordinator.Environment().handoffAvailable() == false, "the production default: no hand-off exists")
+        let (d, _) = rig(policy: .ask, handoff: false)
+        d.placeChanged(from: .localForeground, to: .localWakeWindow, statuses: [makeStatus("r1", .waiting)])
+        #expect(d.decisions["r1"] == .delegate(askFirst: true), "the decision is still made and recorded")
+        #expect(d.offer == nil, "but no question is shown: offering 'Continue there' and then saying 'not available' would pretend")
+    }
+
+    @Test func theSettingsCopySaysItIsNotAvailableYet() {
+        let en = V4.pages("settings.agents.delegation.d").lowercased()
+        #expect(en.contains("not available") || en.contains("isn't available") || en.contains("不能用"), "\(en)")
+        for k in ["settings.agents.delegation.d", "settings.agents.delegation.ask.after", "delegate.unavailable"] {
+            #expect(!V4.pages(k).lowercased().contains("sent"), "P9: \(k) never claims a delivery")
+        }
     }
 
     @Test func neverIsTheDefaultAndNeverOffersAnything() {
@@ -813,5 +832,231 @@ private actor Gate {
             #expect(V4.pages(k) != k, "\(k)")
         }
         for k in ["run.place.background", "run.place.suspended", "run.paused", "run.resume"] { #expect(V4.home(k) != k, "\(k)") }
+    }
+}
+
+// MARK: - phase 2b: two-tap Stop, ordering, resync, pause and redirect from the app
+
+/// An activity whose `update` takes a while (ActivityKit awaits inside), to prove the bridge never lets a later call overtake it.
+@MainActor final class SlowActivity: PresenceActivity {
+    let identifier = "slow"
+    var state: AgentPresenceAttributes.ContentState
+    var isEnded = false
+    private(set) var log: [String] = []
+    init(state: AgentPresenceAttributes.ContentState) { self.state = state }
+    func update(_ content: ActivityContent<AgentPresenceAttributes.ContentState>, alert: AlertConfiguration?) async {
+        log.append("update-begin:\(content.state.state.rawValue)")
+        try? await Task.sleep(for: .milliseconds(40))
+        state = content.state
+        log.append("update-end:\(content.state.state.rawValue)")
+    }
+    func end(_ content: ActivityContent<AgentPresenceAttributes.ContentState>?, dismissal: PresenceDismissal) async {
+        log.append("end"); isEnded = true
+    }
+}
+
+@MainActor final class SlowHost: PresenceActivityHosting {
+    var enabled = true
+    var made: [SlowActivity] = []
+    func existing() -> [any PresenceActivity] { [] }
+    func request(attributes: AgentPresenceAttributes, content: ActivityContent<AgentPresenceAttributes.ContentState>) throws -> any PresenceActivity {
+        let a = SlowActivity(state: content.state); made.append(a); return a
+    }
+}
+
+@Suite @MainActor struct PresenceTwoTapStopTests {
+    private final class Clock { var now = Date(timeIntervalSince1970: 1_800_000_000) }
+    private func rig() -> (PresenceBridge, FakeHost, Clock) {
+        let host = FakeHost(); let clock = Clock()
+        let b = PresenceBridge(host: host, settings: PresenceSettings(defaults: freshDefaults()))
+        b.clock = { clock.now }
+        return (b, host, clock)
+    }
+
+    @Test func theFirstTapArmsTheCardAtOnceAndOnlyTheSecondStops() async {
+        let (b, host, clock) = rig()
+        b.ingest(makeStatus("r1", .working)); await pump()
+        clock.now = clock.now.addingTimeInterval(1)       // well inside the 5 s step coalescing window: arming must not wait for it
+        let token = b.armStop(makeStatus("r1", .working))
+        await b.drain()
+        let a = host.requested[0]
+        #expect(token != nil)
+        #expect(a.updates.last?.content.state.isStopArmed == true, "the card says 'Tap again to stop' immediately")
+        #expect(a.updates.last?.alert == false, "arming never alerts")
+        b.disarmStop(token: token! + 1)                    // a stale token (an older arm) changes nothing
+        await b.drain()
+        #expect(a.state.isStopArmed)
+        b.disarmStop(token: token!)
+        await b.drain()
+        #expect(a.state.isStopArmed == false, "the window ran out: back to Pause / Stop")
+        #expect(b.armStop(makeStatus("r9", .completed)) == nil, "a finished run cannot be armed")
+    }
+
+    @Test func anArmedCardShowsOnlyTheConfirmingButton() {
+        var s = AgentPresenceAttributes.ContentState(state: .working, taskTitle: "t", runID: "r1", stopArmed: true)
+        #expect(s.isStopArmed)
+        s.state = .completed
+        #expect(s.isStopArmed == false, "nothing to stop on a finished card")
+        let old = AgentPresenceAttributes.ContentState(state: .working, taskTitle: "t", runID: "r1")
+        #expect(old.stopArmed == nil, "unarmed cards encode exactly as before (an older build's card still decodes)")
+        var c = PresenceCoalescer()
+        _ = c.offer(old, now: Date(timeIntervalSince1970: 0)); c.didSend(old, at: Date(timeIntervalSince1970: 0))
+        var armed = old; armed.stopArmed = true
+        #expect(c.offer(armed, now: Date(timeIntervalSince1970: 0.5)) == .send(armed, alert: false), "arming is never coalesced")
+    }
+
+    @Test func theControllerArmsForTheWindowThenDisarms() async {
+        let engine = FakeControlEngine()
+        engine.set(makeStatus("r1", .working))
+        var events: [String] = []
+        let c = PresenceController(env: PresenceController.Environment(
+            control: { engine }, engine: { engine }, isForeground: { false }, approvalRisk: { _ in nil }, decide: { _, _ in false },
+            arm: { s in events.append("arm:\(s.run.raw)"); return 7 }, disarm: { events.append("disarm:\($0)") }, armWindow: 0.05,
+            sleep: { s in events.append("sleep:\(s)"); try? await Task.sleep(for: .seconds(s)) }))
+        #expect(await c.armStop(runID: "r1"))
+        #expect(events == ["arm:r1", "sleep:0.05", "disarm:7"])
+        #expect(engine.calls.isEmpty, "arming is not a stop: the kernel is not touched")
+        engine.set(makeStatus("r2", .failed, step: .finished(.stopped)))
+        #expect(await c.armStop(runID: "r2") == false)
+        #expect(await c.armStop(runID: "nope") == false)
+    }
+
+    @Test func theStopIntentNeedsTwoTaps() async throws {
+        let spy = ArmSpy()
+        HiRuntime.shared.presence = spy
+        defer { HiRuntime.shared.presence = nil }
+        _ = try await StopPresenceIntent(runID: "r1").perform()
+        _ = try await StopPresenceIntent(runID: "r1", confirm: true).perform()
+        #expect(spy.calls == ["arm:r1", "stop:r1"])
+    }
+}
+
+@MainActor private final class ArmSpy: AgentPresenceControlling {
+    var calls: [String] = []
+    func pause(runID: String) async -> Bool { calls.append("pause:\(runID)"); return true }
+    func resume(runID: String) async -> Bool { calls.append("resume:\(runID)"); return true }
+    func stop(runID: String) async -> Bool { calls.append("stop:\(runID)"); return true }
+    func armStop(runID: String) async -> Bool { calls.append("arm:\(runID)"); return true }
+}
+
+@Suite @MainActor struct PresenceOrderingTests {
+    @Test func anEndNeverOvertakesTheUpdateBeforeIt() async {
+        // Repeated, as for the earlier races: the order must hold every time, not most of the time.
+        for _ in 0..<25 {
+            let host = SlowHost()
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let b = PresenceBridge(host: host, settings: PresenceSettings(defaults: freshDefaults()))
+            b.clock = { now }
+            b.ingest(makeStatus("r1", .working))
+            now = now.addingTimeInterval(1); b.ingest(makeStatus("r1", .paused))         // update (slow)
+            now = now.addingTimeInterval(1); b.ingest(makeStatus("r1", .working))        // update (slow)
+            b.ingest(makeStatus("r1", .failed, step: .finished(.stopped)))                // end
+            await b.drain()
+            #expect(host.made.count == 1)
+            #expect(host.made[0].log == ["update-begin:paused", "update-end:paused", "update-begin:working", "update-end:working", "end"])
+        }
+    }
+
+    @Test func aRunThatEndedWhileTheBridgeStartedIsNotLeftWorking() async {
+        // The kernel's stream snapshot only carries open runs; a run that finished between the bridge's read and its subscription
+        // used to keep a "working" card forever. `resync` asks for it by id.
+        let engine = FakeControlEngine()
+        engine.set(makeStatus("r1", .working))
+        let host = FakeHost()
+        let b = PresenceBridge(host: host, settings: PresenceSettings(defaults: freshDefaults()))
+        await b.start(control: engine)
+        await b.drain()
+        #expect(host.requested.count == 1 && host.requested[0].ends.isEmpty)
+        engine.setSilently(makeStatus("r1", .completed))       // the end the stream did not carry
+        await b.resync()
+        await b.drain()
+        #expect(host.requested.count == 1)
+        #expect(host.requested[0].ends.count == 1, "resync found the end: the card is ended, not left saying working")
+        #expect(!b.hasActivity)
+        b.stop()
+    }
+
+    @Test func manyQuickStatusesAlwaysLeaveExactlyOneCardShowingTheLast() async {
+        for round in 0..<20 {
+            let host = FakeHost()
+            var now = Date(timeIntervalSince1970: 1_800_000_000)
+            let b = PresenceBridge(host: host, settings: PresenceSettings(defaults: freshDefaults()))
+            b.clock = { now }
+            var sleepers: [CheckedContinuation<Void, Never>] = []
+            b.sleeper = { _ in await withCheckedContinuation { sleepers.append($0) } }
+            let kinds: [HiCore.PresenceState] = [.thinking, .working, .thinking, .needsAttention, .working, .paused, .working, .waiting]
+            for (i, k) in kinds.enumerated() {
+                now = now.addingTimeInterval(Double((i * 7 + round) % 3) * 0.4)
+                b.ingest(makeStatus("r\(i % 2)", k, done: i, planned: 9))
+            }
+            now = now.addingTimeInterval(10); b.reconcile()      // the coalescer's wait is over
+            await b.drain()
+            #expect(host.requested.count == 1, "round \(round): one activity")
+            #expect(host.requested[0].state == b.current, "round \(round): the card shows what the bridge last decided")
+            for s in sleepers { s.resume() }
+            b.stop()
+        }
+    }
+}
+
+@Suite @MainActor struct AppPauseAndRedirectTests {
+    private func until(_ ok: () -> Bool) async { for _ in 0..<200 { if ok() { return }; try? await Task.sleep(for: .milliseconds(10)) } }
+
+    @Test func aPausedRunIsPausedOnTheStageRightAfterARelaunch() async {
+        // The journal keeps a paused run as `running` (the pause is a flag in h_control): without the kernel's status it came back as "working".
+        let e = FakeHarnessEngine(); e.autoComplete = false
+        let rec = RunRecord(id: "run_p1", sessionID: "sess_p1", requestID: "loc_p1", origin: .user, state: .running, phase: .idle, attempt: 0, restarts: 0, quiesced: true,
+                            trustCap: 1, tainted: false, goal: "Plan the trip", outcome: nil, startedAt: Date().addingTimeInterval(-60), updatedAt: Date())
+        var env = LocalAgent.Environment(engine: { e }, isConfigured: { true }, trustCap: { 1 }, history: { [rec] }, answer: { _, _ in true }, backgroundTime: nil, now: { Date() })
+        env.statuses = { [makeStatus("run_p1", .paused)] }
+        let a = LocalAgent(env: env)
+        await a.resume()
+        #expect(a.stageRun?.phase == .paused)
+        #expect(a.stageRun?.step == .home("presence.step.paused"))
+        #expect(a.activeCount == 0, "nothing drives a paused run, so no background time is asked for")
+        a.noteStatus(makeStatus("run_p1", .paused, stopping: true))
+        #expect(a.stageRun?.step == .home("presence.step.pausing"), "a tool call still finishing: 'Pausing', not 'stopped at a safe point'")
+    }
+
+    @Test func aReplyToARunningTaskIsASteerOnThatRun() async {
+        let e = FakeHarnessEngine(); e.autoComplete = false
+        var steered: [(String, String, String)] = []
+        var env = LocalAgent.Environment(engine: { e }, isConfigured: { true }, trustCap: { 1 }, history: { [] }, answer: { _, _ in true }, backgroundTime: nil, now: { Date() })
+        env.steer = { rid, text, req in steered.append((rid.raw, text, req)); return .applied }
+        let a = LocalAgent(env: env)
+        let id = a.start("Draft a reply")!; await until { a.run(id)?.runID != nil }
+        #expect(await a.redirect(id, "  make it shorter  "))
+        #expect(steered.count == 1); #expect(steered[0].0 == a.run(id)!.runID!.raw); #expect(steered[0].1 == "make it shorter")
+        #expect(steered[0].2.hasPrefix("steer_"))
+        #expect(await a.redirect(id, "   ") == false, "nothing to say")
+        #expect(await a.redirect("loc_unknown", "x") == false)
+        a.handle(.runEnded(a.run(id)!.runID!, requestID: id, .done(text: "ok")))
+        #expect(await a.redirect(id, "more") == false, "a finished run cannot be redirected (G5): the words go back to the field")
+    }
+}
+
+@Suite @MainActor struct AgentSettingsLedgerTests {
+    @Test func theAgentsSettingsAreLedgerKeysWithWords() {
+        for k in [SettingKey.agentAllowOnce, .agentShowTask, .agentDelegation] {
+            #expect(!k.title.isEmpty)
+            for v in k.values {
+                #expect(k.afterLine(v) != nil, "\(k).\(v) says what changed")
+                #expect(k.valueName(v) != v, "\(k).\(v) has a word")
+            }
+        }
+        #expect(SettingKey.agentAllowOnce.values.first == "on", "the first value is the owner's default (Allow once on)")
+        #expect(SettingKey.agentShowTask.values.first == "off", "D1: the task is not on the Lock Screen by default")
+        #expect(SettingKey.agentDelegation.values.first == "never", "D4: never by default")
+    }
+
+    @Test func theLedgerReadsAndWritesThePresenceSettings() {
+        let p = PresenceSettings.shared
+        let before = (p.allowOnceFromLockScreen, p.showTaskOnLockScreen, p.delegation)
+        defer { p.allowOnceFromLockScreen = before.0; p.showTaskOnLockScreen = before.1; p.delegation = before.2 }
+        p.allowOnceFromLockScreen = true; p.showTaskOnLockScreen = false; p.delegation = .never
+        let l = SettingsLedger.shared
+        #expect(l.current(.agentAllowOnce) == "on"); #expect(l.current(.agentShowTask) == "off"); #expect(l.current(.agentDelegation) == "never")
+        p.delegation = .ask
+        #expect(l.current(.agentDelegation) == "ask")
     }
 }
