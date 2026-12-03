@@ -28,6 +28,9 @@ nonisolated final class HarnessHost: @unchecked Sendable {
 
     let settings: HarnessSettings
     let mirror = HubInboundMirror()
+    /// The one kernel of the process (one writer on `harness.sqlite`). The node runtime (`RealAssembly`) and the local agent (`LocalAgent`) both
+    /// drive it; it is built on first use and does not depend on `harness.enabled`, which only governs the ANet node.
+    let kernelEngine = LazyKernelEngine()
     private let lock = NSLock()
     private var built: HarnessRuntime?
     private var builtParts: HarnessParts?
@@ -159,7 +162,10 @@ nonisolated final class HarnessHost: @unchecked Sendable {
 
     /// The hub exists now: replay what the mirror buffered while there was none, and observe approvals.
     @MainActor func attach(hub: CommandHub) {
-        if let engine = parts?.engine { hub.setApprovalObserver(EngineApprovalObserver(engine: engine)) }
+        // Local-agent approvals must reach the kernel with the node switch off too: the shared kernel is always an observer target.
+        var engines: [any HarnessEngine] = [kernelEngine]
+        if let e = parts?.engine, (e as AnyObject) !== kernelEngine { engines.append(e) }
+        hub.setApprovalObserver(EngineApprovalObserver(engines: engines))
         if settings.enabled, let parts, let rt = runtime() { attachModel(parts: parts, runtime: rt) }
         Task { await mirror.attach(hub) }
     }
@@ -198,8 +204,8 @@ nonisolated final class HarnessHost: @unchecked Sendable {
 
 /// Tells the kernel what the person decided. C3 may replace it with WP-B's `ApprovalBridge`; the kernel side is idempotent.
 nonisolated struct EngineApprovalObserver: ApprovalDecisionObserver {
-    let engine: any HarnessEngine
+    let engines: [any HarnessEngine]
     func approvalDecided(id: String, allow: Bool, scope: ApprovalRecord.Scope) async {
-        await engine.deliverApproval(approvalID: id, allow: allow, scope: scope)
+        for e in engines { await e.deliverApproval(approvalID: id, allow: allow, scope: scope) }
     }
 }

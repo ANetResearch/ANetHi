@@ -16,6 +16,13 @@ public struct RunRecord: Sendable, Equatable {
     public var goal: String
     public var outcome: HarnessOutcome?
     public var startedAt: Date, updatedAt: Date
+
+    public init(id: String, sessionID: String, requestID: String, origin: HarnessOrigin, state: RunState, phase: RunPhase, attempt: Int, restarts: Int, quiesced: Bool,
+                trustCap: Int, tainted: Bool, goal: String, outcome: HarnessOutcome?, startedAt: Date, updatedAt: Date) {
+        self.id = id; self.sessionID = sessionID; self.requestID = requestID; self.origin = origin; self.state = state; self.phase = phase
+        self.attempt = attempt; self.restarts = restarts; self.quiesced = quiesced; self.trustCap = trustCap; self.tainted = tainted
+        self.goal = goal; self.outcome = outcome; self.startedAt = startedAt; self.updatedAt = updatedAt
+    }
 }
 
 public struct ToolCallRecord: Sendable, Equatable {

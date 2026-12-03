@@ -41,6 +41,7 @@ struct StageZone: View {
         case .answer(let a): "answer:" + (a.entryID ?? "")
         case .approval(let a): "approval:" + a.id
         case .recording: "recording"
+        case .run(let r): "run:" + r.id
         }
     }
 
@@ -77,6 +78,8 @@ struct StageZone: View {
             ApprovalStage(session: session, driver: driver, approval: a, size: stage.scaleSize)
         case .recording(let r):
             RecordingStage(session: session, recording: r, size: stage.scaleSize)
+        case .run(let r):
+            RunStage(session: session, run: r, size: stage.scaleSize)
         }
     }
 }

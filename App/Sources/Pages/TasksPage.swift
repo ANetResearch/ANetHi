@@ -93,8 +93,18 @@ struct TasksPage: View {
 
     // MARK: 列表
 
+    /// 本机运行和 ANet 任务放在一起，按最近动静排；每一行标明在哪儿做（本机 / 电脑）。
+    private var merged: [TaskListItem] {
+        let anet = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal }      // hrun_ pseudo tasks only carry approvals (D6)
+        let weekAgo = session.now.addingTimeInterval(-7 * 86_400)
+        let local = session.localAgent.runs.filter { r in
+            tab == .active ? r.isActive : (!r.isActive && (r.endedAt ?? r.startedAt) > weekAgo)
+        }
+        return (anet.map(TaskListItem.anet) + local.map(TaskListItem.local)).sorted { $0.date > $1.date }
+    }
+
     @ViewBuilder private var list: some View {
-        let rows = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal }      // hrun_ pseudo tasks only carry approvals (D6)
+        let rows = merged
         if model.loaded && rows.isEmpty {
             ShEmpty {
                 ShEmptyHeader {
@@ -106,10 +116,55 @@ struct TasksPage: View {
             .frame(maxWidth: .infinity).padding(.top, 32)
         } else {
             ShItemGroup(spacing: 8) {
-                ForEach(rows) { t in TaskRow(task: t) { session.menu.present(.task(t.id)) } }
+                ForEach(rows) { item in
+                    switch item {
+                    case .anet(let t): TaskRow(task: t) { session.menu.present(.task(t.id)) }
+                    case .local(let r): LocalTaskRow(run: r) { session.menu.present(.task(r.id)) }
+                    }
+                }
             }
         }
     }
+}
+
+/// Tasks 页的一行：ANet 任务（在电脑上做）或本机运行。
+enum TaskListItem: Identifiable {
+    case anet(TaskRecord), local(LocalAgent.Run)
+    var id: String { switch self { case .anet(let t): t.id; case .local(let r): r.id } }
+    var date: Date { switch self { case .anet(let t): t.updatedAt; case .local(let r): r.endedAt ?? r.startedAt } }
+}
+
+extension LocalAgent.Run {
+    var v4Icon: LucideIcon {
+        switch phase {
+        case .working: .loaderCircle
+        case .waiting, .asking: .hourglass
+        case .done: .circleCheck
+        case .failed: .circleAlert
+        case .stopped: .circleX
+        }
+    }
+    var v4StateKey: String {
+        switch phase {
+        case .working: "task.running"
+        case .waiting: "task.waiting"
+        case .asking: "task.asking"
+        case .done: "task.done"
+        case .failed: "task.failed"
+        case .stopped: "task.cancelled"
+        }
+    }
+    var v4BadgeVariant: ShBadgeVariant {
+        switch phase {
+        case .working, .waiting, .asking, .done: .secondary
+        case .failed, .stopped: .outline        // red only means "waiting for you": a run that ended is not that
+        }
+    }
+}
+
+/// 「在哪儿做」：描述行的第一个词（本机 / 电脑）。
+enum PlaceWord {
+    static func prefix(phone: Bool, _ detail: String) -> String { V4.pages(phone ? "task.place.phone" : "task.place.computer") + " · " + detail }
 }
 
 private struct TaskRow: View {
@@ -120,15 +175,92 @@ private struct TaskRow: View {
             ShItemMedia(.icon(task.v4Icon))
             ShItemContent {
                 ShItemTitle(task.title)
-                ShItemDescription(task.v4Detail)
+                ShItemDescription(PlaceWord.prefix(phone: false, task.v4Detail))
             }
             ShItemActions {
-                
                 ShBadge(V4.pages(task.v4StateKey), variant: task.v4BadgeVariant)
             }
         }
         .accessibilityElement(children: .combine)
-        .accessibilityHint(task.v4Detail)
+        .accessibilityHint(PlaceWord.prefix(phone: false, task.v4Detail))
+    }
+}
+
+private struct LocalTaskRow: View {
+    let run: LocalAgent.Run
+    let action: () -> Void
+    var body: some View {
+        let detail = run.isActive && run.phase == .working ? V4.render(RunStepNames.sentence(tool: run.tool)) : V4.pages(run.v4StateKey)
+        ShItem(variant: .outline, size: .sm, action: action) {
+            ShItemMedia(.icon(run.v4Icon))
+            ShItemContent {
+                ShItemTitle(run.text)
+                ShItemDescription(PlaceWord.prefix(phone: true, detail))
+            }
+            ShItemActions {
+                ShBadge(V4.pages(run.v4StateKey), variant: run.v4BadgeVariant)
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .accessibilityHint(PlaceWord.prefix(phone: true, detail))
+    }
+}
+
+// MARK: - 本机运行的抽屉
+
+struct LocalRunDrawer: View {
+    let session: NoteSession
+    let runID: String
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(spacing: 0) {
+            if let r = session.localAgent.run(runID) {
+                ShDrawerHeader {
+                    ShDrawerTitle(r.text)
+                    ShDrawerDescription([V4.pages("task.local.desc"), V4.pages(r.v4StateKey)].joined(separator: " · "))
+                }
+                ScrollView {
+                    VStack(alignment: .leading, spacing: 24) {
+                        if r.isActive, r.phase == .working { PageLabel(V4.render(RunStepNames.sentence(tool: r.tool))) }
+                        if case .asking(let q) = r.phase {
+                            VStack(alignment: .leading, spacing: 8) { PageLabel(V4.home("run.asks")); Text(q).font(.sh(.sm)).foregroundStyle(Color.sh.foreground) }
+                        }
+                        if case .failed(let why) = r.phase { Text(V4.home(RunStepNames.failureKey(why))).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+                        if !r.result.isEmpty {
+                            VStack(alignment: .leading, spacing: 8) {
+                                PageLabel(V4.pages("task.result"))
+                                Text(r.result).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                                    .padding(.leading, 16)
+                                    .overlay(alignment: .leading) { ShSeparator(vertical: true) }
+                            }
+                        }
+                    }
+                    .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 24)
+                }
+                .scrollIndicators(.hidden)
+                footer(r)
+            } else {
+                ShEmpty { ShEmptyHeader { ShEmptyMedia(.icon(.listTodo)); ShEmptyTitle(V4.pages("tasks.empty.t")) } }.frame(maxHeight: .infinity)
+            }
+        }
+    }
+
+    @ViewBuilder private func footer(_ r: LocalAgent.Run) -> some View {
+        if r.isActive {
+            ShDrawerFooter { ShButton(V4.home("run.stop"), variant: .ghost) { session.stopRun(r.id) } }
+        } else if r.phase == .done, !r.result.isEmpty {
+            ShDrawerFooter {
+                HStack(spacing: 12) {
+                    if r.keptID == nil { ShButton(V4.home("run.keep"), variant: .default) { session.keepRun(r.id) } }
+                    ShButton(V4.home("run.copy"), variant: .outline) { session.copyRun(r.id) }
+                }
+            }
+        } else if case .failed = r.phase {
+            ShDrawerFooter {
+                ShButton(V4.home("retry"), variant: .outline) { session.menu.drawer = nil; session.startTask(r.text, place: .phone) }
+            }
+        }
     }
 }
 

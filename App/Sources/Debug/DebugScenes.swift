@@ -118,6 +118,7 @@ enum DebugScenes {
         V4PageScenes.register()       // WP3
         V4GalleryScenes.register()    // WP1
         V4NodeScenes.register()       // WP-C
+        AgentScenes.register()        // 本机 agent（意图规格 11）
         register(name: "stub-root") { _ in }
     }
 

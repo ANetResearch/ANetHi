@@ -14,6 +14,10 @@ public enum StageEvent: Equatable, Sendable {
     case greeting(V4Sentence)
     /// 用户发送了新输入（当前 Stage 内容变 Trace）。
     case userSent
+    /// 本机 agent 的一次运行有了新状态（开始、换了一步、结束）。同一个 id 反复到达是更新，不是新占用者。
+    case runUpdated(StageRun)
+    /// 这次运行离开 Stage（用户 Keep / 关掉 / 又发了新输入）。
+    case runCleared(id: String)
 }
 
 public struct StageDecision: Equatable, Sendable {
@@ -48,6 +52,18 @@ public enum StageArbiter {
 
     static func isAnswer(_ o: StageOccupant) -> Bool { if case .answer = o { true } else { false } }
 
+    /// 还在进行的运行：像录音 / 审批一样不被 Keep / Ask 悄悄挤掉，只会排到后面。
+    static func isActiveRun(_ o: StageOccupant) -> Bool { if case .run(let r) = o { r.isActive } else { false } }
+
+    static func isRun(_ o: StageOccupant, id: String) -> Bool { if case .run(let r) = o { r.id == id } else { false } }
+
+    /// 把 `r` 放进队列：同 id 的替换，没有则追加。
+    static func queue(_ r: StageRun, in waiting: [StageOccupant]) -> [StageOccupant] {
+        var w = waiting
+        if let i = w.firstIndex(where: { isRun($0, id: r.id) }) { w[i] = .run(r) } else { w.append(.run(r)) }
+        return w
+    }
+
     static func headApproval(_ waiting: [StageOccupant]) -> StageApproval? {
         waiting.compactMap { o -> StageApproval? in if case .approval(let a) = o { a } else { nil } }.min(by: before)
     }
@@ -75,6 +91,7 @@ public enum StageArbiter {
         case .recordingStarted(let r):
             // 录音取走 Stage。当前若是审批：回到队列（不丢）；其余变 Trace。
             if case .approval = current { return StageDecision(occupant: .recording(r), waiting: waiting + [current]) }
+            if isActiveRun(current) { return StageDecision(occupant: .recording(r), waiting: waiting + [current]) }
             return StageDecision(occupant: .recording(r), demoted: current == .none ? nil : current, waiting: waiting)
 
         case .recordingHandedOff:
@@ -92,6 +109,8 @@ public enum StageArbiter {
                 return StageDecision(occupant: current, waiting: waiting + [.approval(a)])
             default:
                 if isBusyAnswer(current) { return StageDecision(occupant: current, waiting: waiting + [.approval(a)]) }
+                // 运行停在审批上：审批占 Stage，运行在后面排队（批准后回来），不变成 Trace。
+                if isActiveRun(current) { return StageDecision(occupant: .approval(a), waiting: waiting + [current]) }
                 return StageDecision(occupant: .approval(a), demoted: current == .none ? nil : current, waiting: waiting)
             }
 
@@ -112,6 +131,7 @@ public enum StageArbiter {
                 // 提问在审批期间被允许：答案排在审批后面（Trace 显示 `Asking…`，由调用方处理）。
                 return StageDecision(occupant: current, waiting: waiting.filter { !isAnswer($0) } + [.answer(ans)])
             default:
+                if isActiveRun(current) { return StageDecision(occupant: .answer(ans), waiting: waiting + [current]) }
                 return StageDecision(occupant: .answer(ans), demoted: current == .none ? nil : current, waiting: waiting)
             }
 
@@ -127,7 +147,9 @@ public enum StageArbiter {
         case .notice(let n):
             switch current {
             case .recording, .approval: return StageDecision(occupant: current, waiting: waiting + [.notice(n)])
-            default: return StageDecision(occupant: .notice(n), demoted: current == .none ? nil : current, waiting: waiting)
+            default:
+                if isActiveRun(current) { return StageDecision(occupant: .notice(n), waiting: waiting + [current]) }
+                return StageDecision(occupant: .notice(n), demoted: current == .none ? nil : current, waiting: waiting)
             }
 
         case .greeting(let g):
@@ -140,9 +162,31 @@ public enum StageArbiter {
             switch current {
             case .recording, .approval: return StageDecision(occupant: current, waiting: waiting)
             default:
+                if isActiveRun(current) { return StageDecision(occupant: current, waiting: waiting) }      // 运行还在跑：Keep / Ask 不把它挤掉
                 if let p = promote(waiting) { return StageDecision(occupant: p.next, demoted: current == .none ? nil : current, waiting: p.rest) }
                 return StageDecision(occupant: .none, demoted: current == .none ? nil : current)
             }
+
+        case .runUpdated(let r):
+            // 已在队列里：只更新队列里的那份（审批 / 录音还占着 Stage）。
+            if waiting.contains(where: { isRun($0, id: r.id) }) { return StageDecision(occupant: current, waiting: queue(r, in: waiting)) }
+            switch current {
+            case .run(let cur) where cur.id == r.id:
+                return StageDecision(occupant: .run(r), waiting: waiting)
+            case .recording, .approval:
+                return StageDecision(occupant: current, waiting: queue(r, in: waiting))
+            default:
+                // 流式 / 思考中的答案不被打断：运行排队，答案结束后用户下一次动作时再出来。
+                if isBusyAnswer(current) { return StageDecision(occupant: current, waiting: queue(r, in: waiting)) }
+                return StageDecision(occupant: .run(r), demoted: current == .none ? nil : current, waiting: waiting)
+            }
+
+        case .runCleared(let id):
+            if isRun(current, id: id) {
+                if let p = promote(waiting) { return StageDecision(occupant: p.next, waiting: p.rest) }
+                return StageDecision(occupant: .none)
+            }
+            return StageDecision(occupant: current, waiting: waiting.filter { !isRun($0, id: id) })
         }
     }
 }

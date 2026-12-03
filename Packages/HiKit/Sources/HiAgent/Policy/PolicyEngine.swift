@@ -32,10 +32,10 @@ public enum PolicyEngine {
         if selfParking.contains(tool.name) { return .allow }
         if ann.readOnly { return .allow }
         if ann.openWorld {
-            return .needsApproval(ApprovalSpec(summary: "Allow Hi to run \(tool.name)", category: "send", reason: tainted ? "Started by content from another party" : "Sends data off this phone"))
+            return .needsApproval(ApprovalSpec(summary: "Allow Hi to \(HiToolSet.phrase(for: tool.name))", category: "send", reason: tainted ? "Started by content from another party" : "Sends data off this phone"))
         }
         if tainted {
-            return .needsApproval(ApprovalSpec(summary: "Allow Hi to run \(tool.name)", category: "files", reason: "Started by content from another party"))
+            return .needsApproval(ApprovalSpec(summary: "Allow Hi to \(HiToolSet.phrase(for: tool.name))", category: "files", reason: "Started by content from another party"))
         }
         return .allow
     }

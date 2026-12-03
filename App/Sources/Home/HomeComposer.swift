@@ -198,9 +198,25 @@ struct HomeComposer: View {
         if session.attachments.isEmpty {
             ShDropdownMenuItem(icon: .quote, title: V4.home("send.ask")) { send(.ask) }
         }
-        if session.attachments.isEmpty, session.isPaired || session.hub != nil {
-            ShDropdownMenuItem(icon: .bot, title: V4.home("send.hand")) { send(.handOver) }
+        // 任务：本机 agent 做，或发给电脑。意图路由（Jev）接上之后由它调用同一个 `startTask`；这里先让两条路径可以手动走通。
+        if session.attachments.isEmpty {
+            ShDropdownMenuItem(icon: .smartphone, title: V4.home("send.phone")) { sendTask(.phone) }
         }
+        if session.attachments.isEmpty, session.isPaired || session.hub != nil {
+            ShDropdownMenuItem(icon: .laptop, title: V4.home("send.hand")) { sendTask(.computer) }
+        }
+    }
+
+    /// 草稿作为任务发出（`NoteSession.sendDraftAsTask`）：与 `send` 一样先让 Stage 上完成的东西让位，输入文字飞走。
+    private func sendTask(_ place: TaskPlace) {
+        stage.sendMenuOpen = false
+        session.textHandle.commit()
+        let text = session.trimmedDraft
+        guard !text.isEmpty else { return }
+        ghost = text
+        driver.userSent()
+        focused = false
+        session.sendDraftAsTask(place)
     }
 
     /// 发送：Stage 上完成的东西让位（A3 的原因 = 这次发送）；输入文字「飞」进 Trace（Input clear dissolve 13）。
