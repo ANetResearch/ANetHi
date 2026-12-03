@@ -118,6 +118,8 @@ parallel `scp` chunks (Mac reaches cmax directly, key through an agent), never t
 | `predict.py` | reference predictor (Core ML on macOS or torch) + the pure part of the spec 8.2 policy |
 | `mac_eval.py`, `evaltools.py` | macOS predict/latency; Linux-side parity and gold scoring |
 | `selftest_handlm.py`, `fp16sim.py`, `actscan.py` | numerics checks (fp32 parity, fp16 simulation, activation scan) |
+| `torch_eval.py`, `final_report.py`, `package.py` | fp32 logits for comparison, report tables, package assembly on Ink93 |
+| `bench_step.py`, `bench_prof.py`, `mk_smoke.py` | CPU step timing / profiling (found the LoRA-dropout bottleneck), smoke checkpoints for the export chain |
 
 Run order for a new run (`--name <run>`): `prune_vocab.py --bb <bb>` -> `bakeoff.py --bb <bb>` -> `bakeoff_report.py` ->
 `train.py --bb --cut --mode lora --name <run>` -> `calibrate.py --name <run>` -> `export.py --name <run>` ->
@@ -137,7 +139,12 @@ The Gemma-3 residual stream reaches ~1e5 (> fp16 max 65504) at a few positions; 
 `alpha` (exactly equivalent maths: embeddings, post-norm weights / o_proj / down_proj, eps of residual-facing norms) so that the fp32 peak is <= 10000;
 `fp16sim.py` shows Gemma NaNs at alpha 1, is fine at 1/4 and 1/16, and loses small activations at 1/64. RMSNorm is written as `x/max|x|` first so squares never overflow.
 
-### Where the model package is
+### Where the model package is (fetch hints)
 
-`/data/projs/anet-ios-models/HiIntent/` on Ink93 (not in git): `HiIntent.mlpackage`, `tokenizer.json`, `jev.json`, `golden-tokens.jsonl`, `golden-logits.jsonl`.
-Rebuild: the commands above on cmax (`runs/final/export/`), then `rsync` through the Mac. Small goldens are committed under `goldens/`.
+Not in git (weights, tokenizer > 1 MB). On Ink93: `/data/projs/anet-ios-models/HiIntent/` with `HiIntent.mlpackage`, `tokenizer.json`, `jev.json`,
+`golden-tokens.jsonl`, `golden-logits.jsonl` (rule-selected: Gemma-3-270M, 6 layers, int8, 68.8 MB). Alternatives with the same layout:
+`HiIntent-gemma3-c10/` (10 layers, 91.3 MB, better on gold, see `runs/final/report.md` section 7) and `HiIntent-qwen3-c4/` (Apache-2.0, 117.6 MB).
+`scripts/fetch-models.sh` should rsync `/data/projs/anet-ios-models/HiIntent/` (or the same directory from `cmax:/data60T/anethi-jev/runs/final-g6/export/`,
+files `HiIntent-int8.mlpackage` -> `HiIntent.mlpackage`, `jev-int8.json` -> `jev.json`, `tokenizer.json`, goldens) and check `jev.json` `sha256`
+(algorithm in `sha256_algo`). Small goldens, `jev.json` and the run reports are committed: `goldens/`, `runs/`.
+Working copies on the box: `cmax:/data60T/anethi-jev/runs/{final-g6,final-g10,final-g14,final-q4}/` (checkpoints `final.pt`, `export/`, `macout/`), `Mac:~/work/anethi-jev/<run>/`.
