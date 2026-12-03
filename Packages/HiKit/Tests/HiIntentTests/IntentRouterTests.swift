@@ -355,6 +355,22 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(env.calls == ["task:phone", "cancelTask:loc_1", "task:computer"] && o?.kind == .task(.computer))
     }
 
+    @Test func anOpenChangeMenuHoldsTheWindowAndClosingItLeavesAShortGrace() async throws {
+        let (r, env, _) = make([.note: 0.9, .chat: 0.1], window: 0.05)
+        r.changeGrace = 0.1
+        _ = await r.send(input("x y z", env: env))
+        r.holdChangeWindow(true)                          // 用户点开了 Change 菜单
+        try await Task.sleep(for: .milliseconds(200))
+        #expect(r.changeOpen)                             // 窗口过了，菜单还开着：不关
+        r.holdChangeWindow(false)                         // 菜单关上（没有选）
+        try await Task.sleep(for: .milliseconds(30))
+        #expect(r.changeOpen)
+        try await Task.sleep(for: .milliseconds(250))
+        #expect(!r.changeOpen)
+        r.holdChangeWindow(true)                          // 窗口已关：不会重新打开
+        #expect(!r.changeOpen)
+    }
+
     @Test func changeIsOnlyAvailableInsideTheWindow() async throws {
         let (r, env, log) = make([.note: 0.9, .chat: 0.1], window: 0.05)
         _ = await r.send(input("x y z", env: env))
@@ -405,13 +421,16 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
 
     // MARK: 模式词与菜单
 
-    @Test func refreshShowsTheModeWordAndTheMenuInProbabilityOrder() async {
+    @Test func refreshShowsTheModeWordAndTheMenuInAFixedOrder() async {
         let (r, env, _) = make([.chat: 0.55, .note: 0.2, .remind: 0.1, .recall: 0.06, .task: 0.05, .reply: 0.02, .app: 0.02])
         await r.refresh(input("hi", env: env).context)
         let s = r.shown
         #expect(s?.mode == .chat && s?.isManual == false)
-        // reply 在 Stage 空时不列；顺序 = 概率降序
-        #expect(s?.choices.map(\.mode) == [.chat, .note, .remind, .recall, .task, .app])
+        // reply 在 Stage 空时不列；顺序固定（不随概率变），手指记得住
+        #expect(s?.choices.map(\.mode) == [.note, .remind, .recall, .chat, .task, .app])
+        r.decider = FixedDecider(mode: [.app: 0.9, .note: 0.1])
+        await r.refresh(input("open approvals", env: env).context)
+        #expect(r.shown?.mode == .app && r.shown?.choices.map(\.mode) == [.note, .remind, .recall, .chat, .task, .app])
         #expect(s?.choices.first(where: { $0.mode == .task })?.place == .phone)
     }
 
@@ -427,7 +446,7 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         await r.refresh(input("在我电脑上跑测试", env: env, phone: true, computer: true).context)
         #expect(r.shown?.mode == .task && r.shown?.place == .computer)
         let tasks = r.shown?.choices.filter { $0.mode == .task }
-        #expect(tasks?.map(\.place) == [.computer, .phone])
+        #expect(tasks?.map(\.place) == [.phone, .computer])
         // 只有手机：只有一行
         await r.refresh(input("帮我整理周报", env: env, phone: true, computer: false).context)
         #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone])
