@@ -2,11 +2,13 @@ import AppIntents
 import HiCore
 import HiDesign
 import SwiftUI
+import UIKit
 
 @main
 struct ANetHiApp: App {
     @State private var model = AppModel()
     @Environment(\.scenePhase) private var phase
+    @UIApplicationDelegateAdaptor(ANetHiAppDelegate.self) private var appDelegate
 
     var body: some Scene {
         WindowGroup {
@@ -18,7 +20,7 @@ struct ANetHiApp: App {
                 .environment(\.hiMarginPlus, model.settings.marginPlus)
                 .environment(\.hiEnterSaves, model.settings.enterKeySaves)
                 .onChange(of: phase) { _, p in
-                    if p == .active { model.onActive() }
+                    if p == .active { model.onActive(); PushCenter.shared.becameActive() }
                     HarnessLifecycle.shared.scenePhaseChanged(p)        // .inactive does nothing; .background starts the grace period
                 }
                 .task {

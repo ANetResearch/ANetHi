@@ -55,7 +55,10 @@ final class NodeModel {
         node = nil; status = NodeStatus(); peers = []; checkAction = nil
     }
 
-    private func apply(status s: NodeStatus) { if s != status { status = s } }
+    private func apply(status s: NodeStatus) {
+        if s != status { status = s }
+        if case .ready = s.state { PushCenter.shared.nodeStatusChanged(ready: true) } else { PushCenter.shared.nodeStatusChanged(ready: false) }
+    }
     private func apply(residency r: ResidencyStatus) { if r != residency { residency = r } }
 
     func refresh() async {
@@ -151,6 +154,7 @@ final class NodeModel {
     }
 
     func forgetHub() async {
+        await PushCenter.shared.withdrawNow()          // while the key and the hub still exist: the relay must not keep pinging a forgotten hub's AID
         try? await node?.forgetHub()
         await refresh()
     }

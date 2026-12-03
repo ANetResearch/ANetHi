@@ -5,7 +5,9 @@
 #  3. ANetHiBridge 是 ANetKit 里唯一 import HiCore 的目标（含测试）。
 #  4. HiAgentCore 只 import Foundation；HiAgent 不 import ANetKit 的任何模块。
 #  5. BackgroundTasks 只出现在 App/Sources/Harness；UserNotifications 只出现在 App/Sources/Harness 和已有的 PermissionCoordinator.swift。
-#  6. 扩展（Share / Widgets）不链接也不 import ANetKit / HiAgent / HiAgentCore。
+#  6. 扩展（Share / Widgets）不链接也不 import ANetKit / HiAgent / HiAgentCore。通知服务扩展（Extensions/Notify）只许 import ANetNotify
+#     （ANetKit 里唯一的扩展可链接产品），也不 import HiAgent / HiAgentCore / ANetWire / ANetNode / ANetHiBridge。
+#  7. ANetNotify 只 import Foundation、Security、ANetWire（测试另加 Testing）；ANetNode / ANetHiBridge 不 import ANetNotify。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
@@ -39,6 +41,10 @@ if os.path.isdir(K):
     check(swift_files(f"{K}/Sources/ANetNode", f"{K}/Tests/ANetNodeTests", f"{K}/Tests/ANetInteropTests"), banned=banned2, why="rule 2")
     check(swift_files(f"{K}/Sources/ANetWire", f"{K}/Tests/ANetWireTests"), banned=("ANetNode", "ANetHiBridge", "HiCore"), why="rule 2 (layering)")
     check(swift_files(f"{K}/Sources/ANetHiBridge", f"{K}/Tests/ANetBridgeTests"), banned=("SwiftUI", "UIKit", "BackgroundTasks", "UserNotifications", "HiAgent", "HiAgentCore"), why="rule 3")
+    # rule 7: what the Notification Service Extension links stays small and has no UI, no HiCore, no node.
+    check(swift_files(f"{K}/Sources/ANetNotify"), allowed={"Foundation", "Security", "ANetWire"}, why="rule 7")
+    check(swift_files(f"{K}/Tests/ANetNotifyTests"), allowed={"Foundation", "Security", "ANetWire", "ANetNotify"}, why="rule 7 (tests)")
+    check(swift_files(f"{K}/Sources/ANetNode", f"{K}/Sources/ANetHiBridge", f"{K}/Sources/ANetWire"), banned=("ANetNotify",), why="rule 7 (layering)")
     # rule 3 / manifest: HiCore is a dependency of ANetHiBridge only.
     pk = open(f"{K}/Package.swift", encoding="utf-8").read()
     for m in re.finditer(r"\.(target|testTarget)\(\s*name:\s*\"(\w+)\"(.*?)\)(?=,\s*(?://[^\n]*)?\s*(?:\.|\]))", pk, re.S):
@@ -65,10 +71,12 @@ for f in app:
     for i, mod in imports(f):
         in_harness = f.startswith("App/Sources/Harness/")
         if mod == "BackgroundTasks" and not in_harness: fail.append(f"{f}:{i}: import BackgroundTasks outside App/Sources/Harness (rule 5)")
-        if mod == "UserNotifications" and not in_harness and f not in grand: fail.append(f"{f}:{i}: import UserNotifications outside App/Sources/Harness (rule 5)")
+        if mod == "UserNotifications" and not in_harness and f not in grand and not f.startswith("Extensions/Notify/"):
+            fail.append(f"{f}:{i}: import UserNotifications outside App/Sources/Harness (rule 5)")
 for f in swift_files("Extensions", "App/Sources/Intents/Shared"):
     for i, mod in imports(f):
         if mod in ("ANetWire", "ANetNode", "ANetHiBridge", "HiAgent", "HiAgentCore"): fail.append(f"{f}:{i}: extension imports {mod} (rule 6)")
+        if mod == "ANetNotify" and not f.startswith("Extensions/Notify/"): fail.append(f"{f}:{i}: only the notification extension may import ANetNotify (rule 6)")
 for f in swift_files("Packages/HiKit/Sources/HiCore"):
     for i, mod in imports(f):
         if mod in ("ANetWire", "ANetNode", "ANetHiBridge", "HiAgent", "HiAgentCore"): fail.append(f"{f}:{i}: HiCore imports {mod} (layering)")
@@ -79,6 +87,14 @@ for tgt in ("HiShare", "HiWidgets"):
     m = re.search(r"^  %s:\n(.*?)(?=^  \w|\Z)" % tgt, py, re.S | re.M)
     if not m: fail.append(f"project.yml: target {tgt} not found"); continue
     if re.search(r"ANetNode|ANetWire|ANetHiBridge|ANetKit|HiAgent", m.group(1)): fail.append(f"project.yml: {tgt} links ANetKit/HiAgent (rule 6)")
+
+m = re.search(r"^  ANetHiNotify:\n(.*?)(?=^  \w|^\w|\Z)", py, re.S | re.M)
+if not m: fail.append("project.yml: target ANetHiNotify not found")
+else:
+    body = m.group(1)
+    prods = re.findall(r"product:\s*(\w+)", body)
+    if prods != ["ANetNotify"]: fail.append(f"project.yml: ANetHiNotify links {prods}, only ANetNotify is allowed (rule 6)")
+    if re.search(r"target:\s*|HiAgent|HiCore|HiDesign", body): fail.append("project.yml: ANetHiNotify depends on more than ANetNotify (rule 6)")
 
 if fail:
     print("check-deps: FAIL"); print("\n".join(fail)); sys.exit(1)

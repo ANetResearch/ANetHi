@@ -324,6 +324,40 @@
         }
       }
     },
+    "bg.push" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Wake this phone when messages arrive"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有消息时唤醒这台手机"
+          }
+        }
+      }
+    },
+    "bg.push.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The hub's push service pings this phone through Apple when mail is waiting. The ping holds no message, sender or address. Apple and the hub's operator can see that this phone was pinged."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "hub 的推送服务会在有邮件时通过 Apple 唤醒这台手机。唤醒信号不含消息、发送者或地址。Apple 和 hub 运营方能看到这台手机被唤醒过。"
+          }
+        }
+      }
+    },
     "bg.quiet" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1072,6 +1106,23 @@
         }
       }
     },
+    "pair.auth" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Couldn't confirm it's you. Set a passcode on this phone, or try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法确认是你本人。请先在这台手机上设置锁屏密码，或再试一次。"
+          }
+        }
+      }
+    },
     "pair.back" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1204,23 +1255,6 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "你的电脑会显示一个邀请，在这里粘贴或扫描。"
-          }
-        }
-      }
-    },
-    "pair.auth" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Couldn't confirm it's you. Set a passcode on this phone, or try again."
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "无法确认是你本人。请先在这台手机上设置锁屏密码，或再试一次。"
           }
         }
       }

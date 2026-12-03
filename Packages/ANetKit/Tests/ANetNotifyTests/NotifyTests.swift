@@ -237,3 +237,70 @@ final class FakeHubHTTP: NotifyHTTP, @unchecked Sendable {
         #expect(NotifySnapshot.read(from: url) == nil)
     }
 }
+
+/// A hub that never answers within the test: the extension must still deliver.
+final class SlowHTTP: NotifyHTTP, @unchecked Sendable {
+    func post(_ url: URL, headers: [String: String], body: [UInt8], timeout: TimeInterval) async throws -> (status: Int, body: [UInt8]) {
+        try await Task.sleep(for: .seconds(30))
+        return (200, [])
+    }
+}
+
+@Suite struct NotifyRunTests {
+    let fx = MailPeekTests()
+
+    func files(_ store: SharedKeyStore, peers: [String: String]) throws -> URL {
+        let url = FileManager.default.temporaryDirectory.appendingPathComponent("run-\(UUID().uuidString).json")
+        try NotifySnapshot(aid: fx.phoneAID, hubURL: "https://hub.example.org", hubAID: fx.hubAID, keyStateSeq: 1, peers: peers, updatedAt: Date()).write(to: url)
+        return url
+    }
+
+    @Test func namesTheSenderAndTheKindInTheAppsLanguage() async throws {
+        let (_, http, store) = try fx.fixture(types: [MessageType.result])
+        let url = try files(store, peers: [fx.peerAID: "Office computer"])
+        let en = await NotifyRun.run(snapshotURL: url, keys: store, http: http, language: "en", deadline: Date().addingTimeInterval(20), now: { MailPeekTests.now })
+        #expect(en == .init(title: "Office computer", body: "Sent you a result", detail: .opened(1)))
+        let zh = await NotifyRun.run(snapshotURL: url, keys: store, http: http, language: "zh-Hans", deadline: Date().addingTimeInterval(20), now: { MailPeekTests.now })
+        #expect(zh.title == "Office computer" && zh.body == "发来了结果")
+    }
+
+    @Test func everyFailureEndsInTheGenericText() async throws {
+        let (_, http, store) = try fx.fixture()
+        let url = try files(store, peers: [:])
+        let far = Date().addingTimeInterval(20)
+        // no snapshot at all
+        var o = await NotifyRun.run(snapshotURL: nil, keys: store, http: http, language: "en", deadline: far)
+        #expect(o == .init(title: "ANet Hi", body: "You have new activity", detail: .generic("no_snapshot")))
+        // hub refuses
+        http.status = 401
+        o = await NotifyRun.run(snapshotURL: url, keys: store, http: http, language: "zh-Hans", deadline: far, now: { MailPeekTests.now })
+        #expect(o.body == "有新动态" && o.detail == .generic("hub_401"))
+        // keys removed (sign-out) or never shared
+        try store.wipe()
+        o = await NotifyRun.run(snapshotURL: url, keys: store, http: http, language: "en", deadline: far)
+        #expect(o.detail == .generic("no_keys"))
+        // the phone is locked before first unlock / the build has no keychain group
+        let kc = FakeKeychain(); kc.failWith = errSecInteractionNotAllowed
+        o = await NotifyRun.run(snapshotURL: url, keys: SharedKeyStore(accessGroup: nil, shim: kc.shim), http: http, language: "en", deadline: far)
+        #expect(o.detail == .generic("locked"))
+        kc.failWith = errSecMissingEntitlement
+        o = await NotifyRun.run(snapshotURL: url, keys: SharedKeyStore(accessGroup: nil, shim: kc.shim), http: http, language: "en", deadline: far)
+        #expect(o.detail == .generic("entitlement"))
+    }
+
+    @Test func neverWaitsPastTheBudget() async throws {
+        let (_, _, store) = try fx.fixture()
+        let url = try files(store, peers: [:])
+        let t0 = Date()
+        let o = await NotifyRun.run(snapshotURL: url, keys: store, http: SlowHTTP(), language: "en", deadline: Date().addingTimeInterval(2.5), now: { MailPeekTests.now })
+        #expect(o.detail == .generic("timeout") && o.body == "You have new activity")
+        #expect(Date().timeIntervalSince(t0) < 4)
+    }
+
+    @Test func unknownSenderIsNeverNamed() async throws {
+        let (_, http, store) = try fx.fixture(types: [MessageType.message])
+        let url = try files(store, peers: ["someone-else": "Not this one"])
+        let o = await NotifyRun.run(snapshotURL: url, keys: store, http: http, language: "en", deadline: Date().addingTimeInterval(20), now: { MailPeekTests.now })
+        #expect(o.title == "ANet Hi" && o.body == "You have new activity")
+    }
+}

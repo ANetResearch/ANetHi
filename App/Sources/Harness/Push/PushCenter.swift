@@ -1,0 +1,221 @@
+import ANetNotify
+import Foundation
+import HiCore
+import OSLog
+import UIKit
+
+private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "push")
+
+/// Everything the app does about push, in one place (design 18 section 7.3 items 2, 3, 5): asks iOS for a device token, keeps the push relay
+/// told about it, withdraws it, and carries Live Activity tokens. The registrar, the wake handler and the mirror hold the logic; this class
+/// only decides WHEN, from the owner's switches and the node's state, and never throws at the UI: a phone with no relay works as before.
+///
+/// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `alert` when "Remind me about waiting
+/// messages" is on (the relay then sends visible pushes the extension turns into words), otherwise `wake` (silent, content-free).
+@MainActor
+final class PushCenter {
+    static let shared = PushCenter()
+
+    private let settings: HarnessSettings
+    private let defaults: UserDefaults
+    private var registrar: PushRegistrar?
+    private var running: Task<Void, Never>?
+    private var again = false
+    private var lastReady = false
+    private var asked = false
+    /// Latest result of `reconcile`, for the Background drawer and tests.
+    private(set) var lastOutcome: PushOutcome?
+    private(set) var lastMirror: NotifyMirror.Outcome?
+    var http: any PushHTTP = URLSessionPushHTTP()
+    var mirror: NotifyMirror?
+    /// Replaced by tests: how the OS is asked for a token, and who the node is.
+    var requestToken: @MainActor () -> Void = { UIApplication.shared.registerForRemoteNotifications() }
+    var dropToken: @MainActor () -> Void = { UIApplication.shared.unregisterForRemoteNotifications() }
+    var nodeAccess: @MainActor () -> (access: (any PushNodeAccess)?, node: (any ANetNodeControl)?) = {
+        let p = HarnessHost.shared.parts; return (p?.push, p?.node)
+    }
+
+    init(settings: HarnessSettings = .shared, defaults: UserDefaults = .standard) { self.settings = settings; self.defaults = defaults }
+
+    // MARK: state
+
+    private enum Key { static let token = "push.token", laStart = "push.laStart" }
+
+    var tokenHex: String? {
+        #if DEBUG
+        if let t = HarnessSettings.launchArgument("-HiPushToken"), t.range(of: "^[0-9a-f]{64,200}$", options: .regularExpression) != nil { return t }
+        #endif
+        return defaults.string(forKey: Key.token)
+    }
+
+    var laStartHex: String? { defaults.string(forKey: Key.laStart) }
+
+    var isWanted: Bool { settings.enabled && settings.pushWake }
+    var topics: [String] { settings.remind ? ["alert"] : ["wake"] }
+    /// Live Activities ask for update tokens only when someone is going to use them.
+    var wantsLiveActivityTokens: Bool { isWanted }
+
+    // MARK: OS callbacks (AppDelegate)
+
+    /// Launch: ask for the token again (it can change), but only for a person who asked for pushes. Never prompts.
+    func appLaunched() {
+        guard isWanted else { return }
+        requestToken()
+        reconcileLater()
+    }
+
+    func tokenArrived(_ data: Data) {
+        let hex = PushHex.encode(data)
+        let changed = defaults.string(forKey: Key.token) != hex
+        defaults.set(hex, forKey: Key.token)
+        pushLog.info("push token received tag=\(PushLog.tag(hex), privacy: .public) changed=\(changed, privacy: .public)")
+        reconcileLater(force: changed)
+    }
+
+    func registrationFailed(_ error: Error) {
+        // The code only: the localized text of this error can carry the bundle id and the environment, nothing secret, but also nothing useful.
+        pushLog.error("push registration failed code=\((error as NSError).code, privacy: .public)")
+    }
+
+    // MARK: switches
+
+    /// "Wake this phone when messages arrive" or "Remind me..." changed.
+    func settingsChanged() {
+        if isWanted { requestToken(); reconcileLater(force: true) }
+        else { featureOff() }
+    }
+
+    /// The feature is off, the hub is forgotten or the node is switched off: withdraw from the relay, drop the mirror, tell iOS.
+    func featureOff() {
+        (mirror ?? NotifyMirror.live()).wipe()
+        let (access, _) = nodeAccess()
+        guard let access else { return }
+        let reg = registrarFor(access)
+        Task {
+            let o = await reg.unregister()
+            await MainActor.run { self.lastOutcome = o; if !self.isWanted { self.dropToken() } }
+        }
+    }
+
+    /// Before the hub is forgotten or the identity is reset: await the withdrawal while the key still exists.
+    func withdrawNow() async {
+        let (access, _) = nodeAccess()
+        (mirror ?? NotifyMirror.live()).wipe()
+        guard let access else { return }
+        lastOutcome = await registrarFor(access).unregister(attempts: 2)
+    }
+
+    // MARK: node events
+
+    /// `NodeModel` saw a new status: the first `.ready` is the moment a registration can succeed (before it the relay does not know us).
+    func nodeStatusChanged(ready: Bool) {
+        defer { lastReady = ready }
+        if ready, !lastReady, isWanted { reconcileLater() }
+    }
+
+    /// After every wake (foreground tick excluded): keep the mirror and the registration current without extra work when nothing changed.
+    func wakeFinished(background: Bool) {
+        guard isWanted else { return }
+        reconcileLater(background: background)
+    }
+
+    func becameActive() {
+        guard isWanted else { return }
+        requestToken()
+        reconcileLater()
+    }
+
+    // MARK: Live Activities
+
+    func liveActivityToken(runID: String, token: Data, ttl: Int) {
+        guard isWanted else { return }
+        let hex = PushHex.encode(token)
+        Task {
+            guard let (reg, ctx) = await self.registrarAndContext() else { return }
+            _ = await reg.liveActivity(runID: runID, tokenHex: hex, ttl: ttl, endpoint: ctx.endpoint, aid: ctx.aid)
+        }
+    }
+
+    func liveActivityEnded(runID: String) {
+        guard isWanted else { return }
+        Task {
+            guard let (reg, ctx) = await self.registrarAndContext() else { return }
+            _ = await reg.liveActivity(runID: runID, tokenHex: nil, ttl: 0, endpoint: ctx.endpoint, aid: ctx.aid)
+        }
+    }
+
+    func pushToStartToken(_ token: Data) {
+        let hex = PushHex.encode(token)
+        guard defaults.string(forKey: Key.laStart) != hex else { return }
+        defaults.set(hex, forKey: Key.laStart)
+        if isWanted { reconcileLater() }
+    }
+
+    // MARK: reconcile
+
+    struct Context { var aid: String; var endpoint: PushEndpoint; var keyStateSeq: UInt64; var peers: [String: String]; var hubURL: URL; var hubAID: String }
+
+    private func registrarFor(_ access: any PushNodeAccess) -> PushRegistrar {
+        if let registrar { return registrar }
+        let r = PushRegistrar(node: access, http: http, store: DefaultsPushState(defaults: defaults), log: { line in
+            pushLog.info("\(line, privacy: .public)")
+            #if DEBUG
+            print("PUSH " + line)
+            #endif
+        })
+        registrar = r
+        return r
+    }
+
+    /// nil while the node is not joined (state != ready), has no hub, or push is off in this build.
+    private func context() async -> Context? {
+        let (access, node) = nodeAccess()
+        guard let access, let node else { return nil }
+        let st = await node.status()
+        guard case .ready = st.state, let aid = st.aid, let hub = st.hubURL, let hubAID = st.hubAID,
+              let ep = PushEndpoint.resolve(hubURL: hub), let tip = await access.identityTip(), tip.aid == aid else { return nil }
+        let peers = await node.peers().filter { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) }
+        return Context(aid: aid, endpoint: ep, keyStateSeq: tip.keyStateSeq, peers: Dictionary(peers.map { ($0.aid, $0.name) }, uniquingKeysWith: { a, _ in a }),
+                       hubURL: hub, hubAID: hubAID)
+    }
+
+    private func registrarAndContext() async -> (PushRegistrar, Context)? {
+        let (access, _) = nodeAccess()
+        guard let access, let ctx = await context() else { return nil }
+        return (registrarFor(access), ctx)
+    }
+
+    func reconcileLater(force: Bool = false, background: Bool = false) {
+        guard running == nil else { again = true; forceNext = forceNext || force; return }
+        running = Task { [weak self] in
+            var f = force
+            while let self {
+                await self.reconcile(force: f, background: background)
+                if !self.again { break }
+                self.again = false; f = self.forceNext; self.forceNext = false
+            }
+            self?.running = nil
+        }
+    }
+    private var forceNext = false
+
+    /// One pass. Safe to call at any time and from tests (`await`).
+    func reconcile(force: Bool = false, background: Bool = false) async {
+        let (access, _) = nodeAccess()
+        guard let access else { return }
+        let reg = registrarFor(access)
+        guard isWanted else { lastOutcome = await reg.apply(nil); return }
+        guard let token = tokenHex else { requestTokenOnce(); lastOutcome = .deferred("no_token"); return }
+        guard let ctx = await context() else { lastOutcome = .deferred("not_ready"); return }
+        let desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
+        lastOutcome = await reg.apply(desired, force: force, attempts: background ? PushRegistrar.backgroundAttempts : PushRegistrar.backoff.count + 1)
+        if settings.remind {
+            let m = mirror ?? NotifyMirror.live()
+            lastMirror = m.sync(NotifySnapshot(aid: ctx.aid, hubURL: ctx.hubURL.absoluteString, hubAID: ctx.hubAID, keyStateSeq: ctx.keyStateSeq, peers: ctx.peers))
+        } else {
+            (mirror ?? NotifyMirror.live()).wipe(); lastMirror = nil
+        }
+    }
+
+    private func requestTokenOnce() { guard !asked else { return }; asked = true; requestToken() }
+}

@@ -6,6 +6,8 @@ public struct NotifyPlan: Equatable, Sendable {
     public enum Body: Equatable, Sendable { case generic, kind(PeekedMessage.Kind), many(Int) }
     public var title: Title
     public var body: Body
+    public init(title: Title, body: Body) { self.title = title; self.body = body }
+    public static let generic = NotifyPlan(title: .app, body: .generic)
 }
 
 public enum NotifyText {
