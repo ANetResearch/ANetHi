@@ -98,6 +98,9 @@ actor PushRegistrar {
     /// Back-off between attempts. Foreground work takes all of them; a wake takes the first `backgroundAttempts`.
     static let backoff: [TimeInterval] = [1, 4, 16, 64, 256]
     static let backgroundAttempts = 2
+    /// A registration the relay refused (`bad_token`, `bad_body`, ...) is not sent again for this long unless something changed or the
+    /// caller forces it: the same request would be refused again, and every wake would otherwise send it.
+    static let refusalHold: TimeInterval = 6 * 3600
 
     private let node: any PushNodeAccess
     private let http: any PushHTTP
@@ -107,6 +110,7 @@ actor PushRegistrar {
     private let log: @Sendable (String) -> Void
     private var generation = 0
     private var laTokens: [String: (hex: String, ttl: Int)] = [:]
+    private var refused: (fingerprint: String, at: Date)?
 
     init(node: any PushNodeAccess, http: any PushHTTP = URLSessionPushHTTP(), store: any PushStateStore = DefaultsPushState(),
          sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
@@ -118,8 +122,14 @@ actor PushRegistrar {
 
     static func body(for d: PushDesired) -> [UInt8] {
         var o: [String: Any] = ["aid": d.aid, "apns_token": d.tokenHex, "env": d.env.rawValue, "topics": d.topics]
-        if let la = d.laStartHex { o["la_start_token"] = la }
+        if let la = d.laStartHex, validToken(la) { o["la_start_token"] = la }      // an unusable Live Activity token never costs the wake
         return json(o)
+    }
+
+    /// The relay's rule for any APNs token (server/push internal/store ValidToken): lower-case hex, even length, 64 to 512 characters.
+    /// (A relay older than that took 200 at most; a simulator's push-to-start token is 256: see the fallback in `apply`.)
+    static func validToken(_ s: String) -> Bool {
+        s.count >= 64 && s.count <= 512 && s.count % 2 == 0 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) }
     }
 
     static func json(_ o: [String: Any]) -> [UInt8] {
@@ -141,15 +151,31 @@ actor PushRegistrar {
         }
         let fp = Self.fingerprint(d)
         if let r = store.record(), !force, r.fingerprint == fp, now().timeIntervalSince(r.at) < Self.refreshEvery { return .unchanged }
+        if !force, let r = refused, r.fingerprint == fp, now().timeIntervalSince(r.at) < Self.refusalHold { return .refused("held") }
+        guard Self.validToken(d.tokenHex) else {
+            refused = (fp, now())
+            log("push register refused(token_shape) token=\(PushLog.tag(d.tokenHex)) len=\(d.tokenHex.count)")
+            return .refused("token_shape")
+        }
         // A different origin or AID than before: the old registration is withdrawn first (best effort), so one install is registered once.
         if let r = store.record(), r.origin != d.endpoint.origin.absoluteString || r.aid != d.aid { _ = await withdraw(r, mine: mine, attempts: 1) }
-        let outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: d), mine: mine, attempts: attempts)
+        var outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: d), mine: mine, attempts: attempts)
+        if outcome == .refused("bad_token"), let la = d.laStartHex, Self.validToken(la) {
+            // The device token was fine but the Live Activity token was not, for this relay: register for the wake without it rather than
+            // not at all. The fingerprint stays the full one, so this is tried again only when something changes or a day has passed.
+            log("push register retry without la_start_token la_len=\(la.count)")
+            var bare = d; bare.laStartHex = nil
+            outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: bare), mine: mine, attempts: attempts)
+        }
         if outcome == .registered {
             store.save(PushRecord(fingerprint: fp, at: now(), origin: d.endpoint.origin.absoluteString, aid: d.aid, tokenHex: d.tokenHex))
+            refused = nil
             log("push registered token=\(PushLog.tag(d.tokenHex)) env=\(d.env.rawValue) topics=\(d.topics.joined(separator: ","))")
             await flushLiveActivities(endpoint: d.endpoint, aid: d.aid, mine: mine)
         } else {
-            log("push register \(outcome) token=\(PushLog.tag(d.tokenHex))")
+            if case .refused = outcome { refused = (fp, now()) }
+            // Lengths are not secret and say at once whether a token has the shape the relay accepts.
+            log("push register \(outcome) token=\(PushLog.tag(d.tokenHex)) len=\(d.tokenHex.count) la_len=\(d.laStartHex?.count ?? 0)")
         }
         return outcome
     }
