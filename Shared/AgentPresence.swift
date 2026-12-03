@@ -135,6 +135,9 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
         var risk: Int
         /// How many other unfinished runs exist besides the one shown (D6: one activity for the agent). nil / 0 = none.
         var others: Int?
+        /// Two-tap Stop (doc 17 s7.4): the first tap arms it and the card says "Tap again to stop" for a few seconds. nil / false = not armed.
+        /// Optional so a card started by an older build still decodes.
+        var stopArmed: Bool?
 
         struct Progress: Codable, Hashable, Sendable {
             var done: Int
@@ -145,7 +148,8 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
         }
 
         init(state: PresenceState, taskTitle: String, stepLine: String = "", progress: Progress? = nil, place: PresencePlace = .phone,
-             runID: String, updatedAt: Date = Date(), controls: PresenceControls = .all, approvalID: String? = nil, risk: Int = 0, others: Int = 0) {
+             runID: String, updatedAt: Date = Date(), controls: PresenceControls = .all, approvalID: String? = nil, risk: Int = 0, others: Int = 0,
+             stopArmed: Bool = false) {
             self.state = state
             self.taskTitle = PresenceLimits.clip(taskTitle, PresenceLimits.taskTitle, bytes: 200)
             self.stepLine = PresenceLimits.clip(stepLine, PresenceLimits.stepLine, bytes: 300)
@@ -157,7 +161,11 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
             self.approvalID = approvalID.map { PresenceLimits.clip($0, PresenceLimits.approvalID, bytes: 64) }
             self.risk = risk
             self.others = others > 0 ? min(others, 99) : nil
+            self.stopArmed = stopArmed ? true : nil
         }
+
+        /// The first Stop tap happened; the next one stops the run.
+        var isStopArmed: Bool { stopArmed == true && visibleControls.contains(.stop) }
 
         /// Other unfinished runs, 0 when none.
         var othersCount: Int { others ?? 0 }
@@ -187,13 +195,22 @@ protocol AgentPresenceControlling: AnyObject {
     func pause(runID: String) async -> Bool
     func resume(runID: String) async -> Bool
     func stop(runID: String) async -> Bool
+    /// First tap on Stop (doc 17 s7.4): the card asks for a second tap for `PresenceStopArm.window` seconds, then disarms. Returns false for a
+    /// run that is gone or already finished. The call returns when the window is over (it keeps the process alive that long).
+    func armStop(runID: String) async -> Bool
     /// Lock Screen "Allow once" / "Deny" on a needs-attention card. `allowOnce` honours Settings > Agents > "Allow once from the Lock Screen"
     /// and never approves risk 2 and above; `deny` is always allowed (it only makes the agent do less).
     func allowOnce(approvalID: String) async -> Bool
     func deny(approvalID: String) async -> Bool
 }
 
+/// How long the armed Stop waits for the second tap.
+nonisolated enum PresenceStopArm {
+    static let window: TimeInterval = 5
+}
+
 extension AgentPresenceControlling {
+    func armStop(runID: String) async -> Bool { false }
     func allowOnce(approvalID: String) async -> Bool { false }
     func deny(approvalID: String) async -> Bool { false }
 }

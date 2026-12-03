@@ -9,7 +9,8 @@ import UIKit
 ///
 /// - Pause: durable, takes effect at the next safe point; the call waits (bounded) for the tool call in flight to settle, then quiesces.
 /// - Resume: the intent opens the app (a continued task can only start from a foreground app); `onResume` asks for one.
-/// - Stop: `abort`; finished steps stay.
+/// - Stop: two taps on the card (doc 17 s7.4). The first (`armStop`) only arms the button for `PresenceStopArm.window` seconds; the second is
+///   `stop` = `abort`; finished steps stay. The arm call itself lasts the window, so the card is disarmed again even in the background.
 /// - Allow once: only when Settings > Agents allows it AND the approval's risk is 0 or 1, whatever the card showed. Deny is always allowed.
 @MainActor
 final class PresenceController: AgentPresenceControlling {
@@ -24,6 +25,10 @@ final class PresenceController: AgentPresenceControlling {
         var decide: (_ approvalID: String, _ allow: Bool) async -> Bool
         /// The owner pressed Resume (the app is coming to the foreground): the place to start a continued task again.
         var onResume: (String) -> Void = { _ in }
+        /// The card's armed Stop (the bridge): returns a token, nil when the run cannot be stopped from the card.
+        var arm: (_ status: RunStatus) -> Int? = { _ in nil }
+        var disarm: (_ token: Int) -> Void = { _ in }
+        var armWindow: TimeInterval = PresenceStopArm.window
         /// How long a background control call may keep the kernel going.
         var budget: TimeInterval = 20
         var pollEvery: TimeInterval = 0.25
@@ -50,6 +55,14 @@ final class PresenceController: AgentPresenceControlling {
             await settle()
         }
         return ok
+    }
+
+    func armStop(runID: String) async -> Bool {
+        guard let c = env.control(), let s = await c.status(of: HarnessRunID(raw: runID)), !s.isFinished else { return false }
+        guard let token = env.arm(s) else { return false }
+        await env.sleep(env.armWindow)
+        env.disarm(token)
+        return true
     }
 
     func stop(runID: String) async -> Bool {
@@ -102,6 +115,8 @@ extension PresenceController {
                 let o = await host.kernelHub().resolve(id, allow ? .allow : .deny, scope: .once, channel: .remoteSurface)
                 return o.isApplied
             },
-            onResume: { run in HarnessLifecycle.shared.runResumed(run) }))
+            onResume: { run in HarnessLifecycle.shared.runResumed(run) },
+            arm: { s in PresenceBridge.shared.armStop(s) },
+            disarm: { token in PresenceBridge.shared.disarmStop(token: token) }))
     }
 }

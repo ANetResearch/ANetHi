@@ -6,9 +6,10 @@ import Observation
 ///
 /// The decision is `DelegationPolicy.decide` (pure, HiCore); this class only builds its input from what the app knows and acts on the answer:
 /// - `suspend`: nothing to do, the journal keeps the run (the Live Activity already says "Continues when iOS allows").
-/// - `delegate(askFirst: true)` (Settings: "Ask each time"): an `offer` that Home shows as a question when the app is on screen.
-/// - Accepting calls the hand-off. **The hand-off does not exist yet** (`UnavailableHandoff`): it says so, plainly, and the run stays on this phone.
-///   Nothing is sent to a computer, nothing is claimed.
+/// - `delegate(askFirst: true)` (Settings: "Ask"): an `offer` that Home shows as a question when the app is on screen, ONLY when a hand-off
+///   exists (`handoffAvailable`). **It does not exist yet**, so today no question is ever asked: asking "Continue on your computer?" and then
+///   answering "not available" would pretend. The decision is still made and recorded (`decisions`), so the day the hand-off exists the
+///   question appears without other changes. Settings says plainly that it is not available yet. Nothing is sent to a computer, nothing is claimed.
 ///
 /// What is left for the real hand-off (doc 17 s6 "Mechanics", gaps G3, G5): a handoff API on the node (task with the goal and a privacy-checked
 /// checkpoint summary), a park on `task:<ix>` plus a tool or wake that waits for it, and phone-only metadata on `HiTool` instead of the name list below.
@@ -32,6 +33,8 @@ final class DelegationCoordinator {
         /// Names of the tools this run has called so far.
         var toolsUsed: (String) -> [String] = { _ in [] }
         var handoff: (_ runID: String) async -> HandoffResult = { _ in .unavailable }
+        /// A hand-off to a computer exists. Until it does, no offer is made (see the type's comment).
+        var handoffAvailable: () -> Bool = { false }
         /// Says something short to the owner (a toast).
         var say: (String) -> Void = { _ in }
     }
@@ -90,7 +93,7 @@ final class DelegationCoordinator {
             case .suspend(_, let retry):
                 if retry { retryAtBoundary.insert(s.run.raw) }
             case .delegate(let askFirst):
-                guard askFirst, offer == nil, !declined.contains(s.run.raw) else { continue }
+                guard askFirst, env.handoffAvailable(), offer == nil, !declined.contains(s.run.raw) else { continue }
                 offer = Offer(runID: s.run.raw, computer: env.computerName())
             }
         }

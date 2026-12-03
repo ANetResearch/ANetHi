@@ -90,11 +90,28 @@ extension NoteSession {
         Task { _ = await cancelTask(id) }
     }
 
+    /// run 卡上的 Pause：在下一个安全点停下（正在执行的工具调用做完并记下），之后 Resume 从检查点继续。
+    func pauseRun(_ id: String) {
+        guard let rid = localAgent.run(id)?.runID else { return }
+        HiHaptics.impactLight()
+        Task { _ = await HiRuntime.shared.presence?.pause(runID: rid.raw) }
+    }
+
     /// 暂停的运行继续（run 卡上的 Resume）。App 在前台：内核直接接着跑；同时再申请一次后台持续处理。
     func resumeRun(_ id: String) {
         guard let rid = localAgent.run(id)?.runID else { return }
         HiHaptics.impactLight()
         Task { _ = await HiRuntime.shared.presence?.resume(runID: rid.raw) }
+    }
+
+    /// 改方向（文档 17 §4 `steer`）：对在做的运行说的话，在下一个回合边界交给它（不打断正在执行的工具调用）。暂停着的运行同时继续：
+    /// 给了新指示就是要它接着做。幂等：同一句话的 requestID 固定，重发不会交两次。
+    @discardableResult
+    func redirectRun(_ id: String, _ text: String) async -> Bool {
+        let wasPaused = localAgent.run(id)?.phase == .paused
+        guard await localAgent.redirect(id, text), let rid = localAgent.run(id)?.runID else { return false }
+        if wasPaused { _ = await HiRuntime.shared.presence?.resume(runID: rid.raw) }
+        return true
     }
 
     /// agent 问了问题：意图路由把 `reply`（Stage 上是 agent 的提问）送到这里。

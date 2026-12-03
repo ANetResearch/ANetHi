@@ -2840,6 +2840,40 @@
         }
       }
     },
+    "settings.agents.allowonce.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Requests are decided in Hi, not on the Lock Screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "请求要在 Hi 里决定，不在锁屏上。"
+          }
+        }
+      }
+    },
+    "settings.agents.allowonce.on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Low-risk requests can be allowed from the Lock Screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "低风险的请求可以在锁屏上允许。"
+          }
+        }
+      }
+    },
     "settings.agents.delegation" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2874,19 +2908,36 @@
         }
       }
     },
+    "settings.agents.delegation.ask.after" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Handing a task to your computer isn't available yet, so tasks still stay on this phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "把任务交给电脑暂时还不能用，所以任务仍留在本机。"
+          }
+        }
+      }
+    },
     "settings.agents.delegation.d" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hand the rest of a task to your computer. Never is the default."
+            "value" : "Hand the rest of a task to your computer when this phone can't keep going. Not available yet: for now every task stays on this phone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "把任务剩下的部分交给你的电脑。默认是从不。"
+            "value" : "手机没法继续时，把任务剩下的部分交给你的电脑。暂时还不能用：现在所有任务都留在本机。"
           }
         }
       }
@@ -2904,6 +2955,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "从不"
+          }
+        }
+      }
+    },
+    "settings.agents.delegation.never.after" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tasks stay on this phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务留在本机。"
           }
         }
       }
@@ -2938,6 +3006,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "关闭时卡片只说 Hi 在处理。靠近手机的人都看得到锁屏。"
+          }
+        }
+      }
+    },
+    "settings.agents.showtask.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Lock Screen card only says Hi is working."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁屏卡片只说 Hi 在处理。"
+          }
+        }
+      }
+    },
+    "settings.agents.showtask.on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The Lock Screen card shows your task."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁屏卡片会显示你的任务。"
           }
         }
       }

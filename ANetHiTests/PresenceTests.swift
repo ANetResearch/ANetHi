@@ -125,7 +125,8 @@ private let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent
         defer { HiRuntime.shared.presence = nil }
         _ = try await PausePresenceIntent(runID: "r1").perform()
         _ = try await ResumePresenceIntent(runID: "r1").perform()
-        _ = try await StopPresenceIntent(runID: "r2").perform()
+        _ = try await StopPresenceIntent(runID: "r2").perform()                 // first tap: only arms (the spy has no armStop: nothing happens)
+        _ = try await StopPresenceIntent(runID: "r2", confirm: true).perform()  // second tap
         #expect(spy.calls == ["pause:r1", "resume:r1", "stop:r2"])
     }
 

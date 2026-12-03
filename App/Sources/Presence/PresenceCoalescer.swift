@@ -2,7 +2,8 @@ import Foundation
 
 /// When to push the next update to the one Live Activity (doc 17 s7.2, s8.4). Pure and clock-free: callers pass `now`, so the rules are unit tests.
 ///
-/// - First content, a different run, a change into or out of needs-attention / paused / waiting / finished, a place change, a changed approval:
+/// - First content, a different run, a change into or out of needs-attention / paused / waiting / finished, a place change, a changed approval,
+///   the Stop button being armed or disarmed:
 ///   sent at once (the owner must not see a stale truth).
 /// - Thinking <-> working <-> delegating flips: only after the new value has held for `flipHold` (a quick tool call must not flicker).
 /// - Step text, progress, the "others" count: at most one update per `stepInterval`.
@@ -48,6 +49,10 @@ nonisolated struct PresenceCoalescer {
         }
         let entersAttention = s.state == .needsAttention && (sent.state != .needsAttention || sent.runID != s.runID)
         let important = s.runID != sent.runID || s.place != sent.place || s.approvalID != sent.approvalID || s.risk != sent.risk
+            || s.isStopArmed != sent.isStopArmed
+            // Paused and waiting say WHY in the step line (Pausing -> Stopped at a safe point, Retrying -> Waiting for the network). Held for
+            // 5 s, a kill in that window left "Pausing" on the card for good (seen in the simulator E2E run).
+            || (s.state == sent.state && (s.state == .paused || s.state == .waiting) && s.stepLine != sent.stepLine)
             || s.state != sent.state && !(Self.isRunningKind(s.state) && Self.isRunningKind(sent.state))
         if important { return .send(s, alert: entersAttention) }
 

@@ -287,6 +287,11 @@ final class SessionIntentEnvironment: IntentEnvironment {
         return await s.answerRun(id, text)
     }
 
+    func redirectRun(_ id: String, _ text: String) async -> Bool {
+        guard let s = session else { return false }
+        return await s.redirectRun(id, text)
+    }
+
     func focusApproval(_ id: String, preselect: AffirmLabel?) {
         guard let s = session else { return }
         s.stage.approvalPreselect = preselect.map { StageState.ApprovalPreselect(id: id, choice: $0) }

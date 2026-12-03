@@ -54,10 +54,14 @@ struct RunStage: View {
 
     @ViewBuilder private var paused: some View {
         HiStageText(run.task, size: .m, muted: true)
-        HiMetaText(V4.home("presence.step.paused"))
+        HiMetaText(run.step.map(V4.render) ?? V4.home("presence.step.paused"))
+            .contentTransition(.opacity)
+            .accessibilityIdentifier("run.paused.step")
         HStack(spacing: 12) {
             ShButton(V4.home("run.resume"), variant: .default, size: .sm) { session.resumeRun(run.id) }
+                .accessibilityIdentifier("run.resume")
             ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
+                .accessibilityIdentifier("run.stop")
         }
     }
 
@@ -67,7 +71,13 @@ struct RunStage: View {
         HiStageText(run.task, size: .m)
         VStack(alignment: .leading, spacing: 16) {
             if let s = run.step { StepLine(text: V4.render(s)) }
-            ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
+            // Pause stops at the next safe point and keeps everything done (doc 17 s4); Stop ends the task. Pause first: it is the reversible one.
+            HStack(spacing: 12) {
+                ShButton(V4.home("run.pause"), variant: .outline, size: .sm) { session.pauseRun(run.id) }
+                    .accessibilityIdentifier("run.pause")
+                ShButton(V4.home("run.stop"), variant: .ghost, size: .sm) { session.stopRun(run.id) }
+                    .accessibilityIdentifier("run.stop")
+            }
         }
     }
 

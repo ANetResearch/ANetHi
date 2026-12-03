@@ -110,7 +110,9 @@ public enum StreamProjector {
         let original = m.assets.first { $0.role == .original }
         switch m.kind {
         case .text:
-            let userText = m.userText ?? ""
+            // A note the agent saved (`capture_note`) has its words in `contentText` (agent text is data, never the owner's own words), and no
+            // `userText`: without this fallback it showed as an empty line in the stream and "Kept:" with nothing after it in the Trace.
+            let userText = m.userText ?? (m.entry == .agent ? (m.contentText ?? m.title ?? "") : "")
             let rewrite = (ins.annotations[m.id] ?? []).last { $0.kind == .rewrite && $0.state != .dismissed }
             let text = rewrite?.text ?? userText
             let truncated = text.count > 2000

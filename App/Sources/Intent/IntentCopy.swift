@@ -61,6 +61,7 @@ enum IntentCopy {
             }
         case .approval: return .home("intent.out.approval")
         case .answered: return .home("intent.out.answered")
+        case .redirected: return .home("intent.out.redirected")
         case .followUp: return .home("intent.out.followup")
         case .amended: return .home("intent.out.amended")
         case .command(let c):
@@ -79,6 +80,7 @@ enum IntentCopy {
         case .todo: .remind
         case .asking: .ask
         case .answering, .followUp, .answered, .notCommand: .chat
+        case .redirected: .taskRunning
         case .task(let r): r == .phone ? .taskRunning : .taskQueued
         case .approval: .approval
         case .command, .undone, .nothingToUndo: .command

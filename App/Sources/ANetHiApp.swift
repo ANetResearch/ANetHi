@@ -31,6 +31,9 @@ struct ANetHiApp: App {
                     #endif
                 }
                 .onOpenURL { url in
+                    #if DEBUG
+                    if DebugNetFault.handle(url) { return }
+                    #endif
                     // anethi://note → 键盘聚焦（控制中心「快速写」）；hi://run/<id> → 首页，该运行的卡占 Stage（Live Activity 点按）。
                     if let link = AppDeepLink.parse(url) { model.open(link) }
                 }
@@ -50,7 +53,9 @@ struct ANetHiApp: App {
             PresenceGallery()
         } else if SystemSurfacesGallery.requested {     // WP6 系统表面预览
             SystemSurfacesGallery()
-        } else { HiView() }
+        } else {
+            HiView().overlay(alignment: .top) { if PresenceMirror.requested { PresenceMirror().padding(.top, 54) } }
+        }
         #else
         HiView()
         #endif

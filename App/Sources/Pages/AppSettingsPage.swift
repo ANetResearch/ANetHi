@@ -98,26 +98,19 @@ struct AppSettingsPage: View {
         Binding(get: { value(k) == on }, set: { set(k, to: $0 ? on : off) })
     }
 
-    // MARK: Agents（文档 17 §12.1：锁屏上允许一次 / 锁屏显示任务 / 委派）
-
-    private func agentFlag(get: @escaping () -> Bool, set: @escaping (Bool) -> Void) -> Binding<Bool> {
-        Binding(get: { _ = rev; return get() }, set: { set($0); rev += 1; PresenceBridge.shared.settingsChanged() })
-    }
+    // MARK: Agents（文档 17 §12.1：锁屏上允许一次 / 锁屏显示任务 / 委派）。和其余设置一样走账本：SETTING 条 + Toast `Saved · Undo`。
 
     private var agents: some View {
-        let p = PresenceSettings.shared
-        return SettingsGroup(V4.pages("settings.agents")) {
-            SettingsSwitch(label: V4.pages("settings.agents.allowonce"), description: V4.pages("settings.agents.allowonce.d"),
-                           isOn: agentFlag(get: { p.allowOnceFromLockScreen }, set: { p.allowOnceFromLockScreen = $0 }))
+        SettingsGroup(V4.pages("settings.agents")) {
+            SettingsSwitch(label: V4.pages("settings.agents.allowonce"), description: V4.pages("settings.agents.allowonce.d"), isOn: flag(.agentAllowOnce))
             ShSeparator()
-            SettingsSwitch(label: V4.pages("settings.agents.showtask"), description: V4.pages("settings.agents.showtask.d"),
-                           isOn: agentFlag(get: { p.showTaskOnLockScreen }, set: { p.showTaskOnLockScreen = $0 }))
+            SettingsSwitch(label: V4.pages("settings.agents.showtask"), description: V4.pages("settings.agents.showtask.d"), isOn: flag(.agentShowTask))
             ShSeparator()
             VStack(alignment: .leading, spacing: 8) {
                 ShFieldLabel(V4.pages("settings.agents.delegation"))
-                ShToggleGroup(selection: Binding(get: { _ = rev; return p.delegation }, set: { p.delegation = $0; rev += 1 }),
-                              items: [(DelegationInput.OwnerPolicy.never, V4.pages("settings.agents.delegation.never"), nil),
-                                      (DelegationInput.OwnerPolicy.ask, V4.pages("settings.agents.delegation.ask"), nil)],
+                ShToggleGroup(selection: Binding(get: { value(.agentDelegation) }, set: { set(.agentDelegation, to: $0) }),
+                              items: [("never", V4.pages("settings.agents.delegation.never"), nil),
+                                      ("ask", V4.pages("settings.agents.delegation.ask"), nil)],
                               variant: .outline, size: .sm)
                 Text(V4.pages("settings.agents.delegation.d")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }

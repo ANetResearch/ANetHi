@@ -191,6 +191,13 @@ func ms(_ body: () async throws -> Void) async rethrows -> Double {
         #expect(chain.contains { if case .cluster(let c) = $0 { return c.members.count == 4 }; return false })
     }
 
+    @Test func aNoteTheAgentSavedShowsItsWords() {
+        let m = MemoryItem(id: "mem_a", kind: .text, capturedAt: fixedNow.addingTimeInterval(-86_400 + 60), entry: .agent, title: "Weekly plan",
+                           contentText: "The weekly plan is ready", sourceApp: "hi-agent", status: .ready)
+        let out = project([m])
+        #expect(out.contains { if case .line(let l) = $0 { return l.text == "The weekly plan is ready" }; return false }, "not an empty line")
+    }
+
     @Test func pinnedAndFailedNeverStack() {
         var ctx = ProjectionContext(calendar: utc, now: fixedNow); ctx.pins = ["b"]
         let out = project([shot("a", 0), shot("b", 1), shot("c", 2)], ctx: ctx)

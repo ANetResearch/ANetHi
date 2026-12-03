@@ -13,6 +13,8 @@ public enum ReplyTarget: Sendable, Equatable {
     case approval(String)
     /// 本机 agent 停在 `ask` 上的那次运行（任务 id）。
     case agentAsk(String)
+    /// 本机 agent 正在做（或暂停着）的那次运行（任务 id）：回复 = 改方向（`steer`，文档 17 §4），在下一个回合边界交给它。
+    case run(String)
     /// Ask 的回答（条 id）：回复 = 同一线程的追问。
     case answer(String)
     /// 对话回答（chat id）。
@@ -74,7 +76,7 @@ public enum StageMapper {
         case .run(let r):
             switch r.phase {
             // 暂停的运行仍占着 Stage：规格 §4 没有单独的 paused，按"任务在跑"算（"继续"之类的接话走 reply）。
-            case .working, .waiting, .paused: return StageSnapshot(kind: .taskRunning, since: since)
+            case .working, .waiting, .paused: return StageSnapshot(kind: .taskRunning, since: since, target: .run(r.id))
             case .asking: return StageSnapshot(kind: .agentAsk, since: since, target: .agentAsk(r.id))
             case .done, .failed, .stopped: return StageSnapshot(kind: .taskDone, since: since)
             }

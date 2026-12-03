@@ -45,10 +45,16 @@ nonisolated enum PresenceMapper {
         var allowOnceFromLockScreen = true
         /// Risk (0 low, 1 medium, 2 high) of a waiting approval; nil when unknown.
         var approvalRisk: (String) -> Int? = { _ in nil }
+        /// The run whose Stop was tapped once and waits for the second tap (doc 17 s7.4).
+        var stopArmedRun: String?
         var now = Date()
     }
 
     static func appState(_ p: HiCore.PresenceState) -> PresenceState { PresenceState(rawValue: p.rawValue) ?? .waiting }
+
+    static func queuedInForeground(_ s: RunStatus, _ c: Context) -> Bool {
+        s.presence == .waiting && s.step == .queued && c.place == .localForeground && !c.networkLost
+    }
 
     /// What the card says for `s`. `others` = other unfinished runs.
     static func content(for s: RunStatus, others: Int, _ c: Context) -> AgentPresenceAttributes.ContentState {
@@ -56,22 +62,29 @@ nonisolated enum PresenceMapper {
         // The place is honest first: when nothing executes here any more, the card must not say "working".
         let suspended = c.place == .suspendedCheckpointed
         if suspended, state.isRunning { state = .waiting }
+        // Queued while the app is on screen means "about to be driven" (autoStart picks it up within milliseconds): saying "Waiting to
+        // continue" for that blink made the card flap waiting / thinking at every start and resume.
+        if Self.queuedInForeground(s, c) { state = .thinking }
 
         var approval: String?, risk = 0
         if s.presence == .needsAttention, case .approval(let id) = s.step, c.allowOnceFromLockScreen, let r = c.approvalRisk(id) {
             approval = id; risk = r
         }
-        let progress: AgentPresenceAttributes.ContentState.Progress? = (s.progress.done > 0 || s.isFinished)
+        // A failed run gets no bar: its "planned" equals "done" at the end, and a full bar reads as success.
+        let progress: AgentPresenceAttributes.ContentState.Progress? = s.presence == .failed ? nil : (s.progress.done > 0 || s.isFinished)
             ? .init(done: s.progress.done, total: max(s.progress.planned, s.progress.done)) : nil
-        let place: PresencePlace = {
-            if s.presence == .delegating { return PlaceTracker.presencePlace(.delegatedRemote, computer: c.computerName) }
-            return PlaceTracker.presencePlace(c.place, computer: c.computerName)
-        }()
+        // Where code runs, not where the task is headed: `send_task` is executed by this phone (it drafts a task for the computer), and no
+        // hand-off exists yet (G3), so a delegating run is still "On this iPhone". `delegatedRemote` is shown only once the place really is remote.
+        let place = PlaceTracker.presencePlace(c.place, computer: c.computerName)
+        // The badge already says Thinking; "Working on your task / Working on it" said the same thing twice.
+        // Same for a finished run: "Your task is done / Done".
+        let thinkingOnly = (state == .thinking && (s.step == .model || Self.queuedInForeground(s, c))) || s.step == .finished(.done)
         return AgentPresenceAttributes.ContentState(
             state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
-            stepLine: PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
+            stepLine: thinkingOnly ? "" : PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
             progress: progress, place: place, runID: s.run.raw, updatedAt: c.now,
-            controls: .all, approvalID: approval, risk: risk, others: others)
+            controls: .all, approvalID: approval, risk: risk, others: others,
+            stopArmed: c.stopArmedRun == s.run.raw && !s.isFinished)
     }
 }
 
@@ -103,7 +116,8 @@ nonisolated enum PresenceCopy {
         switch s.step {
         case .model: return "run.step.think"
         case .tool(let name): return RunStepNames.keys[name].map { "run.step." + $0 } ?? "run.step.think"
-        case .delegate: return "presence.step.delegate"
+        // The only delegating step today is the `send_task` tool: say what it does (drafts and sends a task to the computer through the hub).
+        case .delegate(let name): return RunStepNames.keys[name].map { "run.step." + $0 } ?? "presence.step.delegate"
         case .approval: return "run.step.approval"
         case .question: return "presence.step.question"
         case .paused: return s.stopping ? "presence.step.pausing" : "presence.step.paused"
