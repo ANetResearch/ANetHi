@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # 把端侧模型取到仓库根的 Models/（gitignored）。目前只有 Jev 意图模型：Models/HiIntent/{HiIntent.mlpackage, tokenizer.json, jev.json}。
-# 用法：scripts/fetch-models.sh [变体目录名]      缺省 HiIntent；也可 HiIntent-gemma3-c10 / HiIntent-qwen3-c4（Qwen 变体需要另一种分词器，目前 App 不支持）
+# 用法：scripts/fetch-models.sh [变体目录名]      缺省 HiIntent（发货版：Gemma-3-270M 10 层 int8）；也可 HiIntent-gemma3-c6（更小的 6 层）/ HiIntent-qwen3-c4（Qwen 变体需要另一种分词器，目前 App 不支持）
 # 来源：$HI_MODELS_SRC（缺省 /data/projs/anet-ios-models）。模型由 tools/jev 训练，不进 git。
 # 之后：App 构建会把 Models/HiIntent 打进 bundle（project.yml 的可选目录）；scripts/mac.sh sync 会把它带到 Mac。没有它 App 照常构建、意图判别回退到规则。
 set -euo pipefail
@@ -26,4 +26,8 @@ if h.hexdigest() != want:
 PY
 mkdir -p "$DST"
 rsync -a --delete "$SRC/HiIntent.mlpackage" "$SRC/tokenizer.json" "$SRC/jev.json" "$DST/"
+# Gemma Terms of Use 3.1：随模型分发必须附 Notice 文本、条款全文和使用政策（唯一来源 tools/jev/legal，进 bundle 的 HiIntent/ 目录）。
+if grep -qi '"licence": *"Gemma' "$DST/jev.json"; then
+  cp "$ROOT"/tools/jev/legal/NOTICE.txt "$ROOT"/tools/jev/legal/GEMMA-TERMS-OF-USE.txt "$ROOT"/tools/jev/legal/GEMMA-PROHIBITED-USE-POLICY.txt "$DST/"
+fi
 echo "Models/HiIntent ready ($(du -sh "$DST" | cut -f1)), model sha $(python3 -c 'import json,sys; print(json.load(open(sys.argv[1]))["sha256"]["HiIntent.mlpackage"][:12])' "$DST/jev.json")"

@@ -124,3 +124,28 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
 WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR
 COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM, DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR
 OTHERWISE, ARISING FROM, OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+## Gemma 3 270M（意图判别模型底座，Jev）/ Gemma 3 270M (intent decision model)
+
+Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms
+
+端侧意图判别模型 `HiIntent`（自有训练，闭源权重）是 Google Gemma 3 270M（指令微调版，镜像 `unsloth/gemma-3-270m-it`，原件 `google/gemma-3-270m-it`）的**修改版**，
+按 Gemma Terms of Use 属于 Model Derivative。许可不是 OSI 开源许可，而是 Gemma Terms of Use（允许商用与再分发，条件见下）。
+The on-device intent model `HiIntent` is a **modified** version of Gemma 3 270M (instruction-tuned; mirror `unsloth/gemma-3-270m-it`, original `google/gemma-3-270m-it`):
+the vocabulary was pruned, only the first 10 of 18 transformer layers were kept and fine-tuned (LoRA merged) together with a classification head, and the result was converted to Core ML and quantised to 8 bit.
+It classifies the user's message into one of seven modes; it does not generate text.
+
+- Terms: https://ai.google.dev/gemma/terms （full text in `tools/jev/legal/GEMMA-TERMS-OF-USE.txt`, last modified 2026-04-01 on the page we copied it from）
+- Prohibited Use Policy: https://ai.google.dev/gemma/prohibited_use_policy （full text in `tools/jev/legal/GEMMA-PROHIBITED-USE-POLICY.txt`）
+- Use restriction pass-through (Terms 3.1 / 3.2). Anyone who uses this model, in this app or elsewhere, must not use it, or allow others to use it, for the restricted uses in the Gemma Prohibited Use Policy or in violation of applicable laws. This restriction is part of the app's terms of use.
+- Modified files carry this notice: the files `HiIntent.mlpackage`, `tokenizer.json` and `jev.json` are modified from the original Gemma 3 270M as described above.
+- The model package shipped in the app bundle (`HiIntent/`) carries `NOTICE.txt` (the required one-line notice), `GEMMA-TERMS-OF-USE.txt` and `GEMMA-PROHIBITED-USE-POLICY.txt` next to the weights (assembled from `tools/jev/legal/` by `scripts/fetch-models.sh`).
+- Google claims no rights in the model's outputs; this model's outputs are only class probabilities used inside the app.
+- Gemma and the Google name are Google trademarks; nothing here suggests endorsement by Google.
+
+What the closed-source app must do to comply (summary, not legal advice; the lead should have counsel read the Terms):
+1. Ship the Notice file with the weights (done through the model folder) and give users a copy of the Terms (in-app Licences screen shows the notice and the link; the full text is in the bundle folder).
+2. Put the Prohibited Use Policy restriction into the enforceable terms users accept (the app's Terms of Use / EULA must say users may not use the model in ways the Policy forbids) and tell users the model is subject to it. The in-app Licences screen is notice, not the contract: the Terms of Use itself needs the clause.
+3. Keep the "modified" statement with the files. Do not use Google's name or the Gemma name as the product name or to suggest endorsement.
+4. The app code and the rest of the product stay closed: the Terms apply to the model files (Model Derivatives), not to code that calls them, and permit additional terms that do not conflict with the Terms.
+5. If the model is ever re-trained from Gemma outputs only (distillation) or swapped for another Gemma size, it is a Model Derivative too; re-check the Appendix list of covered models and the version of the Terms on each model update (Google may update Gemma and may restrict use it believes violates the Terms; the Terms can be terminated for breach, which requires deleting all copies).
