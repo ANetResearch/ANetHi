@@ -6,8 +6,9 @@ import OSLog
 /// addon 对齐（shadcn InputGroup）：`.inline` = 与文本同一行（起 / 止）；`.blockEnd` = 文本在上、addon 单独一行在下。
 public enum ShAddonAlign: Sendable { case inline, blockEnd }
 
-/// 三个子视图（起 addon、文本、止 addon）按固定顺序放进来，只在布局里换位置：这样文本框的视图身份在 inline <-> blockEnd
-/// 之间不变（`if expanded { A } else { B }` 会重建 UITextView 并丢第一响应者）。
+/// 三个子视图（起 addon、文本、止 addon，可选第四个：中间的 addon）按固定顺序放进来，只在布局里换位置：这样文本框的视图身份在 inline <-> blockEnd
+/// 之间不变（`if expanded { A } else { B }` 会重建 UITextView 并丢第一响应者）。中间 addon（意图规格 §9 的模式词）只在 `.blockEnd` 那一行里出现：
+/// 夹在起 / 止 addon 之间、靠左，宽度只取剩下的空间；`.inline` 里不占位。
 struct ShInputGroupLayout: Layout {
     var align: ShAddonAlign
     var minHeight: CGFloat
@@ -22,14 +23,20 @@ struct ShInputGroupLayout: Layout {
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let p = plan(width: b.width, subviews)
         subviews[1].place(at: CGPoint(x: b.minX + p.fieldX, y: b.minY), anchor: .topLeading, proposal: .init(width: p.fieldW, height: p.fieldH))
+        let hasMid = subviews.count > 3
         switch align {
         case .inline:
             subviews[0].place(at: CGPoint(x: b.minX, y: b.maxY - inset), anchor: .bottomLeading, proposal: .unspecified)
             subviews[2].place(at: CGPoint(x: b.maxX, y: b.maxY - inset), anchor: .bottomTrailing, proposal: .unspecified)
+            if hasMid { subviews[3].place(at: CGPoint(x: b.minX, y: b.maxY - inset), anchor: .bottomLeading, proposal: .init(width: 0, height: 0)) }
         case .blockEnd:
             let cy = b.maxY - addonRow / 2 - 2
             subviews[0].place(at: CGPoint(x: b.minX, y: cy), anchor: .leading, proposal: .unspecified)
             subviews[2].place(at: CGPoint(x: b.maxX, y: cy), anchor: .trailing, proposal: .unspecified)
+            if hasMid {
+                let s = subviews[0].sizeThatFits(.unspecified), e = subviews[2].sizeThatFits(.unspecified)
+                subviews[3].place(at: CGPoint(x: b.minX + s.width, y: cy), anchor: .leading, proposal: .init(width: max(0, b.width - s.width - e.width), height: nil))
+            }
         }
     }
 
@@ -50,20 +57,21 @@ struct ShInputGroupLayout: Layout {
 
 /// shadcn InputGroup：圆角容器 + 起 / 止 addon + 文本框。composer 用 `.xl`（14），min-h 56。
 /// `ShInputGroup(radius: .xl) { plus } field: { ShTextarea(…) } end: { mic }`；`addon: .blockEnd` 时 addon 落到文本下面一行。
-public struct ShInputGroup<Start: View, Field: View, End: View>: View {
+public struct ShInputGroup<Start: View, Middle: View, Field: View, End: View>: View {
     @Environment(\.colorScheme) private var scheme
     let radius: ShRadius.Kind
     let focused: Bool
     let minHeight: CGFloat
     let addon: ShAddonAlign
     let start: Start
+    let middle: Middle?
     let field: Field
     let end: End
 
     public init(radius: ShRadius.Kind = .xl, focused: Bool = false, minHeight: CGFloat = 56, addon: ShAddonAlign = .inline,
-                @ViewBuilder start: () -> Start, @ViewBuilder field: () -> Field, @ViewBuilder end: () -> End) {
+                @ViewBuilder start: () -> Start, @ViewBuilder middle: () -> Middle, @ViewBuilder field: () -> Field, @ViewBuilder end: () -> End) {
         self.radius = radius; self.focused = focused; self.minHeight = minHeight; self.addon = addon
-        self.start = start(); self.field = field(); self.end = end()
+        self.start = start(); self.middle = middle(); self.field = field(); self.end = end()
     }
 
     public var body: some View {
@@ -73,6 +81,12 @@ public struct ShInputGroup<Start: View, Field: View, End: View>: View {
             start.zIndex(1)
             field
             end.zIndex(1)
+            if let middle {
+                middle.zIndex(1)
+                    .opacity(addon == .blockEnd ? 1 : 0)
+                    .allowsHitTesting(addon == .blockEnd)
+                    .accessibilityHidden(addon != .blockEnd)
+            }
         }
         .padding(.horizontal, 4)
         .background { shape.fill(scheme == .dark ? Color.sh.input.opacity(0.3) : Color.sh.background).shShadow(.xs) }
@@ -83,9 +97,16 @@ public struct ShInputGroup<Start: View, Field: View, End: View>: View {
     }
 }
 
-public extension ShInputGroup where Start == EmptyView, End == EmptyView {
+public extension ShInputGroup where Start == EmptyView, Middle == EmptyView, End == EmptyView {
     init(radius: ShRadius.Kind = .md, focused: Bool = false, minHeight: CGFloat = 44, @ViewBuilder content: () -> Field) {
-        self.init(radius: radius, focused: focused, minHeight: minHeight, start: { EmptyView() }, field: content, end: { EmptyView() })
+        self.init(radius: radius, focused: focused, minHeight: minHeight, start: { EmptyView() }, middle: { EmptyView() }, field: content, end: { EmptyView() })
+    }
+}
+
+public extension ShInputGroup where Middle == EmptyView {
+    init(radius: ShRadius.Kind = .xl, focused: Bool = false, minHeight: CGFloat = 56, addon: ShAddonAlign = .inline,
+         @ViewBuilder start: () -> Start, @ViewBuilder field: () -> Field, @ViewBuilder end: () -> End) {
+        self.init(radius: radius, focused: focused, minHeight: minHeight, addon: addon, start: start, middle: { EmptyView() }, field: field, end: end)
     }
 }
 

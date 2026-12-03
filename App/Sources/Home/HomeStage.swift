@@ -1,5 +1,6 @@
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 
 /// UX v4 Home：Stage + Trace + Composer（**WP2 拥有**；`init(session:)` 签名冻结）。
@@ -60,24 +61,41 @@ struct HomeStage: View {
 
     // MARK: Trace（唯一的一行过去）
 
+    /// 发送刚发生了什么（意图规格 8.4）：说成话；5 秒内带一个 `Change`。没有流条目的结果（对话 / 命令…）在窗口之后也留作这一行，直到下一次发送。
+    private var outcomeTrace: TraceItem? { session.router.traceOutcome.flatMap(IntentCopy.trace(for:)) }
+
     @ViewBuilder private var traceRow: some View {
+        let outcome = outcomeTrace
         ZStack(alignment: .leading) {
-            if let t = stage.trace {
+            if let t = outcome ?? stage.trace {
+                let showsChange = outcome != nil && session.router.changeOpen
                 HStack(spacing: 0) {
-                    traceButton(t)
-                    if let u = session.voiceUndo, u.id == t.entryID {      // 按住松手保存的语音：5 秒内就地撤销
+                    traceButton(t, trailingAction: showsChange || session.voiceUndo?.id == t.entryID)
+                    if showsChange {
+                        ShButton(V4.home("intent.change"), variant: .outline, size: .sm) { HiHaptics.selection(); stage.changeMenuOpen.toggle() }
+                            .accessibilityIdentifier("home.change")
+                            .shDropdownMenu(isPresented: Bindable(stage).changeMenuOpen, anchor: .trigger) {
+                                ForEach(session.router.changeChoices) { c in
+                                    ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { session.changeMode(to: c) }
+                                        .accessibilityIdentifier("mode." + c.id)
+                                }
+                            }
+                            .padding(.trailing, HomeMetrics.contentInset - 12)
+                            .transition(.opacity)
+                    } else if let u = session.voiceUndo, u.id == t.entryID {      // 按住松手保存的语音：5 秒内就地撤销
                         ShButton(V4.home("toast.undo"), variant: .outline, size: .sm) { HiHaptics.selection(); session.undoVoice() }
                             .padding(.trailing, HomeMetrics.contentInset - 12)
                             .transition(.opacity)
                     }
                 }
                 .motion(Motion.td.easeInOut(Motion.td.quick), value: session.voiceUndo)
+                .motion(Motion.td.easeInOut(Motion.td.quick), value: showsChange)
                 .id(t.id)
                     .transition(.blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))
             }
         }
         .frame(maxWidth: .infinity, minHeight: HomeMetrics.traceHeight, alignment: .leading)
-        .motion(Motion.td.easeInOut(Motion.td.quick), value: stage.trace?.id)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: (outcome ?? stage.trace)?.id)
         // 一个原因、一次淡出：录音、批准占着 Stage、或输入了第一个字符；其余时间（含输入框有焦点）保持 1.0。
         .opacity(traceHidden ? 0 : 1)
         .allowsHitTesting(!traceHidden)
@@ -85,7 +103,7 @@ struct HomeStage: View {
         .motion(Motion.td.easeInOut(Motion.td.quick), value: traceHidden)
     }
 
-    private func traceButton(_ t: TraceItem) -> some View {
+    private func traceButton(_ t: TraceItem, trailingAction: Bool) -> some View {
         // 前导 16 pt 的种类图标；`ask` 没有图标；`check` 只在 keptPulse 期间出现。
         let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : (LucideIcon.all[t.glyph.lucideName] ?? .penLine))
         let text = V4.render(t.text)
@@ -98,7 +116,7 @@ struct HomeStage: View {
             .frame(maxWidth: .infinity, alignment: .leading)
         }
         .padding(.leading, HomeMetrics.contentInset - 12)
-        .padding(.trailing, session.voiceUndo?.id == t.entryID ? 0 : HomeMetrics.contentInset - 12)
+        .padding(.trailing, trailingAction ? 0 : HomeMetrics.contentInset - 12)
         .accessibilityLabel(V4.home("trace.a11y", text))
     }
 

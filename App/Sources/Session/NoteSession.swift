@@ -1,6 +1,7 @@
 import AVFoundation
 import HiCore
 import HiDesign
+import HiIntent
 import Observation
 import SwiftUI
 import UIKit
@@ -37,11 +38,45 @@ final class NoteSession {
     var now: Date { store.clock() }
     var calendar: Calendar { store.calendar }
 
+    /// 意图路由（意图规格 8、9）：输入框的模式词、发送、Change、纠正日志。动作由 `SessionIntentEnvironment` 做。
+    let router: IntentRouter
+    /// 对话回答（chat 模式）：内存里的最近几轮，不入库。
+    let chat: ChatThread
+    /// 提醒通知（夹具里是不碰系统的替身）。
+    @ObservationIgnored var reminders: any ReminderScheduling
+    @ObservationIgnored var intentEnv: SessionIntentEnvironment?
+    /// 一次记下落了几条（文字 + 附件）：撤销 / Change 把它们一起删。键 = 主条 id。
+    @ObservationIgnored var keptGroups: [String: [String]] = [:]
+    /// 附件的媒体分析任务（键 = 附件 id）。
+    @ObservationIgnored var analysisTasks: [String: Task<Void, Never>] = [:]
+    /// 分析完成的信号（键 = 附件 id）：发送清空输入后，仍能按 id 取到。
+    @ObservationIgnored var mediaCache: [String: MediaSignals] = [:]
+
     init(model: AppModel, store: NoteStore? = nil, isFixture: Bool = false) {
         self.model = model
         self.store = store ?? model.noteStore
         self.isFixture = isFixture
         greetingPolicy = isFixture ? GreetingPolicy() : GreetingPolicy.load()
+        router = IntentRouter(decider: IntentEngine.shared.decider, log: CorrectionLog(url: Self.correctionLogURL(fixture: isFixture)),
+                              policy: { IntentEngine.shared.policy })
+        chat = ChatThread(box: model.brainBox)
+        reminders = isFixture ? FixtureReminderScheduler() : SystemReminderScheduler()
+        let env = SessionIntentEnvironment(session: self)
+        intentEnv = env
+        router.env = env
+        stage.clock = { [weak self] in self?.now ?? Date() }
+    }
+
+    /// 纠正日志：Application Support（不出手机，`CorrectionLog` 自己把文件排除出备份）；夹具用临时文件，每次启动清掉。
+    nonisolated static func correctionLogURL(fixture: Bool) -> URL {
+        if fixture {
+            let u = FileManager.default.temporaryDirectory.appendingPathComponent("anethi-fixture-intent-corrections.jsonl")
+            try? FileManager.default.removeItem(at: u)
+            return u
+        }
+        let base = (try? FileManager.default.url(for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true))
+            ?? FileManager.default.temporaryDirectory
+        return base.appendingPathComponent("intent-corrections.jsonl")
     }
 
     // MARK: 2. 流
@@ -161,9 +196,6 @@ final class NoteSession {
     // MARK: 3. 输入区状态与发送
 
     var draft = ""
-    var intent: SendIntent = .keep
-    /// 用户手动选过意图：之后预测不再改选（清空输入后复位）。
-    var intentIsManual = false
     var attachments: [PendingAttachment] = []
     /// 输入框有焦点（线程变暗到 30%、抽屉按钮淡出）。
     var isComposerFocused = false
@@ -183,91 +215,66 @@ final class NoteSession {
 
     func requestFocus() { focusRequest += 1 }
     func dismissKeyboard() { blurRequest += 1 }
-    func selectIntent(_ i: SendIntent) { intent = i; intentIsManual = true }
-    func clearDraft() { draft = ""; attachments = []; intent = .keep; intentIsManual = false }
+    func clearDraft() { draft = ""; attachments = [] }
 
     func addAttachment(_ a: PendingAttachment) {
         guard attachments.count < NoteStore.maxAttachments else { return }
+        var a = a
+        let media = Self.mediaSource(a)
+        a.analyzing = media != nil
         attachments.append(a)
+        if let media { startAnalysis(id: a.id, media) }
+        refreshModeWord()
     }
-    func removeAttachment(_ id: String) { attachments.removeAll { $0.id == id } }
-
-    /// 发送当前草稿。**先清空输入、再落盘**（P5：你的话轮 <= 100 ms 出现；记录先于确认）。
-    /// - `.keep`：`store.submitText` 落盘；失败则把文字放回输入框并置 `notice = .saveFailed`（返回 nil）。
-    /// - `.ask`：落一条 Ask 记录并流式回答（`entries` 里的 ask 条会更新）。
-    /// - `.handOver`：交给代理（未配对 -> QUEUED；绝不假装已发）。
-    @discardableResult
-    func send(_ override: SendIntent? = nil) async -> SendReceipt? {
-        let text = draft, atts = attachments
-        // 有附件时只能 Keep（Ask / Hand over 只带文字，附件会丢）。
-        let which: SendIntent = atts.isEmpty ? (override ?? intent) : .keep
-        guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return nil }
-        // agent 在等回答：这条文字就是回答，不记进记忆。
-        if let asking = localAgent.asking, atts.isEmpty {
-            clearDraft(); isAttachMenuOpen = false
-            HiHaptics.soft()
-            await answerRun(asking.id, text)
-            return nil
-        }
-        clearDraft()
-        isAttachMenuOpen = false
-        HiHaptics.soft()
-        let receipt: SendReceipt
-        switch which {
-        case .keep:
-            let id = await store.submitText(text, attachments: atts.map(\.value))
-            let saved = !id.isEmpty && ((try? store.vault.get(id: id)) ?? nil) != nil
-            guard saved else {
-                draft = text; attachments = atts
-                notice = .saveFailed
-                return nil
-            }
-            receipt = SendReceipt(id: id, intent: .keep, text: text, at: now)
-        case .ask:
-            ask(text)
-            receipt = SendReceipt(id: nil, intent: .ask, text: text, at: now)
-        case .handOver:
-            handToAgent(text)
-            receipt = SendReceipt(id: nil, intent: .handOver, text: text, at: now)
-        }
-        AccessibilityNotification.Announcement(nL("Saved")).post()
-        if store.hasMoreAfter { _ = await store.window(around: now, filter: .all) }
-        try? await Task.sleep(for: .milliseconds(140))
-        requestScroll("bottom", anchor: .bottom, animated: true)
-        return receipt
+    func removeAttachment(_ id: String) {
+        attachments.removeAll { $0.id == id }
+        analysisTasks[id]?.cancel(); analysisTasks[id] = nil
+        refreshModeWord()
     }
 
-    private var askTasks: [Task<Void, Never>] = []
+    /// 进行中的 Ask 流（键 = Ask 条 id）。`Change` / 撤销按 id 取消。
+    @ObservationIgnored var askTasks: [String: Task<Void, Never>] = [:]
+    @ObservationIgnored private var anonymousAskTasks: [Task<Void, Never>] = []
 
     /// Ask：问题（默认取草稿）+ 可选范围（缺省时从问句里解析 "last week" / "上周"）。
     func ask(_ question: String? = nil, range: ClosedRange<Date>? = nil) {
         let q = (question ?? draft).trimmingCharacters(in: .whitespacesAndNewlines)
         guard !q.isEmpty else { return }
-        let r = range ?? parseRange(q)
         if question == nil { clearDraft() }
+        Task { _ = await askNow(q, range: range) }
+    }
+
+    /// Ask 的实现：返回那条 Ask 的 id（取消 / 撤销用）。`context` = 附件在本机读出的文字（OCR / 场景），只作素材、不带原图。
+    @discardableResult
+    func askNow(_ q: String, range: ClosedRange<Date>? = nil, context: String? = nil) async -> String? {
+        let r = range ?? parseRange(q)
+        if store.hasMoreAfter { _ = await store.window(around: now, filter: .all) }
+        let started = now
+        model.brainBox.setAskContext(context, for: q)
+        let stream = store.ask(q, range: r)
+        let id = ((try? store.vault.asks(from: started.addingTimeInterval(-1))) ?? []).last(where: { $0.question == q })?.id
+        HiHaptics.impactLight()
+        // 必须持有并耗尽事件流：流被释放会取消 Ask 任务。
+        let t = Task { @MainActor in
+            for await ev in stream {
+                if case .failed = ev { HiHaptics.error() }
+                if case .privacy = ev { HiHaptics.success() }
+            }
+            requestScroll("bottom", anchor: .bottom, animated: true)
+        }
+        if let id { askTasks[id] = t } else { anonymousAskTasks.append(t) }
         Task {
-            if store.hasMoreAfter { _ = await store.window(around: now, filter: .all) }
-            let stream = store.ask(q, range: r)
-            HiHaptics.impactLight()
             try? await Task.sleep(for: .milliseconds(120))
             requestScroll("bottom", anchor: .bottom, animated: true)
-            // 必须持有并耗尽事件流：流被释放会取消 Ask 任务。
-            let t = Task { @MainActor in
-                for await ev in stream {
-                    if case .failed = ev { HiHaptics.error() }
-                    if case .privacy = ev { HiHaptics.success() }
-                }
-                requestScroll("bottom", anchor: .bottom, animated: true)
-            }
-            askTasks.append(t)
         }
+        return id
     }
 
     /// 重来一次 Ask（同一问题，新回答 supersede 旧的）。
     func redoAsk(_ id: String) {
         guard let stream = store.redoAsk(id) else { return }
         HiHaptics.impactLight()
-        askTasks.append(Task { @MainActor in for await _ in stream {} })
+        anonymousAskTasks.append(Task { @MainActor in for await _ in stream {} })
     }
 
     /// 交给代理（未配对：QUEUED，并保持「还没有发出任何东西」的诚实文案）。

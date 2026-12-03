@@ -1,6 +1,7 @@
 import AVFoundation
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 import UIKit
 
@@ -57,6 +58,8 @@ struct HomeComposer: View {
             if !session.attachments.isEmpty { attachmentRow }
             ShInputGroup(radius: .xl, focused: focused, addon: expanded ? .blockEnd : .inline) {
                 plus
+            } middle: {
+                modeWord
             } field: {
                 ZStack(alignment: .leading) {
                     ShTextarea(text: Bindable(session).draft, placeholder: placeholder, lines: 1...5, focus: $focused,
@@ -88,7 +91,10 @@ struct HomeComposer: View {
             if !menuChoseItem, !recording { focused = true }
             menuChoseItem = false
         }
-        .onChange(of: session.draft) { _, _ in session.updatePredictedIntent() }
+        .onChange(of: session.draft) { _, _ in session.refreshModeWord() }
+        .onChange(of: stage.occupant.identityKey) { _, _ in session.refreshModeWord() }
+        .onChange(of: focused) { _, f in if !f, session.trimmedDraft.isEmpty, session.attachments.isEmpty { session.router.inputCleared() } }
+        .task { session.refreshModeWord() }
         .onChange(of: recording) { _, r in if r { focused = false; stage.attachMenuOpen = false } }
         .onChange(of: touching) { _, now in
             guard !now, down else { return }
@@ -109,6 +115,47 @@ struct HomeComposer: View {
         .accessibilityLabel(V4.home(recording ? "a11y.discard" : (open ? "a11y.plus.close" : "a11y.plus")))
         .accessibilityIdentifier("home.plus")
         .disabled(askBusy && !recording)
+    }
+
+    // MARK: 中：模式词（意图规格 9）
+
+    /// 当前模式词与菜单：输入变化 250 ms 后由路由更新（规则立刻、Jev 就绪后换成 Jev）；还没有时用同步的规则判定补上。
+    private var modeShown: ShownMode { session.router.shown ?? session.router.peek(session.contextInput()).shown }
+
+    /// 幽灵 `ShButton(.sm)`、静音前景：说「按发送会发生什么」。点开 `ShDropdownMenu`（向上）列出全部模式（按概率），选 = 手选。
+    private var modeWord: some View {
+        let shown = modeShown
+        let label = IntentCopy.label(shown.mode, place: shown.place)
+        return ShButton(variant: .ghost, size: .sm, action: modeTapped) {
+            ZStack {
+                Text(label)
+                    .font(.sh(.sm, .medium))
+                    .foregroundStyle(Color.sh.mutedForeground)
+                    .lineLimit(1)
+                    .id(label)
+                    .transition(.opacity)
+            }
+            .motion(Motion.td.easeInOut(Motion.td.quick), value: label)
+        }
+        .accessibilityIdentifier("home.mode")
+        .accessibilityLabel(label)
+        .accessibilityHint(V4.home("a11y.mode.hint"))
+        .opacity(recording ? 0 : 1)
+        .allowsHitTesting(!recording)
+        .shDropdownMenu(isPresented: Bindable(stage).modeMenuOpen, anchor: .trigger) { modeMenu(shown.choices) }
+    }
+
+    private func modeTapped() {
+        HiHaptics.selection()
+        stage.modeMenuOpen.toggle()
+    }
+
+    /// 三处菜单（模式词、长按发送、发送后的 Change）共用这一行：图标 + 词，按概率排序。
+    @ViewBuilder private func modeMenu(_ choices: [ModeChoice]) -> some View {
+        ForEach(choices) { c in
+            ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { session.chooseMode(c) }
+                .accessibilityIdentifier("mode." + c.id)
+        }
     }
 
     @ViewBuilder private var attachMenu: some View {
@@ -183,8 +230,11 @@ struct HomeComposer: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityIdentifier("home.primary")
         .accessibilityAction { activate() }
-        .accessibilityAction(named: V4.home("send.ask")) { if glyph == .send, session.attachments.isEmpty { send(.ask) } }
-        .accessibilityAction(named: V4.home("send.keep")) { if glyph == .send { send(.keep) } }
+        .accessibilityActions {
+            if glyph == .send {
+                ForEach(modeShown.choices) { c in Button(IntentCopy.label(c)) { send(c) } }
+            }
+        }
     }
 
     private var touch: some Gesture {
@@ -231,46 +281,26 @@ struct HomeComposer: View {
 
     // MARK: 发送
 
+    /// 长按发送：与模式词菜单同一份列表；选 = 手选并立刻发送。
     @ViewBuilder private var sendMenu: some View {
-        ShDropdownMenuItem(icon: .penLine, title: V4.home("send.keep")) { send(.keep) }
-        // 附件只能随 Keep 保存：有附件时不提供 Ask / Hand to agent（避免被悄悄改成 Keep）。
-        if session.attachments.isEmpty {
-            ShDropdownMenuItem(icon: .quote, title: V4.home("send.ask")) { send(.ask) }
+        ForEach(modeShown.choices) { c in
+            ShDropdownMenuItem(icon: IntentCopy.icon(c), title: IntentCopy.label(c)) { send(c) }
+                .accessibilityIdentifier("mode." + c.id)
         }
-        // 任务：本机 agent 做，或发给电脑。意图路由（Jev）接上之后由它调用同一个 `startTask`；这里先让两条路径可以手动走通。
-        if session.attachments.isEmpty {
-            ShDropdownMenuItem(icon: .smartphone, title: V4.home("send.phone")) { sendTask(.phone) }
-        }
-        if session.attachments.isEmpty, session.isPaired || session.hub != nil {
-            ShDropdownMenuItem(icon: .laptop, title: V4.home("send.hand")) { sendTask(.computer) }
-        }
-    }
-
-    /// 草稿作为任务发出（`NoteSession.sendDraftAsTask`）：与 `send` 一样先让 Stage 上完成的东西让位，输入文字飞走。
-    private func sendTask(_ place: TaskPlace) {
-        stage.sendMenuOpen = false
-        session.textHandle.commit()
-        let text = session.trimmedDraft
-        guard !text.isEmpty else { return }
-        ghost = text
-        driver.userSent()
-        focused = false
-        session.sendDraftAsTask(place)
     }
 
     /// 发送：Stage 上完成的东西让位（A3 的原因 = 这次发送）；输入文字「飞」进 Trace（Input clear dissolve 13）。
-    private func send(_ intent: SendIntent?) {
+    /// 先在 Stage 让位**之前**定下输入与模式（reply 要看到发送时 Stage 上的东西），再按判出的模式决定键盘去留。
+    private func send(_ choice: ModeChoice?) {
         stage.sendMenuOpen = false
+        stage.modeMenuOpen = false
         session.textHandle.commit()          // 组合态：先提交标记文本，再读草稿
-        guard session.canSend else { return }
-        if let intent { session.selectIntent(intent) } else if !session.intentIsManual { session.updatePredictedIntent() }
-        let text = session.trimmedDraft
-        if !text.isEmpty { ghost = text }
+        guard let p = session.prepareSend(manual: choice) else { return }
+        if !p.text.isEmpty { ghost = p.text }
         driver.userSent()
-        // 对话继续（回答 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）。
-        let effective: SendIntent = session.attachments.isEmpty ? session.intent : .keep
-        focused = SendFocusPolicy.keepsKeyboard(mode: effective.focusMode, wasFocused: focused)
-        Task { await session.send() }
+        // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）。
+        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused) == .keepKeyboard
+        Task { await session.perform(p) }
     }
 }
 

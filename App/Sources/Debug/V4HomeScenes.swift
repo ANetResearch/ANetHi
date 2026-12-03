@@ -2,6 +2,7 @@
 import Foundation
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 
 /// WP2 拥有。`DebugScenes.bootstrap()` 已调用 `V4HomeScenes.register()`。
@@ -66,7 +67,7 @@ enum V4HomeScenes {
         DebugScenes.register(name: "kept-trace") { s in
             await wait(300)
             s.draft = zh ? "提醒我给 Aria 回电话谈合同" : "Remind me to call Aria about the contract"
-            let r = await s.send(.keep)
+            let r = await s.sendDraft(manual: ModeChoice(mode: .note))
             await wait(250)
             s.stage.keptPulse = r?.id
         }

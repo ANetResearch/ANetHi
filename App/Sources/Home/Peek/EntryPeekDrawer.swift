@@ -1,4 +1,5 @@
 import HiCore
+import HiIntent
 import HiDesign
 import SwiftUI
 import UIKit
@@ -143,7 +144,9 @@ struct EntryPeekDrawer: View {
     }
 
     private func looksLikeQuestion(_ t: String) -> Bool {
-        IntentRules.predict(t, hasAgent: session.isPaired, looksLikeCommand: { NoteFormat.looksLikeCommand($0) }) == .ask
+        // 一句向 Hi 问的话（记忆里的 / 一般的问题）：用意图规则判别，与输入框的模式词同一个来源。
+        let top = RulesDecider().decideSync(DecisionContext(text: t)).mode.top
+        return top == .recall || top == .chat
     }
 }
 

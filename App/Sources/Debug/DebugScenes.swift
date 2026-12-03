@@ -123,6 +123,7 @@ enum DebugScenes {
         V4NodeScenes.register()       // WP-C
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
+        RouterScenes.register()       // 意图路由（意图规格 8、9）
         register(name: "stub-root") { _ in }
     }
 
@@ -176,6 +177,14 @@ struct V3DebugHooks: ViewModifier {
             if let t = l.dynamicType { content.dynamicTypeSize(t) } else { content }
         }
         .preferredColorScheme(l.appearance)
+        // UI 测试读的计数：记忆条数与流里的条数（chat 发送后两者都不该变）。1 x 1、透明、不挡任何点按。
+        .overlay(alignment: .topLeading) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("debug.counts")
+                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count)")
+                .allowsHitTesting(false)
+        }
         .task {
             await session.start()
             await DebugScenes.apply(session)

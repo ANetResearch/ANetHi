@@ -1,13 +1,11 @@
 import Foundation
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 import UIKit
 
-/// 任务该在哪儿做（意图规格 3 的 `where` 头）：本机 agent，或配对的电脑（ANet）。
-enum TaskPlace: String, Sendable { case phone, computer }
-
-/// 启动 / 停止任务的公开契约（意图规格 11；意图路由 `IntentRouter` 之后只调这里）。
+/// 启动 / 停止任务的公开契约（意图规格 11；意图路由（`SessionIntentEnvironment`）只调这里）。`TaskPlace` 来自 HiIntent（where 头）。
 extension NoteSession {
     /// 本机 agent 现在能不能开始一次运行（有模型可用）。与「Reach this phone from my computer」开关无关。
     var localAgentAvailable: Bool { localAgent.isAvailable }
@@ -63,22 +61,6 @@ extension NoteSession {
         }
     }
 
-    /// 输入区的草稿作为任务发出（长按发送键的「在本机做」/「发给电脑」）。附件目前只能随 Keep 保存，所以这里只带文字。
-    func sendDraftAsTask(_ place: TaskPlace) {
-        let t = trimmedDraft
-        guard !t.isEmpty else { return }
-        clearDraft()
-        isAttachMenuOpen = false
-        if startTask(t, place: place) == nil {
-            // 没起来要说清楚，并把话放回输入框，不吞掉。
-            draft = t
-            switch place {
-            case .phone: model.toaster.show(V4.home("run.unavailable"))
-            case .computer: model.toaster.show(V4.home("run.nocomputer"))
-            }
-        }
-    }
-
     // MARK: run 卡的动作
 
     /// `Keep`：把运行结果记进记忆。agent 写的字是数据：进 `contentText`，不进 `userText`；同一次运行只记一次（id 固定）。
@@ -108,7 +90,7 @@ extension NoteSession {
         Task { _ = await cancelTask(id) }
     }
 
-    /// agent 问了问题，用户的下一条文字就是回答。
+    /// agent 问了问题：意图路由把 `reply`（Stage 上是 agent 的提问）送到这里。
     @discardableResult
     func answerRun(_ id: String, _ text: String) async -> Bool {
         let ok = await localAgent.answer(id, text)

@@ -27,6 +27,8 @@ public struct V4Sentence: Equatable, Sendable {
 public enum TraceGlyph: String, Sendable, CaseIterable {
     case voice, note, screenshot, photo, link, paste, tell, ask
     case taskQueued, taskRunning, taskDone, taskFailed, approval, offline, mic, sending
+    /// 意图路由的结果行（规格 8.4）：提醒 / 对话 / App 命令。
+    case remind, chat, command
 
     public var lucideName: String {
         switch self {
@@ -46,6 +48,9 @@ public enum TraceGlyph: String, Sendable, CaseIterable {
         case .offline: "cloud-off"
         case .mic: "mic-off"
         case .sending: "loader-circle"
+        case .remind: "bell"
+        case .chat: "message-circle"
+        case .command: "sliders-horizontal"
         }
     }
 }
