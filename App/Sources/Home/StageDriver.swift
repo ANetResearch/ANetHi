@@ -88,7 +88,8 @@ final class StageDriver {
         syncChat()
         syncTasks()
         syncNotices()
-        if initial { syncGreeting() }
+        // 问候在 `session.start()` 里评估，可能晚于这里的首次同步：Stage 还没被碰过时，问候到了就上台（否则首次打开的 Home 一片空白）。
+        if initial || (!stage.interacted && stage.occupant == .none) { syncGreeting() }
         else if session.greeting == nil, case .greeting = stage.occupant { apply(.userSent) }
         syncTrace()
         updateScale()
@@ -418,7 +419,8 @@ final class StageDriver {
     // MARK: 问候
 
     private func syncGreeting() {
-        guard let g = session.greeting, g.action == .none, stage.occupant == .none, stage.waiting.isEmpty, !stage.interacted else { return }
+        // 首次的问候带着一个没人渲染的动作（switchToChinese）：以前因此整句被跳过，首次打开的 Home 是一片空白，意图规格 9 的那一句也从不出现。
+        guard let g = session.greeting, g.action == .none || g.isFirstRun, stage.occupant == .none, stage.waiting.isEmpty, !stage.interacted else { return }
         let args: [V4Sentence.Arg] = g.args.map { a in switch a { case .int(let n): .int(n); case .text(let s): .text(s) } }
         let first = g.isFirstRun || (session.entries.isEmpty && ((try? session.store.vault.count()) ?? 0) == 0)
         apply(.greeting(first ? .home("first.hi") : V4Sentence(table: .home, key: g.key, args: args)))

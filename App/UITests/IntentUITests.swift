@@ -288,8 +288,9 @@ final class IntentUITests: XCTestCase {
     func testFirstRunLineShowsOnEmptyHomeAndNotAfterTheFirstSend() {
         launch(fixture: "first-run", extra: [])
         let line = element(containing: word("Type anything", "随便写"))
-        // 夹具 first-run 有引导条，空 Home 的问候由 `empty` 夹具给：只在出现时断言消失
-        if line.waitForExistence(timeout: 4) { shot("first-run-line") }
+        // 新夹具库 = 还没发送过：空 Home 上一定有这一句
+        XCTAssertTrue(line.waitForExistence(timeout: 6), "the first-run line must show on an empty Home before the first send")
+        shot("first-run-line")
         type("hello there", "你好")
         tapSend()
         sleep(2)

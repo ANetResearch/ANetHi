@@ -116,6 +116,8 @@ enum DebugScenes {
             // 截图默认英文，与模拟器系统语言无关。
             LanguageStore.current = .en; LanguageModel.shared.refresh()
         }
+        // 夹具每次启动都是新库 = 还没发送过：意图规格 9 的首次那一句跟着库走（否则前一个 UI 测试的发送让它永远不出现）。
+        if launch.fixture != nil { UserDefaults.standard.removeObject(forKey: NoteSession.firstSendKey) }
         V4HomeScenes.register()       // WP2
         V4MenuScenes.register()       // WP3
         V4PageScenes.register()       // WP3
