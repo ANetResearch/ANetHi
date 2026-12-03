@@ -35,6 +35,12 @@ targets:
       - Shared
       - path: App/Resources
         optional: true
+      # Jev 意图模型（scripts/fetch-models.sh 取到 Models/HiIntent；gitignored）。原样拷进 bundle 的 HiIntent/ 目录（不让 Xcode 编译 .mlpackage），
+      # App 首次启动时编译并缓存到 Caches。目录不存在时跳过，App 照常构建、意图判别回退到规则。
+      - path: Models/HiIntent
+        optional: true
+        type: folder
+        buildPhase: resources
       - Assets/Icons.xcassets
       - Extensions/Widgets/Symbols.xcassets      # 仅 DEBUG 预览画廊显示控件图标
       - Extensions/Share/ShareSlip.swift         # 预览画廊复用分享便笺视图
@@ -50,6 +56,8 @@ targets:
         product: HiAgentCore
       - package: HiKit
         product: HiAgent
+      - package: HiKit
+        product: HiIntent
       - package: ANetKit
         product: ANetNode
       - package: ANetKit

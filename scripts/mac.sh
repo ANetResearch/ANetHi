@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Linux → Mac 开发闭环。用法：
-#   scripts/mac.sh sync                 同步代码到 Mac
+#   scripts/mac.sh sync                 同步代码到 Mac（含 Models/，不含 .git / build / artifacts）
 #   scripts/mac.sh test [kit|design|anet|app]  在 Mac 上跑测试：kit = HiKit（swift test）、design = HiDesign（xcodebuild test，模拟器）、
 #                                       anet = ANetKit（swift test，宿主 macOS）、app = ANetHiTests（xcodebuild test，模拟器，App 内单测）；缺省全跑
 #   scripts/mac.sh interop [filter]     在 Mac 上跑 ANetInteropTests（需先 anet-rig.sh up + mac-tunnel-up；ANET_RIG_HUB_URL 缺省 http://127.0.0.1:18088）
@@ -31,6 +31,11 @@ TEAM="JDE8LX3UR4"
 mkdir -p "$ART"
 
 remote() { ssh "$HOST" "export PATH=\$HOME/tools/xcodegen/bin:\$PATH; cd ~/$REMOTE_DIR && $*"; }
+
+# Jev 意图模型（Models/HiIntent，gitignored，scripts/fetch-models.sh 取）：Mac 上存在时让 HiKit 的 Core ML 金样本测试找到它；没有则相关测试跳过。
+intent_env() {
+  echo "export HI_INTENT_MODEL_DIR=; if [ -f \$HOME/$REMOTE_DIR/Models/HiIntent/jev.json ]; then export HI_INTENT_MODEL_DIR=\$HOME/$REMOTE_DIR/Models/HiIntent; fi"
+}
 
 secrets() {
   # DeepSeek key 只在开发构建里注入；不进 git（.gitignore: Config/Secrets.xcconfig）。
@@ -74,7 +79,7 @@ case "${1:-}" in
     sync
     mode="${2:-all}"; rc=0
     if [[ "$mode" == all || "$mode" == kit ]]; then
-      remote "set -o pipefail; cd Packages/HiKit && swift test 2>&1 | tail -40" && echo "RESULT kit PASS" || { echo "RESULT kit FAIL"; rc=1; }
+      remote "set -o pipefail; $(intent_env); cd Packages/HiKit && swift test 2>&1 | tail -40" && echo "RESULT kit PASS" || { echo "RESULT kit FAIL"; rc=1; }
     fi
     if [[ "$mode" == all || "$mode" == design ]]; then
       remote "cd Packages/HiDesign && xcodebuild test -scheme HiDesign -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath ../../build/DDpkg 2>&1 | grep -E 'Test run with|error:|\\*\\* TEST|failed|passed after' | tail -60"

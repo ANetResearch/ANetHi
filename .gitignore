@@ -16,3 +16,6 @@ tools/jev/data/*
 tools/jev/runs/**/*.jsonl
 __pycache__/
 .pytest_cache/
+
+# 端侧模型（scripts/fetch-models.sh 取；不进 git）
+Models/

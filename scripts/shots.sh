@@ -22,7 +22,7 @@ TMP="/tmp/anethi-shots-$$.png"
   DATA=\$(xcrun simctl get_app_container '$SIM' chat.anet.hi data)
   rm -f \"\$DATA/tmp/hi-ready\"
   xcrun simctl launch --terminate-running-process '$SIM' chat.anet.hi -HiScene $scene -HiLang $lang -HiAppearance $mode $* >/dev/null
-  for i in \$(seq 1 40); do [ -f \"\$DATA/tmp/hi-ready\" ] && break; sleep 0.5; done
+  for i in \$(seq 1 ${ANETHI_READY_WAIT:-40}); do [ -f \"\$DATA/tmp/hi-ready\" ] && break; sleep 0.5; done
   sleep 0.5
   xcrun simctl io '$SIM' screenshot $TMP >/dev/null 2>&1"
 scp -q "${ANETHI_MAC:-mac}:$TMP" "$out"
