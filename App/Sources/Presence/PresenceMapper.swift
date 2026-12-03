@@ -70,14 +70,15 @@ nonisolated enum PresenceMapper {
         if s.presence == .needsAttention, case .approval(let id) = s.step, c.allowOnceFromLockScreen, let r = c.approvalRisk(id) {
             approval = id; risk = r
         }
-        let progress: AgentPresenceAttributes.ContentState.Progress? = (s.progress.done > 0 || s.isFinished)
+        // A failed run gets no bar: its "planned" equals "done" at the end, and a full bar reads as success.
+        let progress: AgentPresenceAttributes.ContentState.Progress? = s.presence == .failed ? nil : (s.progress.done > 0 || s.isFinished)
             ? .init(done: s.progress.done, total: max(s.progress.planned, s.progress.done)) : nil
-        let place: PresencePlace = {
-            if s.presence == .delegating { return PlaceTracker.presencePlace(.delegatedRemote, computer: c.computerName) }
-            return PlaceTracker.presencePlace(c.place, computer: c.computerName)
-        }()
+        // Where code runs, not where the task is headed: `send_task` is executed by this phone (it drafts a task for the computer), and no
+        // hand-off exists yet (G3), so a delegating run is still "On this iPhone". `delegatedRemote` is shown only once the place really is remote.
+        let place = PlaceTracker.presencePlace(c.place, computer: c.computerName)
         // The badge already says Thinking; "Working on your task / Working on it" said the same thing twice.
-        let thinkingOnly = state == .thinking && (s.step == .model || Self.queuedInForeground(s, c))
+        // Same for a finished run: "Your task is done / Done".
+        let thinkingOnly = (state == .thinking && (s.step == .model || Self.queuedInForeground(s, c))) || s.step == .finished(.done)
         return AgentPresenceAttributes.ContentState(
             state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
             stepLine: thinkingOnly ? "" : PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
@@ -115,7 +116,8 @@ nonisolated enum PresenceCopy {
         switch s.step {
         case .model: return "run.step.think"
         case .tool(let name): return RunStepNames.keys[name].map { "run.step." + $0 } ?? "run.step.think"
-        case .delegate: return "presence.step.delegate"
+        // The only delegating step today is the `send_task` tool: say what it does (drafts and sends a task to the computer through the hub).
+        case .delegate(let name): return RunStepNames.keys[name].map { "run.step." + $0 } ?? "presence.step.delegate"
         case .approval: return "run.step.approval"
         case .question: return "presence.step.question"
         case .paused: return s.stopping ? "presence.step.pausing" : "presence.step.paused"

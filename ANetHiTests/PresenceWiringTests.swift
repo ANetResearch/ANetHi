@@ -85,6 +85,7 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         let f = PresenceMapper.content(for: makeStatus("r1", .failed), others: 0, c)
         #expect(f.state == .failed); #expect(!f.state.usesAccent, "red only means waiting for you")
         #expect(f.stepLine == V4.home(RunStepNames.failureKey("offline")))
+        #expect(f.progress == nil, "a failed run has no (full) bar: it would read as done")
         #expect(PresenceMapper.content(for: makeStatus("r2", .thinking, done: 0, planned: 1), others: 0, c).progress == nil, "no bar before the first step")
         #expect(PresenceMapper.content(for: makeStatus("r3", .working, done: 1, planned: 3), others: 0, c).progress == Prog(done: 1, total: 3))
     }
@@ -222,7 +223,7 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         #expect(a.ends.count == 1)
         #expect(a.ends[0].dismissal == .after(t0.addingTimeInterval(20 + 15 * 60)))
         #expect(a.ends[0].content?.state.state == .completed); #expect(a.ends[0].content?.staleDate == nil)
-        #expect(a.ends[0].content?.state.stepLine == V4.home("presence.step.done"))
+        #expect(a.ends[0].content?.state.stepLine == "", "\"Your task is done\" needs no second \"Done\"")
         #expect(!b.hasActivity)
     }
 
@@ -1078,6 +1079,14 @@ private actor Gate {
         #expect(PresenceMapper.content(for: makeStatus("r1", .waiting, step: .queued), others: 0, c).state == .waiting, "offline stays Waiting")
         c.networkLost = false; c.place = .localWakeWindow
         #expect(PresenceMapper.content(for: makeStatus("r1", .waiting, step: .queued), others: 0, c).state == .waiting, "off screen nothing promises to drive it")
+    }
+
+    @Test func aSendTaskCallIsDelegatingButTheRunIsStillOnThisPhone() {
+        var c = PresenceMapper.Context(); c.computerName = "Studio Mac"
+        let d = PresenceMapper.content(for: makeStatus("r1", .delegating), others: 0, c)
+        #expect(d.state == .delegating)
+        #expect(d.place == .phone, "the phone executes send_task; no hand-off exists, so the card never says 'On Studio Mac'")
+        #expect(d.stepLine == V4.home("run.step.send"))
     }
 
     @Test func thePlaceLineOnlyPromisesResumingWhenIOSResumesIt() {

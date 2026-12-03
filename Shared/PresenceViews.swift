@@ -70,6 +70,8 @@ struct PresencePlaceLine: View {
     var others = 0
     /// The state shown: "resumes later" is only true for a run that waits for iOS, not for one that waits for the owner.
     var state: PresenceState = .waiting
+    /// "· +2" instead of "· and 2 more" when the line has to share its row with buttons.
+    var shortOthers = false
 
     static func text(for place: PresencePlace, state: PresenceState = .waiting) -> String {
         switch place.kind {
@@ -93,7 +95,7 @@ struct PresencePlaceLine: View {
             if isStale {
                 (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             } else {
-                Text(verbatim: Self.text(for: place, state: state) + (others > 0 ? " · " + String(format: hiL("and %lld more"), locale: .hi, others) : ""))
+                Text(verbatim: Self.text(for: place, state: state) + (others <= 0 ? "" : shortOthers ? " · +\(others)" : " · " + String(format: hiL("and %lld more"), locale: .hi, others)))
                     .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
                     .contentTransition(.opacity)
             }
@@ -169,22 +171,43 @@ struct PresenceControlsRow: View {
     }
 }
 
-/// Place on the left, controls on the right when they fit on one line; otherwise the controls go under the place.
+/// Place on the left, controls on the right, on ONE line whenever possible: a Live Activity is cut above 160 pt (expanded and Lock Screen),
+/// so before wrapping the "and N more" goes, then (in the island) the place line itself. Needs attention shows only its buttons: what is asked
+/// matters there, not where.
 struct PresenceFooter: View {
     let state: AgentPresenceAttributes.ContentState
     var isStale = false
+    /// The expanded island: never wrap, drop the place line instead.
+    var compact = false
     var body: some View {
-        let place = PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale, others: state.othersCount, state: state.state)
-        ViewThatFits(in: .horizontal) {
-            HStack(alignment: .center, spacing: 8) {
-                place.fixedSize()
-                Spacer(minLength: 8)
-                PresenceControlsRow(state: state).fixedSize()
+        if state.state == .needsAttention && !isStale {
+            PresenceControlsRow(state: state).fixedSize()
+        } else {
+            ViewThatFits(in: .horizontal) {
+                row(others: state.othersCount)
+                if state.othersCount > 0 { row(others: state.othersCount, short: true) }   // D6: how many others exist stays on the card
+                if state.othersCount > 0 { row(others: 0) }
+                if compact {
+                    HStack { Spacer(minLength: 0); PresenceControlsRow(state: state).fixedSize() }
+                } else {
+                    VStack(alignment: .leading, spacing: 8) {
+                        place(others: state.othersCount)
+                        PresenceControlsRow(state: state)
+                    }
+                }
             }
-            VStack(alignment: .leading, spacing: 8) {
-                place
-                PresenceControlsRow(state: state)
-            }
+        }
+    }
+
+    private func place(others: Int, short: Bool = false) -> PresencePlaceLine {
+        PresencePlaceLine(place: state.place, updatedAt: state.updatedAt, isStale: isStale, others: others, state: state.state, shortOthers: short)
+    }
+
+    private func row(others: Int, short: Bool = false) -> some View {
+        HStack(alignment: .center, spacing: 8) {
+            place(others: others, short: short).fixedSize()
+            Spacer(minLength: 8)
+            PresenceControlsRow(state: state).fixedSize()
         }
     }
 }
@@ -210,7 +233,8 @@ struct PresenceLockView: View {
                 .frame(maxWidth: .infinity, alignment: .leading)
                 PresenceStateBadge(state: state.state)
             }
-            if let p = state.progress { PresenceProgress(progress: p) }
+            // Waiting for the owner: the question is the point, not how far the run got.
+            if let p = state.progress, state.state != .needsAttention { PresenceProgress(progress: p) }
             PresenceFooter(state: state, isStale: isStale)
         }
         .padding(.horizontal, 16).padding(.vertical, 10)
@@ -230,19 +254,19 @@ struct PresenceMark: View {
     var body: some View { AnetSmiley(size: 24, clearSpace: false) }
 }
 
-/// Expanded bottom region: task, step, progress, place and controls.
+/// Expanded bottom region: ONE line (the step; the title when there is no step), progress, then place and controls on one line.
+/// The badge in the trailing region already says the state, so "Working on your task" above "Searching your notes" was a second line that
+/// pushed the region past the 160 pt the system shows (measured 204 pt for needs attention in the gallery before this change).
 struct PresenceExpandedBottom: View {
     let state: AgentPresenceAttributes.ContentState
     var isStale = false
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            Text(verbatim: state.taskTitle).font(.sh(.sm, .medium)).lineLimit(1)
-            if !state.stepLine.isEmpty {
-                Text(verbatim: state.stepLine).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
-                    .contentTransition(.opacity)
-            }
-            if let p = state.progress { PresenceProgress(progress: p) }
-            PresenceFooter(state: state, isStale: isStale)
+            let line = state.stepLine.isEmpty ? state.taskTitle : state.stepLine
+            Text(verbatim: line).font(.sh(.sm, .medium)).lineLimit(1)
+                .contentTransition(.opacity)
+            if let p = state.progress, state.state != .needsAttention { PresenceProgress(progress: p) }
+            PresenceFooter(state: state, isStale: isStale, compact: true)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .presenceIsland()
