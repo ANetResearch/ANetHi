@@ -245,16 +245,16 @@ nonisolated final class ClockBox: @unchecked Sendable {
     }
 
     @Test func aNewerApplySupersedesARetryInFlight() async {
-        let r = Rig()
-        r.http.fallback = PushResponse(status: 503, body: [])
-        let first = Task { await r.reg.apply(r.desired(token: tokenA), attempts: 6) }
-        // the retry loop sleeps through the injected clock; a second apply (token changed) wins
-        try? await Task.sleep(for: .milliseconds(50))
-        r.http.fallback = PushResponse(status: 200, body: [])
-        #expect(await r.reg.apply(r.desired(token: tokenB)) == .registered)
-        let o = await first.value
-        #expect(o == .superseded || o == .registered)
-        #expect(r.state.record()?.tokenHex == tokenB)
+        let node = FakePushNode(), http = ScriptedHTTP(), state = MemoryPushState()
+        http.script = [.success(PushResponse(status: 503, body: []))]                          // the first attempt fails, then the retry sleeps
+        let reg = PushRegistrar(node: node, http: http, store: state, sleep: { _ in try? await Task.sleep(for: .milliseconds(300)) })
+        func d(_ t: String) -> PushDesired { PushDesired(tokenHex: t, env: .sandbox, topics: ["wake"], laStartHex: nil, endpoint: rigEndpoint, aid: node.aid) }
+        let first = Task { await reg.apply(d(tokenA)) }
+        try? await Task.sleep(for: .milliseconds(80))                                         // the first is now asleep between attempts
+        #expect(await reg.apply(d(tokenB)) == .registered)                                    // the token changed: the newer call wins
+        #expect(await first.value == .superseded)                                             // and the old retry gives up instead of sending a stale token
+        #expect(state.record()?.tokenHex == tokenB)
+        #expect(http.requests.count == 2)
     }
 }
 
