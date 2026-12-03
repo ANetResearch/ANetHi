@@ -19,6 +19,8 @@ nonisolated enum HomeMetrics {
     static let stageToComposer: CGFloat = 32
     /// 主圆按钮 40，命中 44；`plus` 同。
     static let primarySize: CGFloat = 40
+    /// 输入组左缘到模式词左缘：组内边距 4 + `plus` 命中 44。模式词菜单从这里开始（与模式词左对齐）。
+    static let plusWidth: CGFloat = 48
     /// 引用标记：布局 16，命中 44。
     static let markerSize: CGFloat = 16
     static let markerHit: CGFloat = 44

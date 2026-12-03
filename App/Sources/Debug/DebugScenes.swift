@@ -124,6 +124,7 @@ enum DebugScenes {
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
         RouterScenes.register()       // 意图路由（意图规格 8、9）
+        RouterReview.register()       // 意图路由的真实模型评审（docs/design/intent/21-router-review.md）
         PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         register(name: "stub-root") { _ in }
     }
@@ -183,7 +184,7 @@ struct V3DebugHooks: ViewModifier {
             Color.clear.frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("debug.counts")
-                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count)")
+                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1)")
                 .allowsHitTesting(false)
         }
         .task {
