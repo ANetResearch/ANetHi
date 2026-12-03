@@ -39,6 +39,9 @@ enum PresenceWiring {
             DelegationCoordinator.shared.statusChanged(s)
         }
         bridge.placeChanged(places.place)
+        #if DEBUG
+        bridge.trace = { PresenceTrace.note($0) }
+        #endif
 
         delegation.env.say = { PresenceWiring.toast($0) }
         delegation.env.computerReachable = { NodeModel.shared.enabled && NodeModel.shared.isReady && HarnessSettings.shared.activeCache && !NodeModel.shared.computers.isEmpty }
@@ -68,11 +71,21 @@ enum PresenceWiring {
         let net = NetworkResume(NetworkResume.Environment(
             engine: { host.kernelEngine }, control: { host.kernelEngine }, connectivity: { host.kernelEngine },
             place: { PlaceTracker.shared.place }, presenceChanged: { bridge.networkChanged(lost: $0) }))
+        #if DEBUG
+        net.start(DebugNetFault.Connectivity(base: SystemConnectivity()))
+        #else
         net.start(SystemConnectivity())
+        #endif
         network = net
 
-        let ud = UIApplication.shared.applicationState
-        if ud == .background { places.raise(.sceneBackground(continuedTaskActive: false)) }
+        // Launched into the background (a Live Activity button, a wake): the place is a background one. A cold launch that is about to come
+        // on screen also starts in .background for a moment, so look again after a beat instead of flashing "background" on the card.
+        if UIApplication.shared.applicationState == .background {
+            Task { @MainActor in
+                try? await Task.sleep(for: .milliseconds(800))
+                if UIApplication.shared.applicationState == .background { places.raise(.sceneBackground(continuedTaskActive: false)) }
+            }
+        }
     }
 
     /// The app model's toaster, set by `AppModel` once it exists.

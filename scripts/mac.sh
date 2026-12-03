@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Linux → Mac 开发闭环。用法：
-#   scripts/mac.sh sync                 同步代码到 Mac（含 Models/，不含 .git / build / artifacts）
+#   scripts/mac.sh sync                 同步代码到 Mac（含 Models/，不含 .git / build / artifacts）；慢链路上 ANETHI_RSYNC_EXTRA="--exclude Models/" 跳过模型（Mac 上已有的不删）
 #   scripts/mac.sh test [kit|design|anet|app]  在 Mac 上跑测试：kit = HiKit（swift test）、design = HiDesign（xcodebuild test，模拟器）、
 #                                       anet = ANetKit（swift test，宿主 macOS）、app = ANetHiTests（xcodebuild test，模拟器，App 内单测）；缺省全跑
 #   scripts/mac.sh interop [filter]     在 Mac 上跑 ANetInteropTests（需先 anet-rig.sh up + mac-tunnel-up；ANET_RIG_HUB_URL 缺省 http://127.0.0.1:18088）
@@ -56,7 +56,7 @@ sync() {
   ssh "$HOST" "mkdir -p ~/$REMOTE_DIR"
   rsync -az --delete \
     --exclude '.git/' --exclude 'refs/' --exclude 'artifacts/' --exclude 'build/' --exclude '.build/' \
-    --exclude '*.xcodeproj/' --exclude 'DerivedData/' --exclude '.claude/' --exclude '*.whl' \
+    --exclude '*.xcodeproj/' --exclude 'DerivedData/' --exclude '.claude/' --exclude '*.whl' ${ANETHI_RSYNC_EXTRA:-} \
     "$ROOT/" "$HOST:$REMOTE_DIR/"
 }
 

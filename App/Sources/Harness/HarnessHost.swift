@@ -134,8 +134,11 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     static var modelTransport: HTTPTransport {
         #if DEBUG
         if HarnessSettings.launchArgument("-HiHarnessFaux") != nil { return FauxModelTransport.make() }
-        #endif
+        if let s = HarnessSettings.launchArgument("-HiHarnessScript") { return DebugNetFault.wrap(ScriptedModelTransport.make(s)) }
+        return DebugNetFault.wrap(DeepSeekProvider.urlSessionTransport())
+        #else
         return DeepSeekProvider.urlSessionTransport()
+        #endif
     }
 
     // MARK: Switch (Settings > Network, Pair drawer)

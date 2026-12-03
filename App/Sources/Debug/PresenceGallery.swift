@@ -10,6 +10,7 @@ import SwiftUI
 ///   `-HiGalleryPart n`             which slice of the 8 states (island: 3 per part, lock: 2 per part)
 ///   `-HiGalleryState working`      one state only
 ///   `-HiAppearance light|dark`     page appearance (the island is always black; lock cards are drawn light AND dark in the same shot)
+///   `-HiGalleryTask` / `-HiGalleryArmed`  the opt-in task line on the cards / Stop armed on every card
 ///   `-HiPresenceLive thinking|working|…|script`  also start a REAL Live Activity (system island / lock screen) with that state;
 ///                                `script` walks through the states every 4 s (screen-record the transitions)
 struct PresenceGallery: View {
@@ -114,31 +115,36 @@ private struct IslandExpanded: View {
     }
 }
 
-/// One sample content state per presence state.
+/// One sample content state per presence state, made by the REAL mapper (`PresenceMapper.content`) from a kernel status, so the gallery shows
+/// the words and places that ship: generic titles by default (D1; `-HiGalleryTask` shows the opt-in task line), step lines from the catalog.
+/// `-HiGalleryArmed` draws every card with Stop armed ("Tap again to stop", doc 17 s7.4).
 enum PresenceSamples {
     static let attrs = AgentPresenceAttributes(startedAt: Date().addingTimeInterval(-340), agent: nil)
     static let runID = "run_demo"
 
     static func state(_ s: PresenceState) -> AgentPresenceAttributes.ContentState {
-        typealias P = AgentPresenceAttributes.ContentState.Progress
-        switch s {
-        case .thinking:
-            return .init(state: s, taskTitle: "Plan the Friday review", stepLine: "Reading yesterday's notes", place: .phone, runID: runID)
-        case .working:
-            return .init(state: s, taskTitle: "Plan the Friday review", stepLine: "Drafting the agenda", progress: P(done: 3, total: 7), place: .background, runID: runID)
-        case .delegating:
-            return .init(state: s, taskTitle: "Compare the three quotes", stepLine: "Asked Office Mac to open the spreadsheet", progress: P(done: 2, total: 5), place: .remote("Office Mac"), runID: runID, controls: [.stop])
-        case .waiting:
-            return .init(state: s, taskTitle: "Compare the three quotes", stepLine: "Waiting for Office Mac to reply", progress: P(done: 2, total: 5), place: .remote("Office Mac"), runID: runID)
-        case .needsAttention:
-            return .init(state: s, taskTitle: "Email the quote to Xiaolin", stepLine: "Send the email to xiaolin@example.com?", progress: P(done: 4, total: 6), place: .phone, runID: runID, approvalID: "appr_demo", risk: 0)
-        case .paused:
-            return .init(state: s, taskTitle: "Plan the Friday review", stepLine: "Paused after step 3. Everything so far is saved.", progress: P(done: 3, total: 7), place: .suspended, runID: runID)
-        case .completed:
-            return .init(state: s, taskTitle: "Plan the Friday review", stepLine: "Agenda saved to Memory", progress: P(done: 7, total: 7), place: .phone, runID: runID)
-        case .failed:
-            return .init(state: s, taskTitle: "Compare the three quotes", stepLine: "Office Mac went offline. Saved at step 2.", progress: P(done: 2, total: 5), place: .suspended, runID: runID)
+        let goal = "Plan the Friday review"
+        func status(_ p: HiCore.PresenceState, _ step: RunStep, _ done: Int, _ planned: Int) -> RunStatus {
+            RunStatus(run: HarnessRunID(raw: runID), requestID: "loc_demo", origin: .user, presence: p, step: step,
+                      progress: RunProgress(done: done, planned: planned), goal: goal, since: Date())
         }
+        var c = PresenceMapper.Context()
+        c.showTask = ProcessInfo.processInfo.arguments.contains("-HiGalleryTask")
+        c.computerName = "Office Mac"
+        c.approvalRisk = { _ in 0 }
+        if ProcessInfo.processInfo.arguments.contains("-HiGalleryArmed") { c.stopArmedRun = runID }
+        let st: RunStatus
+        switch s {
+        case .thinking: st = status(.thinking, .model, 0, 1)
+        case .working: c.place = .localBackgroundContinued; st = status(.working, .tool(name: "memory_search"), 3, 7)
+        case .delegating: st = status(.delegating, .delegate(name: "send_task"), 2, 5)
+        case .waiting: c.place = .suspendedCheckpointed; st = status(.waiting, .queued, 2, 5)
+        case .needsAttention: st = status(.needsAttention, .approval(id: "appr_demo"), 4, 6)
+        case .paused: c.place = .suspendedCheckpointed; st = status(.paused, .paused, 3, 7)
+        case .completed: st = status(.completed, .finished(.done), 7, 7)
+        case .failed: c.place = .suspendedCheckpointed; st = status(.failed, .finished(.failed(reason: "offline")), 2, 2)
+        }
+        return PresenceMapper.content(for: st, others: s == .working ? 1 : 0, c)
     }
 }
 
