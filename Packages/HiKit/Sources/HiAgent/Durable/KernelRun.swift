@@ -146,6 +146,8 @@ extension HarnessKernel {
 
         // 3. what happened
         if flags.dead || database.db.isClosed { return result }
+        // Stop pressed while the drive was stopping for a pause (or for iOS): Stop wins and ends the run, keeping what is done.
+        if isAborting(run.id), !isQuiescing() { await abortIdle(run); result.finished = true; return result }
         let state = await agent.state
         if state.parked != nil { result.parked = true; return result }
         if flags.quiesced || flags.pauseAbort || isQuiescing() { try? journal.update(run: run.id, quiesced: true); result.stopped = true; return result }

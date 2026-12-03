@@ -150,6 +150,36 @@ func repeatingResponder(tool: String, calls: Int, final: String = "all done") ->
         #expect(rep2.finishedRuns == 1); #expect(log.executions == 1)
     }
 
+    @Test func stopWhilePausingEndsTheRunAndKeepsTheFinishedCall() async throws {
+        let log = EffectLog(), release = Box(false), started = Box(0)
+        let slow = TestTool(name: "fx", replay: .safe) { c in
+            log.record(c.idempotencyKey, "fx"); started.with { $0 += 1 }
+            while !release.value { try? await Task.sleep(for: .milliseconds(5)) }
+            return .result(AgentToolResult(text: "done"))
+        }
+        let rig = try Rig(tools: [slow], responder: repeatingResponder(tool: "fx", calls: 3))
+        let id = try await rig.submit()
+        let driver = Task { await rig.kernel.wake(.foreground, deadline: .none) }
+        try await eventually { started.value == 1 }
+        #expect(await rig.kernel.pause(id) == .applied)
+        let stopper = Task { await rig.kernel.abort(id) }
+        try await Task.sleep(for: .milliseconds(30))
+        release.value = true
+        _ = await driver.value; _ = await stopper.value
+        #expect(rig.run().state == .failed)
+        #expect(await rig.kernel.outcome(for: "r1") == .failed(reason: "aborted"))
+        #expect(await rig.kernel.status(of: id)?.step == .finished(.stopped))
+        #expect(log.executions == 1)
+        #expect(rig.assertTranscriptSound().isEmpty, "\(rig.assertTranscriptSound())")
+        // a paused run that is idle can be stopped as well
+        let rig2 = try Rig(tools: [], responder: { _ in .text("x") })
+        let id2 = try await rig2.submit()
+        #expect(await rig2.kernel.pause(id2) == .applied)
+        await rig2.kernel.abort(id2)
+        #expect(await rig2.kernel.status(of: id2)?.step == .finished(.stopped))
+        #expect(await rig2.kernel.resume(id2) == .ended)
+    }
+
     @Test func pauseAndResumeOnAnEndedOrUnknownRun() async throws {
         let rig = try Rig(tools: [], responder: { _ in .text("ok") })
         let id = try await rig.submit()

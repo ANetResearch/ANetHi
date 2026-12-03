@@ -83,6 +83,7 @@ extension HarnessKernel {
         let targets: [AsyncStream<RunStatus>.Continuation] = lock.withLock {
             if lastStatus[id] == s { return [] }
             lastStatus[id] = s
+            if lastStatus.count > 256 { for (k, v) in lastStatus where v.isFinished && k != id { lastStatus[k] = nil } }   // a status of a finished run is only needed for `since`
             return subscribers.values.filter { $0.run == nil || $0.run == id }.map(\.cont)
         }
         for c in targets { c.yield(s) }
