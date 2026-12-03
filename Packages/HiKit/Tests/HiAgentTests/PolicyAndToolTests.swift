@@ -354,3 +354,21 @@ struct SignalObserver: ApprovalDecisionObserver {
         #expect(rig.hub.task("hrun_" + (try kernel.journal.run(requestID: "e2e")!.id))?.deletedAt != nil)
     }
 }
+
+/// Names that the app layer reasons about (the local agent's run card and `cancelTask`) stay in step with the tool set.
+@Suite struct ToolNameContractTests {
+    @MainActor @Test func everyToolHasAHumanStepNameAndEffectFreeMeansNoEffect() throws {
+        let rig = try HubRig()
+        for t in rig.tools(rig.ctx()) {
+            #expect(RunStepNames.keys[t.name] != nil, "\(t.name) has no step name")
+            let effectFree = HiToolSet.effectFreeTools.contains(t.name)
+            if t.annotations.readOnly { #expect(effectFree, "\(t.name) is read-only but not listed effect-free") }
+            if effectFree && !t.annotations.readOnly { #expect(["request_approval"].contains(t.name)) }
+        }
+    }
+
+    @Test func approvalPhrasesAreNotRawToolNames() {
+        #expect(HiToolSet.phrase(for: "capture_note") == "save a note to memory")
+        #expect(HiToolSet.phrase(for: "weird_tool") == "run weird tool")
+    }
+}

@@ -24,25 +24,33 @@ struct AgentsPage: View {
         let agents = model.agents
         PageScaffold(session: session, title: V4.menu("agents")) {
             ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    if node.isAvailable { thisPhone }
-                    if model.loaded && agents.isEmpty {
-                        ShEmpty {
-                            ShEmptyHeader {
-                                ShEmptyMedia(.icon(.bot))
-                                ShEmptyTitle(V4.pages("agents.empty.t"))
-                                ShEmptyDescription(V4.pages("agents.empty.d"))
-                            }
-                            if !paired { ShEmptyContent { ShButton(V4.menu("pair"), variant: .outline) { session.menu.present(.pair) } } }
+                VStack(alignment: .leading, spacing: 32) {
+                    onThisPhone
+                    VStack(alignment: .leading, spacing: 20) {
+                        VStack(alignment: .leading, spacing: 8) {
+                            PageLabel(V4.pages("agents.computers.label"))
+                            Text(V4.pages("computers.how")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                                .fixedSize(horizontal: false, vertical: true)
                         }
-                        .frame(maxWidth: .infinity).padding(.top, 48)
-                    } else if model.loaded {
-                        let online = agents.filter { $0.isOnline(paired: paired, now: session.now) }.count
-                        Text(V4.pages("agents.summary", agents.count, online))
-                            .font(.sh(.base, .semibold)).tracking(-0.32).foregroundStyle(Color.sh.foreground)
-                            .accessibilityAddTraits(.isHeader)
-                        if asTable { table(agents, paired: paired) } else { list(agents, paired: paired) }
-                        footer
+                        if node.isAvailable { thisPhone }
+                        if model.loaded && agents.isEmpty {
+                            ShEmpty {
+                                ShEmptyHeader {
+                                    ShEmptyMedia(.icon(.laptop))
+                                    ShEmptyTitle(V4.pages("agents.empty.t"))
+                                    ShEmptyDescription(V4.pages("agents.empty.d"))
+                                }
+                                if !paired { ShEmptyContent { ShButton(V4.menu("pair"), variant: .outline) { session.menu.present(.pair) } } }
+                            }
+                            .frame(maxWidth: .infinity).padding(.top, 8)
+                        } else if model.loaded {
+                            let online = agents.filter { $0.isOnline(paired: paired, now: session.now) }.count
+                            Text(V4.pages("agents.summary", agents.count, online))
+                                .font(.sh(.base, .semibold)).tracking(-0.32).foregroundStyle(Color.sh.foreground)
+                                .accessibilityAddTraits(.isHeader)
+                            if asTable { table(agents, paired: paired) } else { list(agents, paired: paired) }
+                            footer
+                        }
                     }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
@@ -50,6 +58,48 @@ struct AgentsPage: View {
             .scrollIndicators(.hidden)
         }
         .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)") { await model.load(session) }
+    }
+
+    // MARK: 在本机（意图规格 11）：本机 agent 能做什么、现在行不行、最近做了什么
+
+    @ViewBuilder private var onThisPhone: some View {
+        let agent = session.localAgent
+        let ready = agent.isAvailable
+        let level = AgentTrust.level(for: LocalAgent.trustName)
+        let recent = Array(agent.runs.prefix(3))
+        VStack(alignment: .leading, spacing: 12) {
+            PageLabel(V4.pages("agents.phone.label"))
+            ShItem(variant: .outline, size: .sm, action: { session.menu.present(.agent(LocalAgent.trustName)) }) {
+                ShItemMedia(.icon(.smartphone))
+                ShItemContent {
+                    ShItemTitle(V4.pages("local.title"))
+                    ShItemDescription(V4.pages("local.what"), lines: 3)
+                }
+                ShItemActions {
+                    ShBadge(V4.pages(ready ? "local.state.ready" : "local.state.needs"), variant: ready ? .secondary : .outline)
+                    if level != 1 { ShBadge("T\(level)", variant: .outline) }
+                    Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                }
+            }
+            .accessibilityElement(children: .combine)
+            Text(V4.pages(ready ? "local.how" : "local.needs.d")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                .fixedSize(horizontal: false, vertical: true)
+            if recent.isEmpty {
+                if ready { Text(V4.pages("local.runs.none")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) }
+            } else {
+                PageLabel(V4.pages("local.runs")).padding(.top, 4)
+                ShItemGroup(spacing: 4) {
+                    ForEach(recent) { r in
+                        ShItem(variant: .default, size: .xs, action: { session.menu.present(.task(r.id)) }) {
+                            ShItemMedia(.icon(r.v4Icon))
+                            ShItemContent { ShItemTitle(r.text) }
+                            ShItemActions { ShBadge(V4.pages(r.v4StateKey), variant: r.v4BadgeVariant) }
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+            }
+        }
     }
 
     /// "This phone" (spec 5.1). Only exists while the node does; with the harness off the page is exactly as before.
@@ -135,22 +185,25 @@ struct AgentDrawer: View {
     @State private var t3Until: Date?
 
     private var agent: PageAgentsModel.Agent? { model.agents.first { $0.name == name } }
+    /// 本机 agent 的抽屉：同一套信任档，没有「最近在线 / 队列」。
+    private var isLocal: Bool { name == LocalAgent.trustName }
+    private var displayName: String { isLocal ? V4.pages("local.title") : name }
 
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             ShDrawerHeader {
                 HStack(spacing: 12) {
-                    ShAvatar(size: 32) { Icon(.bot, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                    ShAvatar(size: 32) { Icon(isLocal ? .smartphone : .bot, size: 16).foregroundStyle(Color.sh.mutedForeground) }
                     VStack(alignment: .leading, spacing: 2) {
-                        ShDrawerTitle(name)
+                        ShDrawerTitle(displayName)
                         ShDrawerDescription(headerStatus)
                     }
                 }
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    details
+                    if isLocal { Text(V4.pages("local.how")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) } else { details }
                     if t3Setup { t3Section } else { trustSection }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
@@ -163,11 +216,12 @@ struct AgentDrawer: View {
         }
         .shAlertDialog(
             isPresented: Binding(get: { raising != nil }, set: { if !$0 { raising = nil } }),
-            title: V4.pages("trust.raise.q", name), description: V4.pages("trust.t2.d"), cancel: V4.pages("common.cancel"),
+            title: V4.pages("trust.raise.q", displayName), description: V4.pages("trust.t2.d"), cancel: V4.pages("common.cancel"),
             action: ShAlertAction(V4.pages("common.confirm")) { if let r = raising { apply(r) }; raising = nil })
     }
 
     private var headerStatus: String {
+        if isLocal { return V4.pages(session.localAgent.isAvailable ? "local.state.ready" : "local.state.needs") }
         guard let a = agent else { return V4.pages("agent.offline") }
         if a.isOnline(paired: session.isPaired, now: session.now) { return V4.pages("agent.online") }
         return a.lastSeen.map { V4.pages("agent.last", PageFormat.relative($0, now: session.now)) } ?? V4.pages("agent.offline")
@@ -251,7 +305,7 @@ struct AgentDrawer: View {
         case .confirm: raising = new
         case .strong:
             guard DeviceAuth.isAvailable else { unavailable = true; return }
-            let reason = V4.pages("trust.faceid", name)
+            let reason = V4.pages("trust.faceid", displayName)
             Task {
                 if await DeviceAuth.system(reason) { Motion.animate { t3Setup = true } } else { Haptics.error() }
             }

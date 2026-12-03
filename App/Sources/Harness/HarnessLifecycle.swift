@@ -39,6 +39,7 @@ final class HarnessLifecycle {
     }
 
     func scenePhaseChanged(_ p: ScenePhase) {
+        LocalAgent.shared.scenePhaseChanged(active: p == .active)         // 本机 agent 不依赖 harness.enabled
         guard launched, let h = ensureHost() else { return }
         switch p {
         case .active: h.scenePhaseChanged(.active)

@@ -86,7 +86,8 @@ struct V4Root: View {
         case .node: NodeDrawer(session: session)
         case .hub: HubDrawer(session: session)
         case .bg: BackgroundDrawer(session: session)
-        case .task(let id): TaskDrawer(session: session, taskID: id)
+        case .task(let id):
+            if id.hasPrefix("loc_") { LocalRunDrawer(session: session, runID: id) } else { TaskDrawer(session: session, taskID: id) }
         case .agent(let name): AgentDrawer(session: session, name: name)
         case .licences: LicencesDrawer()
         case .peek(let id): EntryPeekDrawer(session: session, entryID: id)

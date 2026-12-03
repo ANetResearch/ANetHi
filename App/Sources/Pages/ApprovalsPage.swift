@@ -13,6 +13,8 @@ final class PageApprovalsModel {
     }
     /// 待批准项所属任务的信任档（`T1`）。
     var trust: [String: Int] = [:]
+    /// 本机 agent 的审批（所属任务是内核的 `hrun_` 影子任务）。
+    var local: Set<String> = []
     var resolved: [Resolved] = []
     var loaded = false
 
@@ -20,17 +22,21 @@ final class PageApprovalsModel {
         let vault = session.store.vault
         let since = session.now.addingTimeInterval(-30 * 86_400)
         let ids = session.pendingApprovalsSorted.map(\.id)
-        let (tr, res) = await Task.detached { () -> ([String: Int], [Resolved]) in
+        let (tr, res, loc) = await Task.detached { () -> ([String: Int], [Resolved], Set<String>) in
             var map: [String: Int] = [:]
+            var loc: Set<String> = []
             for id in ids {
-                if let a = (try? vault.approval(id: id)) ?? nil, let t = (try? vault.task(id: a.taskID)) ?? nil { map[id] = t.trust }
+                if let a = (try? vault.approval(id: id)) ?? nil {
+                    if a.taskID.hasPrefix("hrun_") { loc.insert(id) }
+                    if let t = (try? vault.task(id: a.taskID)) ?? nil { map[id] = t.trust }
+                }
             }
             let rows = ((try? vault.approvals(states: [.allowed, .denied, .expired], from: since)) ?? [])
                 .map { Resolved(id: $0.id, summary: $0.summary, state: $0.state, at: $0.decidedAt ?? $0.expiresAt) }
                 .sorted { $0.at > $1.at }
-            return (map, rows)
+            return (map, rows, loc)
         }.value
-        trust = tr; resolved = res; loaded = true
+        trust = tr; resolved = res; local = loc; loaded = true
     }
 }
 
@@ -58,7 +64,7 @@ struct ApprovalsPage: View {
                     } else {
                         ShItemGroup(spacing: 8) {
                             ForEach(pending) { item in
-                                PendingRow(session: session, item: item, trust: model.trust[item.id]) { Task { await model.load(session) } }
+                                PendingRow(session: session, item: item, trust: model.trust[item.id], isLocal: model.local.contains(item.id)) { Task { await model.load(session) } }
                             }
                         }
                     }
@@ -121,6 +127,7 @@ private struct PendingRow: View {
     let session: NoteSession
     let item: PendingItem
     let trust: Int?
+    let isLocal: Bool
     let onDecided: () -> Void
     @State private var busy = false
 
@@ -147,6 +154,7 @@ private struct PendingRow: View {
 
     private var detail: String {
         var parts: [String] = []
+        if isLocal { parts.append(V4.pages("approval.where.phone")) }
         if risky { parts.append(V4.pages("risk.high")) }
         if let t = trust { parts.append("T\(t)") }
         if let exp = item.expiresAt { parts.append(V4.pages("approvals.expires", PageFormat.compact(exp.timeIntervalSince(session.now)))) }

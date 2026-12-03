@@ -25,6 +25,7 @@ final class StageDriver {
     private var lastIdentity = ""
     private var micNoticeShown = false
     private var traceFrozen = false
+    private var shownRunID: String?
 
     init(session: NoteSession) { self.session = session }
 
@@ -53,6 +54,7 @@ final class StageDriver {
             _ = session.model.voice.liveText
             _ = session.model.voice.liveStatus
             _ = session.pendingApprovalsSorted.map(\.id)
+            _ = session.localAgent.stageRun
             _ = session.notice
             _ = session.greeting
             _ = session.isPaired
@@ -75,6 +77,7 @@ final class StageDriver {
         consumeRequests()
         syncRecording()
         syncApprovals()
+        syncRun()
         syncAsks()
         syncTasks()
         syncNotices()
@@ -198,6 +201,19 @@ final class StageDriver {
         var s = p.title.trimmingCharacters(in: .whitespacesAndNewlines)
         if let last = s.last, !"?？.。!！".contains(last) { s += LanguageModel.shared.current == .zhHans ? "？" : "?" }
         return StageApproval(id: p.id, sentence: s, risk: p.risk, agent: p.agent, createdAt: p.since, expiresAt: p.expiresAt, position: position, count: count)
+    }
+
+    // MARK: 本机 agent 的运行
+
+    /// `LocalAgent` 说此刻该占 Stage 的那次运行 -> 仲裁器。运行离开（用户放下）-> `runCleared`。
+    private func syncRun() {
+        if let r = session.localAgent.stageRun {
+            shownRunID = r.id
+            apply(.runUpdated(r))
+        } else if let id = shownRunID {
+            shownRunID = nil
+            apply(.runCleared(id: id))
+        }
     }
 
     // MARK: Ask
@@ -349,6 +365,7 @@ final class StageDriver {
         case .recording: identity = "recording"
             if case .recording(let r) = stage.occupant { text = r.transcript + r.pendingTail }
         case .approval(let a): identity = "approval:" + a.id; stage.scaleSize = StageScale.approvalSize(a.sentence); lastIdentity = identity; return
+        case .run(let r): identity = "run:" + r.id; text = r.result; floor = StageScale.answerFloor
         case .notice: identity = "notice"
         case .greeting: identity = "greeting"
         case .none: identity = "none"
@@ -362,6 +379,7 @@ final class StageDriver {
     /// 用户发出了新输入（Keep / Ask / Hand）：Stage 上完成的东西让位，Trace 的字形闪一下对勾。
     func userSent(pulse doPulse: Bool = true) {
         stage.interacted = true
+        session.localAgent.releaseFinished()       // 已结束的运行让位；还在跑的继续占着
         stage.preview = nil
         stage.sourcesOpen = false
         micNoticeShown = false

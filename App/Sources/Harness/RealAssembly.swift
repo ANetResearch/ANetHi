@@ -33,7 +33,7 @@ nonisolated enum RealAssembly {
         let texts = EventMapper.Texts(working: V4.pages("task.running"), waiting: V4.pages("task.waiting"),
                                       unverified: V4.node("task.unverified"), resultTitle: V4.pages("task.result"))
         let (client, control) = try await ANetHiBridge.makeNode(vault: vault, texts: texts, deviceName: deviceName)
-        return HarnessParts(node: control, engine: LazyKernelEngine(), outbound: client)
+        return HarnessParts(node: control, engine: HarnessHost.shared.kernelEngine, outbound: client)
     }
 
     static var deviceName: String { "iPhone" }
@@ -45,11 +45,25 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
     private let lock = NSLock()
     private var kernel: HarnessKernel?
     private var building: Task<HarnessKernel?, Never>?
-    private let continuation: AsyncStream<HarnessEvent>.Continuation
-    let events: AsyncStream<HarnessEvent>
+    private var subscribers: [UUID: AsyncStream<HarnessEvent>.Continuation] = [:]
     private var pump: Task<Void, Never>?
 
-    init() { (events, continuation) = AsyncStream<HarnessEvent>.makeStream(bufferingPolicy: .unbounded) }
+    init() {}
+
+    /// Every access is a new subscription (the node bridge and the local agent both listen; a plain stream would split the events between them).
+    /// Events from before the subscription are not replayed: the local agent rebuilds its state from the journal on launch.
+    var events: AsyncStream<HarnessEvent> {
+        AsyncStream(bufferingPolicy: .unbounded) { c in
+            let id = UUID()
+            lock.withLock { subscribers[id] = c }
+            c.onTermination = { [weak self] _ in guard let self else { return }; self.lock.withLock { self.subscribers[id] = nil } }
+        }
+    }
+
+    private func broadcast(_ e: HarnessEvent) {
+        let all = lock.withLock { Array(subscribers.values) }
+        for c in all { c.yield(e) }
+    }
 
     func ensure() async -> HarnessKernel? {
         let t: Task<HarnessKernel?, Never> = lock.withLock {
@@ -65,8 +79,8 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
                 guard let k = made else { return nil }
                 lock.withLock {
                     kernel = k
-                    let src = k.events, c = continuation
-                    pump = Task { for await e in src { c.yield(e) } }
+                    let src = k.events
+                    pump = Task { [weak self] in for await e in src { self?.broadcast(e) } }
                 }
                 return k
             }
@@ -92,4 +106,24 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
     func abort(_ run: HarnessRunID) async { await ensure()?.abort(run) }
     func outcome(for requestID: String) async -> HarnessOutcome? { await ensure()?.outcome(for: requestID) }
     var nextWake: Date? { get async { await ensure()?.nextWake } }
+
+    // MARK: Local agent (not part of `HarnessEngine`)
+
+    /// The built kernel, without building it (nil until something used the harness).
+    var builtKernel: HarnessKernel? { lock.withLock { kernel } }
+
+    /// The owner's own runs from the journal, newest first (the Tasks page after a relaunch). Builds the kernel.
+    func userRuns(limit: Int) async -> [RunRecord] {
+        guard let k = await ensure() else { return [] }
+        let all = (try? k.journal.runs(states: [.running, .parked, .done, .failed])) ?? []
+        return Array(all.filter { $0.origin == .user }.sorted { $0.startedAt > $1.startedAt }.prefix(limit))
+    }
+
+    /// Delivers the owner's answer to the run's open `ask` (the question the run card shows). False when the run is not waiting on one.
+    func answer(run: HarnessRunID, text: String) async -> Bool {
+        guard let k = await ensure() else { return false }
+        let rows = (try? k.journal.toolCalls(run: run.raw)) ?? []
+        guard let row = rows.last(where: { $0.name == "ask" && $0.phase == .parked }) else { return false }
+        return await k.deliverAnswer(askKey: "ask:" + row.toolCallID, text: text) == .delivered
+    }
 }

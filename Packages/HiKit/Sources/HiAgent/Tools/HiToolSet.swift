@@ -37,6 +37,21 @@ public enum HiToolSet {
         return all
     }
 
+    /// Tools that cannot change anything: they read, or only ask the owner. A run that has started any other tool may already have had an
+    /// effect (`LocalAgent.cancel` answers "stopped before any effect" from this).
+    public static let effectFreeTools: Set<String> = ["memory_search", "memory_read", "check_approvals", "ask", "request_approval"]
+
+    /// What an approval for `tool` says ("Allow Hi to save a note"): the owner never reads an internal tool name.
+    public static func phrase(for tool: String) -> String {
+        switch tool {
+        case "capture_note": "save a note to memory"
+        case "create_task": "draft a task"
+        case "send_task": "send a task to your computer"
+        case "schedule_wake": "look at something again later"
+        default: "run " + tool.replacingOccurrences(of: "_", with: " ")
+        }
+    }
+
     static let readOnly = ToolAnnotations(readOnly: true, destructive: false, openWorld: false)
     static let writes = ToolAnnotations(readOnly: false, destructive: false, openWorld: false)
     static let openWorld = ToolAnnotations(readOnly: false, destructive: false, openWorld: true)

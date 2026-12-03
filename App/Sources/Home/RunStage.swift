@@ -1,0 +1,120 @@
+import HiCore
+import HiDesign
+import SwiftUI
+
+/// 本机 agent 的 run 卡（意图规格 11）：Stage 上一次只有这一件事。
+/// 用户的原话 · 一行实时步骤（工具名已说成人话）· 结果（Keep / Copy）· Stop。审批不在这张卡里：它是 `approval` 占用者，来了就占 Stage，批完回到这里。
+struct RunStage: View {
+    let session: NoteSession
+    let run: StageRun
+    let size: StageSize
+
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        VStack(alignment: .leading, spacing: 16) {
+            label
+            switch run.phase {
+            case .working, .waiting: working
+            case .asking(let q): asking(q)
+            case .done: finished
+            case .failed(let reason): failed(reason)
+            case .stopped: HiStageText(V4.home("run.stopped"), size: .m, muted: true)
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .onChange(of: run.phase) { _, p in
+            if p == .done { AccessibilityNotification.Announcement(V4.home("run.a11y.done")).post() }
+        }
+    }
+
+    // MARK: 小标签：在哪儿做
+
+    private var label: some View {
+        HStack(spacing: 8) {
+            Icon(.smartphone, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true)
+            HiMetaText(V4.home("run.label"))
+        }
+        .accessibilityElement(children: .combine)
+    }
+
+    // MARK: 在跑
+
+    @ViewBuilder private var working: some View {
+        HiStageText(run.task, size: .m)
+        VStack(alignment: .leading, spacing: 16) {
+            if let s = run.step { StepLine(text: V4.render(s)) }
+            ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
+        }
+    }
+
+    // MARK: 在问
+
+    @ViewBuilder private func asking(_ question: String) -> some View {
+        HiStageText(run.task, size: .m, muted: true)
+        VStack(alignment: .leading, spacing: 8) {
+            HiMetaText(V4.home("run.asks"))
+            HiStageText(question, size: .m)
+            HiMetaText(V4.home("run.reply.hint"))
+        }
+        ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
+    }
+
+    // MARK: 完成
+
+    @ViewBuilder private var finished: some View {
+        HiStageText(run.task, size: .m, muted: true)
+        if run.result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
+            HiStageText(V4.home("run.empty"), size: .m, muted: true)
+        } else {
+            // 结果常是带换行的清单：用保留换行的 Text（`HiFlowText` 为一段连续的答案排版，会把换行抹掉）。
+            Text(run.result)
+                .font(HiStageFont.font(size))
+                .tracking(size.points * size.trackingEm)
+                .lineSpacing(size.leading - size.points * 1.2)
+                .foregroundStyle(Color.sh.foreground)
+                .multilineTextAlignment(.leading)
+                .fixedSize(horizontal: false, vertical: true)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+                .textSelection(.enabled)
+        }
+        HStack(spacing: 12) {
+            if run.kept {
+                ShButton(V4.home("run.kept"), variant: .ghost, size: .sm) {}.disabled(true)
+            } else {
+                ShButton(V4.home("run.keep"), variant: .default, size: .sm) { session.keepRun(run.id) }
+            }
+            ShButton(V4.home("run.copy"), variant: .outline, size: .sm) { session.copyRun(run.id) }
+        }
+    }
+
+    // MARK: 失败
+
+    @ViewBuilder private func failed(_ reason: String?) -> some View {
+        HiStageText(V4.home("run.failed"), size: .m)
+        HiStageText(run.task, size: .m, muted: true)
+        HiMetaText(V4.home(RunStepNames.failureKey(reason)))
+        ShButton(V4.home("retry"), variant: .outline, size: .sm) {
+            session.localAgent.release(run.id)
+            session.startTask(run.task, place: .phone)
+        }
+    }
+}
+
+/// 一行实时步骤：Stage 字号、muted，用 Shimmer 表示「正在做」；换一步用 Text swap（与思考中的那一行同一做法）。
+private struct StepLine: View {
+    let text: String
+    @Environment(\.accessibilityReduceMotion) private var reduce
+
+    var body: some View {
+        HiStageText(text, size: .stage, muted: true)
+            .overlay { if !reduce { ShimmerSweep(text: text) } }
+            .id(text)
+            .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
+            .motion(Motion.td.easeInOut(Motion.td.quick), value: text)
+            .accessibilityLabel(text)
+    }
+}

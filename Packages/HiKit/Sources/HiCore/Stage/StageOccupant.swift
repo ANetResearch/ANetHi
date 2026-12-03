@@ -143,7 +143,40 @@ public struct StageNotice: Equatable, Sendable {
     }
 }
 
-/// Stage 的唯一占用者，优先级从高到低：recording > approval > answer > notice > greeting > none（规格 1.2）。
+/// 本机 agent 的一次运行（意图规格 11）：用户的原话、当前唯一的一行步骤、结果。审批不在这里：审批是 `approval` 占用者，运行在它后面排队。
+public struct StageRun: Equatable, Sendable, Identifiable {
+    public enum Phase: Equatable, Sendable {
+        /// 在跑（含等待模型）。
+        case working
+        /// 停在一个审批上（Stage 上现在是审批；运行在队列里）。
+        case waiting
+        /// agent 问了用户一个问题（`ask` 工具）：下一次发送就是回答。
+        case asking(question: String)
+        case done
+        /// `reason` 是内核的原因码（`aborted` 之外的失败）；视图把它说成人话。
+        case failed(reason: String?)
+        /// 用户点了 Stop。
+        case stopped
+    }
+    /// 任务 id（`NoteSession.startTask` 返回的那个）。
+    public var id: String
+    /// 用户的原话。
+    public var task: String
+    /// 当前这一步（`RunStepNames.sentence`）；`nil` = 还没有可说的。
+    public var step: V4Sentence?
+    public var phase: Phase
+    /// 结果文字（`done`）。
+    public var result: String
+    /// 已经「记下」（Keep 之后只剩 Copy）。
+    public var kept: Bool
+    public init(id: String, task: String, step: V4Sentence? = nil, phase: Phase = .working, result: String = "", kept: Bool = false) {
+        self.id = id; self.task = task; self.step = step; self.phase = phase; self.result = result; self.kept = kept
+    }
+    /// 还在进行（会被审批 / 录音挤到队列里，而不是被 Trace 取代）。
+    public var isActive: Bool { switch phase { case .working, .waiting, .asking: true; default: false } }
+}
+
+/// Stage 的唯一占用者，优先级从高到低：recording > approval > answer = run > notice > greeting > none（规格 1.2）。
 public enum StageOccupant: Equatable, Sendable {
     case none
     case greeting(V4Sentence)
@@ -151,13 +184,14 @@ public enum StageOccupant: Equatable, Sendable {
     case answer(StageAnswer)
     case approval(StageApproval)
     case recording(StageRecording)
+    case run(StageRun)
 
     /// 5 = recording … 0 = none。仲裁器比较它。
     public var rank: Int {
         switch self {
         case .recording: 5
         case .approval: 4
-        case .answer: 3
+        case .answer, .run: 3
         case .notice: 2
         case .greeting: 1
         case .none: 0

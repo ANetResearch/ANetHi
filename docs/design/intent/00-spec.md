@@ -263,3 +263,15 @@ Reason: a blind second pass over the 630 gold rows (`tools/jev/gold/disagreement
 (e) Production verbs aimed at the assistant on inline text ("translate this paragraph into Chinese: ...", "总结这段文字：...") are `task`, `where = phone` (the policy in 8.2 falls back to chat below the task threshold, so the cost of the label being wrong is a normal answer). "How do I..." / "什么意思" / "explain" about the same text is `chat`.
 
 (f) Stage `chat` / `answer`: a short reaction that depends on Hi's last turn (嗯嗯, haha nice, 然后呢, 再详细点, ok) is `reply`. `affirm` for it: `yes` for a positive acknowledgement (ok, thanks, haha nice), `other` for a neutral reaction (哈哈, 然后呢). Without a stage the same words are `chat`.
+
+### 2026-12-03 · AGENT-UX · task contract and run card (spec 11)
+
+Public API in `App/Sources/Session/NoteSession+Task.swift` (the router calls only these):
+
+- `enum TaskPlace: String { case phone, computer }`
+- `@discardableResult func startTask(_ text: String, place: TaskPlace, context: String? = nil) -> String?` returns the task id, or nil when it could not start. `.phone` -> `LocalAgent.start` (`HarnessInput(origin: .user, trustCap: min(2, owner default for "This phone"), tainted: context != nil)`; returns nil with no model configured or empty text). `.computer` -> drafts an ANet task through `CommandHub.draftTask` (the existing Send/Edit notice; unpaired -> honest "queued" copy); nil when there is no hub (fixtures). `context` is attachment text: for the phone it is appended after the user's words, labelled as data, clipped to 4000 characters, and marks the run tainted.
+- `func cancelTask(_ id: String) async -> Bool`: true when stopped before any effect. Local ids start with `loc_`. A local run counts as having had an effect once a tool outside `HiToolSet.effectFreeTools` started. A computer task is withdrawn (true) while draft or queued; once sent it is cancelled but returns false.
+- `var localAgentAvailable: Bool` (a model is configured; independent of the ANet switch), `var computerPaired: Bool`.
+- Reply routing for an agent question: `answerRun(_ id:, _ text:) async -> Bool`; `LocalAgent.asking` is the run waiting on a question. Today `NoteSession.send` already treats the next plain send as the answer; the router's `reply` mode should call `answerRun` instead and remove that shortcut.
+- Stage: new occupant `StageOccupant.run(StageRun)` (rank 3, same as an answer), events `StageEvent.runUpdated` and `.runCleared`. An active run is not displaced by `userSent`; approvals and recording take the Stage and the run returns after them.
+- `AgentTrust.level(for:)` now returns T1 when the owner never set a level (it returned T0).

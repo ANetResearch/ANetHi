@@ -31,6 +31,8 @@ final class NoteSession {
     let menu = MenuState()
     /// 语音播放（v2 `InlinePlayer`，`Session/InlinePlayer.swift`）。
     let player = InlinePlayer()
+    /// 本机 agent（`Harness/LocalAgent.swift`；启动 / 停止任务见 `NoteSession+Task.swift`）。
+    let localAgent = LocalAgent.shared
 
     var now: Date { store.clock() }
     var calendar: Calendar { store.calendar }
@@ -200,6 +202,13 @@ final class NoteSession {
         // 有附件时只能 Keep（Ask / Hand over 只带文字，附件会丢）。
         let which: SendIntent = atts.isEmpty ? (override ?? intent) : .keep
         guard !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !atts.isEmpty else { return nil }
+        // agent 在等回答：这条文字就是回答，不记进记忆。
+        if let asking = localAgent.asking, atts.isEmpty {
+            clearDraft(); isAttachMenuOpen = false
+            HiHaptics.soft()
+            await answerRun(asking.id, text)
+            return nil
+        }
         clearDraft()
         isAttachMenuOpen = false
         HiHaptics.soft()

@@ -13,6 +13,7 @@ enum CommandBootstrap {
             let allow = UserDefaults.standard.object(forKey: "privacy.allowSensitive") as? Bool ?? true
             return HiKernelFactory.PrivacyInputs(policy: SensitivePolicy(sendRedactedSensitive: allow), detectors: privacy.detectors())
         }
+        LocalAgent.shared.env = LocalAgent.production(model: model)
         let hub = HarnessHost.shared.adoptHub { CommandHub(vault: model.vault, client: makeClient(vault: model.vault), texts: CommandStrings.texts) }
         hub.onChange = { [weak model] days in
             guard let model else { return }
@@ -22,6 +23,7 @@ enum CommandBootstrap {
         HarnessHost.shared.attach(hub: hub)       // replays inbound tasks that arrived before the UI existed
         hub.start()
         LiveActivityBridge.shared.attach(hub)      // Agent / 审批 Live Activity（未配对不启动）
+        Task { await LocalAgent.shared.resume() }   // 上次没跑完的本机运行回到 Stage
     }
 
     /// 今天：未配对。DEBUG 且开启演示 Agent（启动参数 `-HiDemoAgent`，或档案里的 `demo_agent` 设置）时用演示客户端。
