@@ -1,0 +1,40 @@
+gemma3-270m cut=10 mode=lora train=20696 val=2303 args={'bb': 'gemma3-270m', 'cut': 10, 'mode': 'lora', 'epochs': 5, 'lora_r': 16, 'lr_lora': 0.0003, 'lr_head': 0.0005, 'name': 'v2-g10', 'split': '/data60T/anethi-jev/data/split'}
+    step 100/3235 loss 3.1133 (41s)
+    step 200/3235 loss 2.2770 (84s)
+    step 300/3235 loss 1.7705 (127s)
+    step 400/3235 loss 1.5123 (173s)
+    step 500/3235 loss 1.3110 (217s)
+    step 600/3235 loss 1.1709 (260s)
+  ep 1/5 train_loss 1.1187 (281s) val macroF1 0.9656 acc 0.9653
+    step 700/3235 loss 0.3088 (317s)
+    step 800/3235 loss 0.2804 (365s)
+    step 900/3235 loss 0.3059 (412s)
+    step 1000/3235 loss 0.2962 (458s)
+    step 1100/3235 loss 0.2929 (507s)
+    step 1200/3235 loss 0.2992 (553s)
+  ep 2/5 train_loss 0.2897 (598s) val macroF1 0.9728 acc 0.9726
+    step 1300/3235 loss 0.0839 (611s)
+    step 1400/3235 loss 0.1751 (660s)
+    step 1500/3235 loss 0.1288 (710s)
+    step 1600/3235 loss 0.1172 (757s)
+    step 1700/3235 loss 0.1090 (804s)
+    step 1800/3235 loss 0.1089 (850s)
+    step 1900/3235 loss 0.1140 (898s)
+  ep 3/5 train_loss 0.1156 (917s) val macroF1 0.9865 acc 0.9865
+    step 2000/3235 loss 0.0131 (955s)
+    step 2100/3235 loss 0.0293 (1003s)
+    step 2200/3235 loss 0.0409 (1051s)
+    step 2300/3235 loss 0.0479 (1097s)
+    step 2400/3235 loss 0.0470 (1145s)
+    step 2500/3235 loss 0.0402 (1193s)
+  ep 4/5 train_loss 0.0360 (1235s) val macroF1 0.9879 acc 0.9878
+    step 2600/3235 loss 0.0014 (1251s)
+    step 2700/3235 loss 0.0046 (1302s)
+    step 2800/3235 loss 0.0053 (1351s)
+    step 2900/3235 loss 0.0063 (1401s)
+    step 3000/3235 loss 0.0052 (1449s)
+    step 3100/3235 loss 0.0047 (1497s)
+    step 3200/3235 loss 0.0051 (1546s)
+  ep 5/5 train_loss 0.0048 (1563s) val macroF1 0.9870 acc 0.9870
+val: macroF1 0.9870 acc 0.9870 where 0.9904458522796631 affirm 0.9932885766029358 per-class {"note": 0.989, "remind": 0.986, "recall": 0.993, "chat": 0.978, "task": 0.979, "reply": 0.985, "app": 0.998} (1583s)
+saved /data60T/anethi-jev/runs/v2-g10/final.pt

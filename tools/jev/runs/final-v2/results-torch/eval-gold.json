@@ -1,0 +1,406 @@
+{
+ "n": 618,
+ "macro_f1": 0.9272235174526925,
+ "acc": 0.9271844660194175,
+ "per_class_f1": {
+  "note": 0.9341317365269461,
+  "remind": 0.9431818181818182,
+  "recall": 0.9655172413793104,
+  "chat": 0.8926553672316383,
+  "task": 0.9005847953216373,
+  "reply": 0.9255319148936171,
+  "app": 0.9289617486338798
+ },
+ "where_acc": 0.966292142868042,
+ "affirm_acc": 0.855555534362793,
+ "confusion": [
+  [
+   78,
+   2,
+   0,
+   3,
+   0,
+   1,
+   0
+  ],
+  [
+   0,
+   83,
+   0,
+   2,
+   2,
+   1,
+   0
+  ],
+  [
+   1,
+   0,
+   84,
+   3,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   2,
+   79,
+   0,
+   5,
+   3
+  ],
+  [
+   1,
+   3,
+   0,
+   1,
+   77,
+   2,
+   5
+  ],
+  [
+   3,
+   0,
+   0,
+   0,
+   0,
+   87,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   3,
+   2,
+   85
+  ]
+ ],
+ "ece_mode": 0.0430905789040439,
+ "ece_where": 0.028178706597746087,
+ "ece_affirm": 0.07819378508461845,
+ "policy": {
+  "macro_f1": 0.9274611726206953,
+  "per_class_f1": {
+   "note": 0.9454545454545454,
+   "remind": 0.9431818181818182,
+   "recall": 0.9772727272727273,
+   "chat": 0.8777777777777778,
+   "task": 0.9058823529411766,
+   "reply": 0.9255319148936171,
+   "app": 0.9171270718232044
+  },
+  "fallback_rate": 0.02750809061488673,
+  "task_precision": 0.9506172839506173,
+  "task_started": 81,
+  "task_started_wrongly": 4
+ },
+ "top_confusions": [
+  {
+   "gold": "chat",
+   "pred": "reply",
+   "n": 5,
+   "examples": [
+    {
+     "id": "g0042",
+     "stage": "answer",
+     "text": "lol ok but seriously how long for a soft egg",
+     "ocr": ""
+    },
+    {
+     "id": "g0148",
+     "stage": "answer",
+     "text": "这个bug是什么原因",
+     "ocr": "TypeError: undefined is not an object (e"
+    },
+    {
+     "id": "g0232",
+     "stage": "note",
+     "text": "这个点什么好",
+     "ocr": "招牌 担担面 28 / 红油抄手 22 / 酸辣粉 25 / 冰粉 8"
+    }
+   ]
+  },
+  {
+   "gold": "task",
+   "pred": "app",
+   "n": 5,
+   "examples": [
+    {
+     "id": "g0048",
+     "stage": "none",
+     "text": "删掉 /tmp 里的旧日志",
+     "ocr": ""
+    },
+    {
+     "id": "g0115",
+     "stage": "none",
+     "text": "open the Q4 approval deck on my laptop",
+     "ocr": ""
+    },
+    {
+     "id": "g0184",
+     "stage": "note",
+     "text": "delete the old logs in /tmp",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "app",
+   "pred": "task",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0002",
+     "stage": "none",
+     "text": "导出export我的数据",
+     "ocr": ""
+    },
+    {
+     "id": "g0442",
+     "stage": "none",
+     "text": "make the text bigger",
+     "ocr": ""
+    },
+    {
+     "id": "g0619",
+     "stage": "none",
+     "text": "导出我的数据",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "task",
+   "pred": "remind",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0046",
+     "stage": "none",
+     "text": "start a return for the package on Amazon",
+     "ocr": ""
+    },
+    {
+     "id": "g0130",
+     "stage": "none",
+     "text": "帮我把房租交了",
+     "ocr": ""
+    },
+    {
+     "id": "g0418",
+     "stage": "none",
+     "text": "给王总发邮件 说明延期",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "chat",
+   "pred": "app",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0054",
+     "stage": "none",
+     "text": "dark mode是什么",
+     "ocr": ""
+    },
+    {
+     "id": "g0206",
+     "stage": "none",
+     "text": "深色模式是什么",
+     "ocr": ""
+    },
+    {
+     "id": "g0577",
+     "stage": "none",
+     "text": "怎么切换语言",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "reply",
+   "pred": "note",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0106",
+     "stage": "answer",
+     "text": "this is the error",
+     "ocr": "Traceback (most recent call last): KeyEr"
+    },
+    {
+     "id": "g0197",
+     "stage": "answer",
+     "text": "就是这个报错",
+     "ocr": "Error: ENOENT: no such file or directory"
+    },
+    {
+     "id": "g0236",
+     "stage": "task_done",
+     "text": "use this logo",
+     "ocr": "Northwind"
+    }
+   ]
+  },
+  {
+   "gold": "note",
+   "pred": "chat",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0328",
+     "stage": "none",
+     "text": "good spot for the offsite",
+     "ocr": ""
+    },
+    {
+     "id": "g0337",
+     "stage": "none",
+     "text": "咖啡豆快没了",
+     "ocr": ""
+    },
+    {
+     "id": "g0568",
+     "stage": "none",
+     "text": "B3",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "recall",
+   "pred": "chat",
+   "n": 3,
+   "examples": [
+    {
+     "id": "g0351",
+     "stage": "none",
+     "text": "Priya是不是更喜欢async updates",
+     "ocr": ""
+    },
+    {
+     "id": "g0468",
+     "stage": "none",
+     "text": "does Priya prefer async updates or standups",
+     "ocr": ""
+    },
+    {
+     "id": "g0532",
+     "stage": "none",
+     "text": "嗯 我停在哪来着",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "remind",
+   "pred": "task",
+   "n": 2,
+   "examples": [
+    {
+     "id": "g0071",
+     "stage": "none",
+     "text": "改简历",
+     "ocr": ""
+    },
+    {
+     "id": "g0220",
+     "stage": "none",
+     "text": "预约体检",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "app",
+   "pred": "reply",
+   "n": 2,
+   "examples": [
+    {
+     "id": "g0097",
+     "stage": "note",
+     "text": "never mind, don't save that",
+     "ocr": ""
+    },
+    {
+     "id": "g0304",
+     "stage": "note",
+     "text": "不用记了",
+     "ocr": ""
+    }
+   ]
+  }
+ ],
+ "by_lang": {
+  "en": {
+   "n": 217,
+   "acc": 0.9078341013824884
+  },
+  "mixed": {
+   "n": 125,
+   "acc": 0.968
+  },
+  "zh": {
+   "n": 276,
+   "acc": 0.9239130434782609
+  }
+ },
+ "by_via": {
+  "share": {
+   "n": 49,
+   "acc": 0.9183673469387755
+  },
+  "shortcut": {
+   "n": 16,
+   "acc": 0.9375
+  },
+  "typed": {
+   "n": 426,
+   "acc": 0.9154929577464789
+  },
+  "voice": {
+   "n": 127,
+   "acc": 0.968503937007874
+  }
+ },
+ "by_stage": {
+  "agent_ask": {
+   "n": 25,
+   "acc": 1.0
+  },
+  "answer": {
+   "n": 41,
+   "acc": 0.8536585365853658
+  },
+  "approval": {
+   "n": 26,
+   "acc": 1.0
+  },
+  "chat": {
+   "n": 19,
+   "acc": 1.0
+  },
+  "none": {
+   "n": 395,
+   "acc": 0.9316455696202531
+  },
+  "note": {
+   "n": 59,
+   "acc": 0.9152542372881356
+  },
+  "task_done": {
+   "n": 36,
+   "acc": 0.8055555555555556
+  },
+  "task_running": {
+   "n": 17,
+   "acc": 1.0
+  }
+ }
+}

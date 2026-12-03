@@ -1,0 +1,352 @@
+{
+ "n": 2303,
+ "macro_f1": 0.9870200918754396,
+ "acc": 0.9869735128093791,
+ "per_class_f1": {
+  "note": 0.9893778452200304,
+  "remind": 0.9862174578866768,
+  "recall": 0.9926362297496317,
+  "chat": 0.9782608695652174,
+  "task": 0.9792000000000001,
+  "reply": 0.9849749582637729,
+  "app": 0.998473282442748
+ },
+ "where_acc": 0.9904458522796631,
+ "affirm_acc": 0.9932885766029358,
+ "confusion": [
+  [
+   326,
+   1,
+   0,
+   3,
+   1,
+   0,
+   0
+  ],
+  [
+   1,
+   322,
+   0,
+   2,
+   2,
+   1,
+   0
+  ],
+  [
+   0,
+   0,
+   337,
+   1,
+   0,
+   2,
+   0
+  ],
+  [
+   1,
+   0,
+   0,
+   360,
+   1,
+   2,
+   0
+  ],
+  [
+   0,
+   2,
+   1,
+   5,
+   306,
+   0,
+   0
+  ],
+  [
+   0,
+   0,
+   1,
+   1,
+   1,
+   295,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   1,
+   327
+  ]
+ ],
+ "ece_mode": 0.002749920991312873,
+ "ece_where": 0.004363507601865537,
+ "ece_affirm": 0.006450210041647789,
+ "policy": {
+  "macro_f1": 0.986542555494638,
+  "per_class_f1": {
+   "note": 0.9878419452887538,
+   "remind": 0.9847560975609756,
+   "recall": 0.9941176470588236,
+   "chat": 0.979757085020243,
+   "task": 0.9789303079416533,
+   "reply": 0.9849749582637729,
+   "app": 0.9954198473282444
+  },
+  "fallback_rate": 0.007815892314372557,
+  "task_precision": 0.9966996699669967,
+  "task_started": 303,
+  "task_started_wrongly": 1
+ },
+ "top_confusions": [
+  {
+   "gold": "task",
+   "pred": "chat",
+   "n": 5,
+   "examples": [
+    {
+     "id": "c351b213bf83db09",
+     "stage": "none",
+     "text": "可以，就订这家装修队",
+     "ocr": ""
+    },
+    {
+     "id": "ed86878c9c2f71c6",
+     "stage": "none",
+     "text": "那换成上周的版本试试",
+     "ocr": ""
+    },
+    {
+     "id": "ca0d0f30ceff466a",
+     "stage": "none",
+     "text": "yeah go ahead and send it",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "note",
+   "pred": "chat",
+   "n": 3,
+   "examples": [
+    {
+     "id": "41029e4a76910c2d",
+     "stage": "none",
+     "text": "连做了三台，手都是抖的",
+     "ocr": ""
+    },
+    {
+     "id": "02f3b9e06a3a792f",
+     "stage": "none",
+     "text": "weird thought, tips go up when it drizzles",
+     "ocr": ""
+    },
+    {
+     "id": "0466858602637396",
+     "stage": "chat",
+     "text": "刚签完那批西红柿的单子，松口气",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "remind",
+   "pred": "chat",
+   "n": 2,
+   "examples": [
+    {
+     "id": "6444f5ba35072f96",
+     "stage": "none",
+     "text": "换成四点吧",
+     "ocr": ""
+    },
+    {
+     "id": "c5b95e6a1dfff802",
+     "stage": "chat",
+     "text": "哦对 得把租的那辆婚车退了 就那个白色的 之前说好下周一开始用的 结果婚礼改期了 押金能退多少问清楚 别到时候又扯皮",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "remind",
+   "pred": "task",
+   "n": 2,
+   "examples": [
+    {
+     "id": "3202e9a3326c3766",
+     "stage": "answer",
+     "text": "ping 下 Marcus 关于 discovery bundle",
+     "ocr": ""
+    },
+    {
+     "id": "44f0500480f3fb13",
+     "stage": "none",
+     "text": "周末抽空教孙女用 PowerPoint 做那个 family tree，她学校要 presentation。我先把老照片 scan 进电脑里，免得临时找不着。",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "recall",
+   "pred": "reply",
+   "n": 2,
+   "examples": [
+    {
+     "id": "78e4c45cb21ea00e",
+     "stage": "answer",
+     "text": "周五是不是要跟税务那边的人碰一下？",
+     "ocr": ""
+    },
+    {
+     "id": "6ef45c7cb23df2f8",
+     "stage": "approval",
+     "text": "Restock list from last Friday, where?",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "task",
+   "pred": "remind",
+   "n": 2,
+   "examples": [
+    {
+     "id": "e41a7960d7f98a32",
+     "stage": "none",
+     "text": "帮我把上个月的水电费单子理一理 看看哪几笔还没交",
+     "ocr": ""
+    },
+    {
+     "id": "838c7902a27b813d",
+     "stage": "none",
+     "text": "周五下午那个教研会要不要订个会议室，顺便在日历上占一个小时，嗯就订学校那间小的",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "chat",
+   "pred": "reply",
+   "n": 2,
+   "examples": [
+    {
+     "id": "4eef239b25f7dfce",
+     "stage": "task_done",
+     "text": "有点撑不住了，closing 前总失眠",
+     "ocr": ""
+    },
+    {
+     "id": "200550ba0cbe2e1e",
+     "stage": "agent_ask",
+     "text": "帮我想想，像那种视频平台为什么总能推得那么准，明明我只看了几个，后面刷到的全是我爱看的。这个推荐是按什么逻辑算出来的，是看停留时间还是看完的次数？讲简单点就行。",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "app",
+   "pred": "reply",
+   "n": 1,
+   "examples": [
+    {
+     "id": "e88ed9581517dc8b",
+     "stage": "agent_ask",
+     "text": "pretty please show approvals",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "reply",
+   "pred": "chat",
+   "n": 1,
+   "examples": [
+    {
+     "id": "c660bd5fa16682a9",
+     "stage": "note",
+     "text": "嗯 那个 会不会漏了什么",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "note",
+   "pred": "remind",
+   "n": 1,
+   "examples": [
+    {
+     "id": "3e3b12c8ee315dd0",
+     "stage": "answer",
+     "text": "教钢琴的陈老师上课最好提前一天约",
+     "ocr": ""
+    }
+   ]
+  }
+ ],
+ "by_lang": {
+  "en": {
+   "n": 707,
+   "acc": 0.9915134370579916
+  },
+  "mixed": {
+   "n": 535,
+   "acc": 0.9906542056074766
+  },
+  "zh": {
+   "n": 1061,
+   "acc": 0.9820923656927427
+  }
+ },
+ "by_via": {
+  "share": {
+   "n": 129,
+   "acc": 1.0
+  },
+  "shortcut": {
+   "n": 226,
+   "acc": 1.0
+  },
+  "typed": {
+   "n": 1397,
+   "acc": 0.9863994273443092
+  },
+  "voice": {
+   "n": 551,
+   "acc": 0.9800362976406534
+  }
+ },
+ "by_stage": {
+  "agent_ask": {
+   "n": 86,
+   "acc": 0.9767441860465116
+  },
+  "answer": {
+   "n": 291,
+   "acc": 0.9896907216494846
+  },
+  "approval": {
+   "n": 160,
+   "acc": 0.99375
+  },
+  "chat": {
+   "n": 170,
+   "acc": 0.9823529411764705
+  },
+  "none": {
+   "n": 1122,
+   "acc": 0.9875222816399287
+  },
+  "note": {
+   "n": 169,
+   "acc": 0.9940828402366864
+  },
+  "task_done": {
+   "n": 142,
+   "acc": 0.971830985915493
+  },
+  "task_running": {
+   "n": 163,
+   "acc": 0.9877300613496932
+  }
+ }
+}
