@@ -29,6 +29,15 @@ import Testing
         let r = ShDropdownPlacement.frame(anchor: .trigger, triggerFrame: t, size: size, container: win, insets: insets)
         #expect(r.frame.maxX == win.width - ShDropdownPlacement.gutter && inside(r.frame))
     }
+    @Test func alignStartWithOffsetAndAlignEnd() {
+        // 输入组宽 396、底部贴着键盘：菜单在整个输入组之上，水平跟着按钮那一侧。
+        let group = CGRect(x: 16, y: 520, width: 396, height: 100)
+        let start = ShDropdownPlacement.frame(anchor: .trigger, triggerFrame: group, size: size, container: win, insets: insets, keyboard: 300, align: .start, alignOffset: 44)
+        #expect(start.frame.minX == 60 && start.frame.maxY <= group.minY - ShDropdownPlacement.gap + 0.001)
+        let end = ShDropdownPlacement.frame(anchor: .trigger, triggerFrame: group, size: size, container: win, insets: insets, keyboard: 300, align: .end)
+        #expect(end.frame.maxX == group.maxX && end.frame.maxY <= group.minY - ShDropdownPlacement.gap + 0.001)
+        #expect(inside(start.frame) && inside(end.frame))
+    }
     @Test func pointAnchorOpensAtTheTouch() {
         let r = ShDropdownPlacement.frame(anchor: .point(CGPoint(x: 100, y: 300)), triggerFrame: .zero, size: size, container: win, insets: insets)
         #expect(r.frame.origin == CGPoint(x: 100, y: 300) && r.origin == UnitPoint(x: 0, y: 0))

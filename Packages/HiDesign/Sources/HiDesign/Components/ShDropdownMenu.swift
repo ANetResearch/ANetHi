@@ -9,6 +9,10 @@ public enum ShMenuAnchor: Equatable, Sendable {
 
 public enum ShMenuRole: Sendable { case `default`, destructive }
 
+/// 触发器锚点的水平对齐（shadcn `align` + `alignOffset`）：`start` = 菜单左缘 = 触发器左缘 + offset；`end` = 菜单右缘 = 触发器右缘 - offset。
+/// 用途：菜单挂在比按钮更宽的容器上（输入组），向上开时落在整个容器上方、不压住正在写的字，同时仍在按钮那一侧。
+public enum ShMenuAlign: Sendable, Equatable { case start, end }
+
 /// DropdownMenu 的定位（纯函数，可测，规格 2.6）：
 /// - 触发器锚点：左缘对齐触发器（shadcn `align=start`），下方放得下放下方，否则上方；水平夹在 `gutter` 内。
 /// - 点锚点（长按）：菜单左上角贴触点，右 / 下溢出时向左 / 向上翻。
@@ -26,14 +30,15 @@ public enum ShDropdownPlacement {
         public var below: Bool
     }
 
-    public static func frame(anchor: ShMenuAnchor, triggerFrame: CGRect, size: CGSize, container: CGSize, insets: EdgeInsets = EdgeInsets(), keyboard: CGFloat = 0) -> Result {
+    public static func frame(anchor: ShMenuAnchor, triggerFrame: CGRect, size: CGSize, container: CGSize, insets: EdgeInsets = EdgeInsets(), keyboard: CGFloat = 0,
+                             align: ShMenuAlign = .start, alignOffset: CGFloat = 0) -> Result {
         let minX = gutter + insets.leading, maxX = container.width - gutter - insets.trailing
         let minY = gutter + insets.top, maxY = container.height - gutter - max(insets.bottom, keyboard)
         func clampX(_ x: CGFloat) -> CGFloat { min(max(x, minX), max(minX, maxX - size.width)) }
         func clampY(_ y: CGFloat) -> CGFloat { min(max(y, minY), max(minY, maxY - size.height)) }
         switch anchor {
         case .trigger:
-            let x = clampX(triggerFrame.minX)
+            let x = clampX(align == .start ? triggerFrame.minX + alignOffset : triggerFrame.maxX - alignOffset - size.width)
             let roomBelow = triggerFrame.maxY + gap + size.height <= maxY
             let y = clampY(roomBelow ? triggerFrame.maxY + gap : triggerFrame.minY - gap - size.height)
             let ox = min(1, max(0, (triggerFrame.midX - x) / max(size.width, 1)))
@@ -57,9 +62,11 @@ public struct ShDropdownMenuItem: View {
     let icon: LucideIcon?
     let title: String
     let role: ShMenuRole
+    let checked: Bool
     let action: () -> Void
-    public init(icon: LucideIcon? = nil, title: String, role: ShMenuRole = .default, action: @escaping () -> Void) {
-        self.icon = icon; self.title = title; self.role = role; self.action = action
+    /// `checked`：单选菜单里的当前项（shadcn RadioItem），行尾一个 16 pt `check`。
+    public init(icon: LucideIcon? = nil, title: String, role: ShMenuRole = .default, checked: Bool = false, action: @escaping () -> Void) {
+        self.icon = icon; self.title = title; self.role = role; self.checked = checked; self.action = action
     }
     public var body: some View {
         Button { dismiss(); action() } label: {
@@ -67,10 +74,12 @@ public struct ShDropdownMenuItem: View {
                 if let icon { Icon(icon, size: 16).foregroundStyle(role == .destructive ? Color.sh.destructive : Color.sh.mutedForeground) }
                 Text(title).font(.sh(.sm)).foregroundStyle(role == .destructive ? Color.sh.destructive : Color.sh.foreground)
                 Spacer(minLength: 0)
+                if checked { Icon(.check, size: 16).foregroundStyle(Color.sh.foreground).padding(.leading, 16) }
             }
             .padding(.horizontal, 8)
         }
         .buttonStyle(ShMenuRowStyle(role: role))
+        .accessibilityAddTraits(checked ? .isSelected : [])
     }
 }
 
@@ -133,14 +142,17 @@ public struct ShDropdownMenu<Trigger: View, Items: View>: View {
 }
 
 public extension View {
-    func shDropdownMenu<C: View>(isPresented: Binding<Bool>, anchor: ShMenuAnchor = .trigger, @ViewBuilder content: @escaping () -> C) -> some View {
-        modifier(ShDropdownMenuModifier(isPresented: isPresented, anchor: anchor, items: content))
+    func shDropdownMenu<C: View>(isPresented: Binding<Bool>, anchor: ShMenuAnchor = .trigger, align: ShMenuAlign = .start, alignOffset: CGFloat = 0,
+                                 @ViewBuilder content: @escaping () -> C) -> some View {
+        modifier(ShDropdownMenuModifier(isPresented: isPresented, anchor: anchor, align: align, alignOffset: alignOffset, items: content))
     }
 }
 
 private struct ShDropdownMenuModifier<Items: View>: ViewModifier {
     @Binding var isPresented: Bool
     let anchor: ShMenuAnchor
+    var align: ShMenuAlign = .start
+    var alignOffset: CGFloat = 0
     let items: () -> Items
     @State private var triggerFrame: CGRect = .zero
     @State private var size = CGSize(width: ShDropdownPlacement.minWidth, height: 120)
@@ -156,7 +168,8 @@ private struct ShDropdownMenuModifier<Items: View>: ViewModifier {
                 ZStack {
                     if isPresented {
                         ShWindowSpace { win, insets in
-                            let placed = ShDropdownPlacement.frame(anchor: anchor, triggerFrame: triggerFrame, size: size, container: win, insets: insets, keyboard: keyboard.overlap)
+                            let placed = ShDropdownPlacement.frame(anchor: anchor, triggerFrame: triggerFrame, size: size, container: win, insets: insets, keyboard: keyboard.overlap,
+                                                                    align: align, alignOffset: alignOffset)
                             ZStack(alignment: .topLeading) {
                                 Color.clear.contentShape(.rect).onTapGesture { isPresented = false }
                                     .gesture(DragGesture(minimumDistance: 6).onChanged { _ in isPresented = false })
