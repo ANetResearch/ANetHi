@@ -223,3 +223,18 @@ The spec text left these points open. They are now fixed and encoded in `Package
 - Personal bias is applied as `ln p + b` (identical to adding it to the logits then softmax, so the Core ML export does not need to expose raw logits). The bias is not stored separately: it is replayed from `intent-corrections.jsonl` (decay `0.98^days`, continuous, applied between records and up to now).
 - `ReminderTime`: hand-written zh + en parser is the main path (NSDataDetector cannot take an injected "now"); NSDataDetector is only a fallback for English month-name phrases. `whenKey` = `yyyy-MM-dd'T'HH:mm` (timed) or `yyyy-MM-dd` (date only, due time = 09:00, or now + 1 h when today and 09:00 has passed), in the calendar's time zone. Period words without a clock use 09:00 morning, 12:00 noon, 15:00 afternoon, 18:00 dusk, 20:00 evening/tonight.
 
+### 2026-12-03 · DATA (jev/ml) · serialisation and labelling clarifications
+
+1. Serialisation (4.1) made byte-exact for the cases the text left open (implemented in `tools/jev/serialize.py`, the reference for the Swift port):
+   - Normalisation order: NFC, then `\r\n`/`\r`/`\n` -> ` / `, then tab -> space, then runs of U+0020 collapse, then trim. Collapse and trim apply to **U+0020 only** (U+00A0, U+3000 and other Unicode whitespace are kept as they are; do not use `trimmingCharacters(in: .whitespaces)`). A leading or trailing newline therefore becomes a leading `/ ` or trailing ` /`.
+   - Truncation happens after normalisation. `text`: first 180 + `…` (U+2026) + last 59 scalars when longer than 240. `ocr` (after the `"` -> `'` replacement) and `link`: hard cut to the first 160 / 80 scalars, no ellipsis and no re-trim (a trailing space left by the cut stays).
+   - `msg=` is always present, empty when there is no text. `att` items are sorted by the fixed type order (stable); duplicates of one kind are not merged by the serializer (the caller sends one item per kind with `*N`, N >= 2, never `*1`). `scene` keeps the given order and only the first 3 are written. When stage is `none` (last `none`), its age is not written whatever value the caller passes; training data always uses age `old` then.
+2. Label guideline additions (G1-G7 in `tools/jev/guideline.py`, used by the generator and the verifier; the gold set should follow the same reading or flag disagreement):
+   - G1/G4: `reply` needs a visible reference to the stage content (pronoun, ellipsis, correction, bare yes/no/acknowledgement); a self-contained request with its own verb + object keeps its own mode even when the stage is busy.
+   - G2: stop / cancel / status / extra instruction aimed at a running task, and follow-ups to a finished task's result, are `reply`; undo / delete the last kept item stays `app`.
+   - G3: correction or addition to the note just kept is `reply`; an unrelated new fact is `note`.
+   - G5: pure opinion, feeling or greeting without a record cue is `chat`, not `note`.
+   - G7: `search <keywords>` as a short command is `app` (in-app search); a natural question about the user's own records is `recall`.
+   - `where`: anything that needs files, apps, accounts, the web or other online services (research, booking, ordering, sending from an account) is `computer`; `phone` is pure text work from the user's own notes and the words in the message.
+   - `affirm` is content-based and applies to every `reply` row (yes = agree/approve/accept, no = decline/refuse/cancel/stop, other = edits, follow-ups, corrections, mixed); the app only uses it when the stage is an approval or a yes/no agent question.
+

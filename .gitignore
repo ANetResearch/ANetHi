@@ -8,3 +8,11 @@ Config/Secrets.xcconfig
 .build/
 .swiftpm/
 artifacts/
+
+# tools/jev: 训练数据不入库（完整数据在 anet-ios-models/jev-data 与 cmax:/data60T/anethi-jev/data）
+tools/jev/.venv/
+tools/jev/data/*
+!tools/jev/data/sample.jsonl
+tools/jev/runs/**/*.jsonl
+__pycache__/
+.pytest_cache/

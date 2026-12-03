@@ -1,0 +1,184 @@
+{
+ "version": 1,
+ "backbone": "unsloth/gemma-3-270m-it@23cf460f6bb16954176b3ddcc8d4f250501458a9",
+ "layers_used": 6,
+ "quant": "int8",
+ "licence": "Gemma Terms of Use (not OSI; mirror of google/gemma-3-270m-it)",
+ "prefix": "<bos><start_of_turn>user\nClassify the intent of this message.\n",
+ "suffix": "\n<end_of_turn>\n<start_of_turn>model\nmode:",
+ "prefix_ids": [
+  2,
+  4,
+  1812,
+  6,
+  3221,
+  1454,
+  284,
+  6378,
+  307,
+  449,
+  2711,
+  43929,
+  6
+ ],
+ "suffix_ids": [
+  6,
+  5,
+  6,
+  4,
+  3242,
+  6,
+  6035,
+  43955
+ ],
+ "pad_id": 0,
+ "norm_eps": 1e-06,
+ "shapes": [
+  64,
+  128,
+  256
+ ],
+ "max_len": 256,
+ "truncate": "if prefix+body+suffix > max_len: body_ids = body_ids[:64] + body_ids[-(max_len-len(prefix_ids)-len(suffix_ids)-64):]",
+ "residual_scale": 0.125,
+ "fp32_peak_activation": 40459.78125,
+ "padding": "left, attention_mask 1 for real tokens; positions are derived inside the model",
+ "heads": [
+  {
+   "name": "mode",
+   "labels": [
+    "note",
+    "remind",
+    "recall",
+    "chat",
+    "task",
+    "reply",
+    "app"
+   ],
+   "temperature": 2.1597282886505127,
+   "label_tokens": [
+    {
+     "label": "note",
+     "token": "▁note",
+     "id": 3925
+    },
+    {
+     "label": "remind",
+     "token": "▁remind",
+     "id": 9746
+    },
+    {
+     "label": "recall",
+     "token": "▁recall",
+     "id": 9511
+    },
+    {
+     "label": "chat",
+     "token": "▁chat",
+     "id": 7134
+    },
+    {
+     "label": "task",
+     "token": "▁task",
+     "id": 3129
+    },
+    {
+     "label": "reply",
+     "token": "▁reply",
+     "id": 8998
+    },
+    {
+     "label": "app",
+     "token": "▁app",
+     "id": 617
+    }
+   ]
+  },
+  {
+   "name": "where",
+   "labels": [
+    "phone",
+    "computer"
+   ],
+   "temperature": 2.6893274784088135,
+   "label_tokens": [
+    {
+     "label": "phone",
+     "token": "▁phone",
+     "id": 3735
+    },
+    {
+     "label": "computer",
+     "token": "▁computer",
+     "id": 3760
+    }
+   ]
+  },
+  {
+   "name": "affirm",
+   "labels": [
+    "yes",
+    "no",
+    "other"
+   ],
+   "temperature": 2.2410640716552734,
+   "label_tokens": [
+    {
+     "label": "yes",
+     "token": "▁yes",
+     "id": 7169
+    },
+    {
+     "label": "no",
+     "token": "▁no",
+     "id": 697
+    },
+    {
+     "label": "other",
+     "token": "▁other",
+     "id": 769
+    }
+   ]
+  }
+ ],
+ "thresholds": {
+  "note": 0.6,
+  "remind": 0.6,
+  "recall": 0.6,
+  "chat": 0.5,
+  "task": 0.8,
+  "reply": 0.6,
+  "app": 0.75
+ },
+ "metrics": {
+  "val_macro_f1": 0.9811132299634897,
+  "val_acc": 0.980894485453756,
+  "val_per_class_f1": {
+   "note": 0.9770992366412214,
+   "remind": 0.9848484848484848,
+   "recall": 0.9837037037037036,
+   "chat": 0.9688768606224627,
+   "task": 0.9759229534510432,
+   "reply": 0.9849749582637729,
+   "app": 0.9923664122137403
+  },
+  "ece_after": 0.004110910441634244,
+  "ece_after_mode": 0.004110910441634244,
+  "gold_macro_f1": 0.8917,
+  "ece_after_by_head": {
+   "mode": 0.004110910441634244,
+   "where": 0.02272130378112671,
+   "affirm": 0.004606611176625194
+  },
+  "ece_before_by_head": {
+   "mode": 0.014119940675241867,
+   "where": 0.025843670745943764,
+   "affirm": 0.008585318622973142
+  }
+ },
+ "sha256": {
+  "HiIntent.mlpackage": "9a8b12c85a50a56b880bb0b8241e226b9ae7c284ce2889b92fdd127516ae9848",
+  "tokenizer.json": "d52fc2fe9f7e42ab91e9eb1620024073d40d332fde151bd1ac5d0ea7ecef7b35"
+ },
+ "sha256_algo": "mlpackage: sha256 over sorted relative paths, each line '<relpath>\\0<hex sha256 of file>\\n'; tokenizer.json: plain sha256"
+}
