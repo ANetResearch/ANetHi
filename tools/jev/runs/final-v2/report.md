@@ -22,6 +22,38 @@ If this report is not updated by a later commit, run `tools/jev/package.py --run
 - **Headline (torch fp32, not yet Core ML)**: val 0.987, gold 0.927 (contaminated), **gold-B 0.961 macro-F1**; under the shipped policy gold-B starts 56 tasks of which **5 are wrong (task precision 0.911)**, gold 81 / 4 wrong (0.951). The 0.95 task-precision target is **not met on the clean set**: with spec-default thresholds the guarantee "never start a task below its threshold" does not give 95% precision on text it has not seen. Thresholds were not touched (they were not chosen on gold or gold-B; val is too easy to give a principled change).
 - **The 85 ms cpuAndGPU anomaly is explained and fixable** (section 5): with `EnumeratedShapes` the GPU re-specialises the graph every time the input shape changes (about 145 ms per switch); three static shapes in one multi-function package make GPU 3-4 ms and the Neural Engine 1.5 ms at L=64 with no switch penalty, CPU 3.5 ms instead of 5.3. The runtime was extended (optional `functions` in `jev.json`, `JevDecider` loads one function per shape); that Swift change has **not been compiled or run** (Mac outage).
 
+## 0.1 Core ML results and the shipping decision (lead, 2026-12-03, after the Mac recovered)
+
+Core ML, multi-function int8 package of the retrained weights (`HiIntent-int8multi`, weight.bin sha256 `ffd48567…`), Mac M5 Pro, scored with `evaltools.py gold` against the same labels:
+
+| set | units | macro-F1 | policy macro-F1 | tasks started | wrongly | task precision |
+|---|---|---:|---:|---:|---:|---:|
+| val (2303) | CPU_ONLY | 0.9870 | 0.9857 | 303 | 1 | 0.997 |
+| gold (618, contaminated) | CPU_ONLY | 0.9289 | 0.9291 | 80 | 3 | 0.963 |
+| **gold-B (416)** | CPU_ONLY | **0.9590** | 0.9540 | 56 | 5 | **0.911** |
+| val / gold / gold-B | CPU_AND_NE | identical to CPU_ONLY to 3 decimals (policy F1 on val 0.9861) | | | | |
+
+Core ML matches the torch fp32 numbers above (gold-B 0.959 vs 0.961); CPU and Neural Engine give the same decisions.
+
+Resident memory (process RSS on the Mac, Python + Core ML, base 76 MB), after load + one predict:
+
+| units | one function (L64) | all three functions |
+|---|---:|---:|
+| CPU_ONLY | 288 MB | 529 MB (each function adds ~120 MB: weights are **not** shared on CPU) |
+| CPU_AND_NE | 384 MB | 409 MB (shared); first load ~5 s per function (ANE compile, cached by the OS afterwards) |
+
+**Decision (lead):**
+- Ship the **single enumerated-shape int8 package on CPU_ONLY**: about 5 ms per decision, one copy of the weights.
+- The multi-function package saves milliseconds nobody perceives. It either triples CPU memory or needs the Neural Engine, which costs about 100 MB more and a slow first compile.
+- The `functions` support in `JevConfig`/`JevDecider` stays (compiled and kit-tested) for a later A15 measurement on the Neural Engine.
+
+**Task precision 0.911 on gold-B** is below the 0.95 target. The 5 wrong starts are guideline-borderline rather than harmful:
+- "订三月去东京的机票", "book flights for March" and "检查一下备份有没有跑": labelled remind.
+- "send it to Aria" after a finished task: labelled reply.
+- "how do I clean up my Downloads folder on a Mac": labelled chat.
+
+A started task is visible on the Stage, can be changed for 5 s, and every side effect still needs approval at risk >= 1. Thresholds stay at the spec defaults until real usage gives a principled basis.
+
 ## 1. What changed in the data path
 
 1. `tools/jev/serialize.py` now follows spec section 12 DECISION-CORE exactly (trim and fold NBSP / U+3000, trim before turning newlines into ` / `, att merged and canonicalised, scene deduplicated). `tests/test_serialize.py::test_matches_swift_golden` runs `Packages/HiKit/Tests/HiIntentTests/Fixtures/serialize-golden.jsonl` (65 cases) byte for byte.
