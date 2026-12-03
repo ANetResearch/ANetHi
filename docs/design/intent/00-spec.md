@@ -1,0 +1,202 @@
+# 00 · On-device intent decision (Jev) + keyboard + agent visibility
+
+Status: contract for the 2026-12-03 work. Owner request (verbatim summary): plain conversation currently goes straight into memory; add a fast, **offline** decision step that chooses between keeping, conversing, starting a task and the other behaviour modes, using a very small model in the app built the Jev way (references: github.com/sabeel111/OpenSourceJev, github.com/nishtahir/build-your-own-jev, cloned read-only at /data/projs/anet-ref/). Images and video get an offline zh/en OCR pass whose text joins the user's current context before the decision. Then do the action. Also: fix keyboard behaviour once a conversation starts (tap-outside to dismiss, the attach button/menu hidden by the keyboard), and make the local agent and ANet visible and usable.
+
+Everything in this file is a contract between work packages (WP). If a WP needs to change a contract, it writes the change into section 12 of this file in its own commit, with the reason.
+
+## 1. What Jev is, and what we take from it
+
+Jev ("System One" decision model) turns a small causal LM into a typed classifier:
+
+1. Serialize the state into a prompt that ends where the answer token would go.
+2. One forward pass; read the **next-token logits only at the candidate tokens** (one token per option). Output is always one of the options: no generation, no JSON, no parse errors.
+3. Train **only the LM head** on a frozen backbone (build-your-own-jev `finetune-lm-head.py`): the head rows of the candidate tokens become a linear probe on the last hidden state, initialised from the pretrained rows.
+4. Fit one scalar **temperature** per decision on a held-out split with LBFGS on log T (`calibrate-lm-head.py`), so probabilities mean what they say (ECE reported before and after).
+5. Decision primitives (OpenSourceJev): `Choice` (categorical), `Noul` (calibrated boolean), `Score`. We use Choice heads only.
+
+What we change for a phone:
+
+- **Several heads read one forward pass.** One prompt, one last hidden state, three small heads (section 3). Each head is still initialised from the LM-head rows of its candidate tokens and temperature-calibrated on its own.
+- **Small backbone, cut and pruned.** Backbone, layer cut (early exit with the final norm applied) and vocabulary pruning are chosen by a measured bake-off (section 6), not guessed. The exported model carries only the backbone layers used and the head rows, never the full vocabulary head.
+- **Jev+ variant allowed** (LoRA on the backbone plus head) only if the bake-off shows a clear gain over the pure Jev head at the same size; the report must show both.
+
+## 2. Behaviour modes (the `mode` head)
+
+Seven modes. Labels are lowercase ASCII and are the exact strings used in data, JSON and Swift.
+
+| mode | Meaning (label guideline) | Typical zh / en | Action in the app |
+|---|---|---|---|
+| `note` | Record a fact, thought, idea, observation or log line for later. Nothing is asked of Hi except keeping it. Media shared without words defaults here. | 停车在B2-35 / Anna's number is 555-0142 / idea: a podcast about tea | Save to memory (existing Keep path). |
+| `remind` | Something the user has to do later, with or without a time, or an explicit "remind me". A to-do. | 明早八点提醒我交报告 / buy milk / 周五前给Aria回电话 | Save as a to-do note; if a time is parsed, schedule a local notification. |
+| `recall` | A question about the user's **own** past, notes, captures, people, conversations. Needs memory search. | 我上次停车在哪 / what did Anna say about the contract / 上周记了哪些想法 | Existing Ask (memory retrieval + citations). |
+| `chat` | Conversation with Hi, or a general question / advice / knowledge not about the user's own records. Small talk, feelings, how-to, explanations, opinions. | 你好 / 今天好累 / 溏心蛋煮几分钟 / explain HPKE in one paragraph | Conversational answer, **not saved to memory**. A quiet Keep is offered after the answer. |
+| `task` | Asks an agent to **do** something that produces an artifact or an effect: draft, write, summarise into a document, organise, translate a file, research, send, book, run something, change something on a computer. | 帮我把这周的笔记整理成周报 / draft a reply to Anna / 在我电脑上跑一下测试 | Start an agent run: on the phone (local pi kernel) or on the paired computer over ANet (`where` head). |
+| `reply` | A response aimed at the thing currently on the stage: answering an approval request, answering an agent's question, a follow-up to Hi's last answer, or a correction to the note just kept. Only possible when `stage` is not `none`. | 可以 / no, use the other file / 再详细点 / 改成4点 | Routed to the stage occupant (section 8.3). |
+| `app` | Controls the app itself: navigate, settings, language, theme, undo or delete the last item, open a page. | 切换到中文 / open approvals / 撤销 / 删掉刚才那条 | Deterministic command parser; no match -> `chat` with a hint. |
+
+Boundary rules for labelling (the generator, the gold set and reviewers all use these):
+
+- Questions about the user's own life/data -> `recall`; about the world -> `chat`. "我明天有什么安排" is `recall` (their calendar/notes). "明天天气怎么样" is `chat`.
+- "记一下 / note: / 记住" + content -> `note`, even if the content is a question ("记一下：要不要换工作？").
+- A to-do phrased as a bare imperative to self ("call mom", "交房租") -> `remind`. An imperative to the assistant to produce something ("write", "draft", "整理", "summarise", "send") -> `task`.
+- "Remind me" always -> `remind`, even if long.
+- Asking Hi to explain or advise in the reply itself -> `chat`. Asking for an artifact (document, email, file, list saved somewhere, code change) -> `task`.
+- Short acknowledgements ("好", "ok", "thanks", "嗯") -> `reply` when the stage has something, `chat` otherwise.
+- With an image/video/screenshot and no text -> `note`. With text, the text decides; OCR/scene only disambiguate (error screenshot + "怎么办" -> `chat`; + "帮我修掉" -> `task`).
+- Voice transcripts (via=voice) are often notes or reminders; same rules, no punctuation, fillers ("嗯 那个 就是").
+
+## 3. Secondary heads
+
+| head | labels | Trained on | Used when |
+|---|---|---|---|
+| `where` | `phone`, `computer` | `task` examples only (masked otherwise) | mode = task. `computer` = needs files, apps, code, terminals, accounts or long compute on the user's computer; `phone` = can be done with the user's notes, text, web-free drafting, summarising, translating, scheduling. |
+| `affirm` | `yes`, `no`, `other` | `reply` examples only (masked otherwise) | mode = reply and the stage is an approval or a yes/no agent question. Used **only to pre-select**; natural language never approves on its own (section 8.3). |
+
+## 4. Inputs: `DecisionContext`
+
+One JSON object, identical in Python (training) and Swift (runtime). Field order below is the serialization order.
+
+| key | type | values | Notes |
+|---|---|---|---|
+| `via` | string | `typed`, `voice`, `share`, `shortcut` | How the text arrived. |
+| `stage` | string | `none`, `answer`, `chat`, `note`, `approval`, `agent_ask`, `task_running`, `task_done` | What occupies the Stage when the user sends. `note` = a note kept in the last few minutes still shown; `agent_ask` = an agent asked the user a question. |
+| `stage_age` | string | `now` (< 60 s), `min` (< 10 min), `hour` (< 2 h), `old` | Ignored (`old`) when stage = none. |
+| `last` | string | `none` or one of the 7 modes | Mode of the user's previous send. |
+| `last_age` | string | same buckets | |
+| `agents` | string | `none`, `phone`, `computer`, `both` | `phone` = local agent can run; `computer` = an ANet computer is paired. |
+| `att` | [string] | items `image`, `screenshot`, `video`, `link`, `file`, `audio`, each optionally `*N` for N > 1 | Sorted in this order. |
+| `ocr` | string | | OCR text of images / video keyframes, whitespace collapsed, first 160 Unicode scalars. |
+| `scene` | [string] | up to 3 of `document`, `receipt`, `chat`, `code`, `error`, `person`, `food`, `place`, `product`, `other` | From Vision classification + OCR heuristics (section 7). |
+| `link` | string | `domain · title`, first 80 scalars | |
+| `text` | string | | The user's words (IME committed). |
+
+### 4.1 Serialization (`body`)
+
+Exactly these lines, `\n`-separated, no trailing newline. Lengths are in **Unicode scalars** (Swift `unicodeScalars.count`, Python `len(str)`).
+
+```
+via=<via> stage=<stage>/<stage_age> last=<last>/<last_age> agents=<agents>
+att=<a1>,<a2> ocr="<ocr>" scene=<s1>,<s2>
+link=<link>
+msg=<text>
+```
+
+- Line 2 is omitted when `att`, `ocr` and `scene` are all empty; inside line 2 each of the three parts is omitted when empty (single spaces between the parts that remain).
+- Line 3 is omitted when `link` is empty.
+- When stage = `none` write `stage=none` (no age); when last = `none` write `last=none`.
+- Text normalisation for `text`, `ocr`, `link`: Unicode NFC; `\r\n`, `\r`, `\n` -> ` / `; tabs -> space; runs of spaces collapse to one; trim. In `ocr`, `"` -> `'`.
+- `text` longer than 240 scalars -> first 180 + `…` + last 59.
+- The model-specific wrapper (`prefix` + body + `suffix`, chat template and the final cue) lives in `jev.json` (section 5), not in code.
+
+A shared fixture `Packages/HiKit/Tests/HiIntentTests/Fixtures/serialize-golden.jsonl` (`{"ctx":{…},"body":"…"}`, at least 40 cases covering every rule above, including CJK, emoji, combining marks, long text, empty text with media) is produced by the Python serializer and must pass in Swift byte-for-byte.
+
+## 5. Model package (what the app loads)
+
+Directory `Models/HiIntent/` (gitignored, fetched by `scripts/fetch-models.sh`, synced to the Mac by `scripts/mac.sh sync`, copied into the app bundle when present; the app falls back to rules when it is missing):
+
+- `HiIntent.mlpackage` — mlprogram, iOS 18 target, FLOAT16 compute. Inputs `input_ids` Int32 `[1, L]` and `attention_mask` Int32 `[1, L]` with L in an enumerated set (default `[64, 128, 256]`), **left padded**. Outputs raw logits per head: `mode` `[1,7]`, `where` `[1,2]`, `affirm` `[1,3]` (label order as in jev.json).
+- `tokenizer.json` (pruned) and whatever small tables the Swift tokenizer needs (id remap, merges).
+- `jev.json`:
+
+```json
+{
+  "version": 1,
+  "backbone": "<hf id>@<revision>", "layers_used": 0, "quant": "int8|int4b32|fp16",
+  "prefix": "…", "suffix": "…", "pad_id": 0, "shapes": [64, 128, 256],
+  "heads": [
+    {"name": "mode",   "labels": ["note","remind","recall","chat","task","reply","app"], "temperature": 1.0},
+    {"name": "where",  "labels": ["phone","computer"], "temperature": 1.0},
+    {"name": "affirm", "labels": ["yes","no","other"], "temperature": 1.0}
+  ],
+  "thresholds": {"note": 0.6, "remind": 0.6, "recall": 0.6, "chat": 0.5, "task": 0.8, "reply": 0.6, "app": 0.75},
+  "metrics": {"val_macro_f1": 0, "gold_macro_f1": 0, "ece_after": 0},
+  "sha256": {"HiIntent.mlpackage": "…", "tokenizer.json": "…"}
+}
+```
+
+Targets: package ≤ 130 MB (int8, ANE friendly) or ≤ 80 MB (int4, GPU/CPU); gold macro-F1 ≥ 0.90 on `mode`; ECE ≤ 0.05 after calibration; Mac p50 ≤ 15 ms at L=128; iPhone 13 Pro Max (A15) p50 ≤ 60 ms measured on the device (section 10).
+
+## 6. Training pipeline (`tools/jev/`, runs on cmax)
+
+- Host: **cmax** (ssh alias `cmax`). Work dir `/data60T/anethi-jev` (the root disk is full, never write under `/root` beyond tiny files). GPU: **only `CUDA_VISIBLE_DEVICES=1`**; GPU 0 belongs to someone else's long-running job, never touch it. Do not use dmax GPUs. HF cache `HF_HOME=/data60T/anethi-jev/hf`.
+- Python env: a venv under the work dir (uv or venv + pip). torch, transformers, peft, coremltools (convert only on Linux; predict on the Mac).
+- Data never contains anything from the user. Synthetic data is generated on the Linux dev box (Ink93) with DeepSeek (key in `~/.config/anethi/secrets.env`, never copied anywhere, never printed), then copied to cmax.
+- Steps (each a script, each idempotent, outputs under `/data60T/anethi-jev/runs/<name>/` with a `report.md`):
+  1. `gen.py` — generator (Ink93): per mode x language (zh / en / mixed) x via x stage x media, with explicit hard-negative and boundary prompts from section 2; ~3,500 per mode before filtering; contexts sampled from a realistic prior, not uniform.
+  2. `verify.py` — independent relabel with a stronger model and the section 2 guideline; keep rows where generator label = verifier label; log disagreement rate per mode; dedupe (normalised text + context).
+  3. `split.py` — train / val (val 10%, stratified). The gold set (`data/gold/`) is authored separately (WP-GOLD) and is never used for training or model selection — only for the final report.
+  4. `bakeoff.py` — backbones (at least Qwen3-0.6B and Gemma-3-270M; Qwen3-1.7B as the upper bound teacher) x layer cut x {Jev head, Jev+ LoRA}; cache frozen hidden states; table of val macro-F1, per-class F1, params, estimated int8/int4 size.
+  5. `train.py` + `calibrate.py` — final model, heads, temperatures (LBFGS on log T, ECE before/after, reliability table as in build-your-own-jev).
+  6. `prune_vocab.py` — keep set = tokens seen in all data + all CJK and ASCII pieces of length ≤ 3 + specials; the pruned tokenizer is used for training **and** runtime (no train/runtime mismatch).
+  7. `export.py` — Core ML conversion (hand-written forward if tracing fails, as in docs/research/61), int8 and int4 variants, `jev.json`, goldens for Swift: `golden-tokens.jsonl` (body -> ids), `golden-logits.jsonl` (ctx -> head probabilities, 64 rows).
+  8. Mac check (`ssh mac`): coremltools predict vs torch on 500 val rows (argmax agreement, max prob diff), latency CPU/ANE/GPU at each shape.
+
+## 7. Media signals (offline OCR)
+
+- OCR: Apple Vision `RecognizeTextRequest`, `.accurate`, languages zh-Hans + en-US, language correction on. On device, offline, adds 0 MB. (The app already uses it in `ScreenshotIngestor`; reuse.) PaddleOCR mobile is the fallback only if Vision quality is measured as insufficient.
+- Scene: `ClassifyImageRequest` top labels mapped to the section 4 scene vocabulary through a fixed table, plus OCR heuristics: `code` (≥ 3 lines with code punctuation), `error` (error / exception / failed / 错误 / 失败 / 异常 / traceback), `chat` (≥ 3 short lines with times or names: message screenshots).
+- Video: sample up to 6 keyframes (first, last, evenly spaced, skip near-duplicates by OCR text), OCR each, join unique lines, first 160 scalars.
+- Budget: ≤ 400 ms per image on A15; video ≤ 1.5 s total; runs when the attachment is added (not at send), result cached on the attachment.
+
+## 8. Decision policy and actions
+
+### 8.1 Decider
+
+`protocol IntentDecider: Sendable { func decide(_ ctx: DecisionContext) async -> IntentDecision }`. `IntentDecision` has, per head, labels with calibrated probabilities, plus `source` (`jev` / `rules`) and latency. Implementations: `JevDecider` (Core ML), `RulesDecider` (fast fallback, extends today's `IntentRules`; used while the model loads, when it is missing, or when inference fails).
+
+### 8.2 Policy (`IntentPolicy`, pure, unit-tested)
+
+1. Personal bias (8.5) is added to the `mode` logits before softmax.
+2. Hard context constraints: `reply` is impossible when stage = none (renormalise). `where = computer` is impossible when no computer is paired: the task goes to the phone if the phone can do it, else it is queued for pairing (existing "queued, will send once paired" copy).
+3. If p(top) ≥ threshold(top) act on top. Otherwise act on the **safer** of the top two by the order `recall, chat, note, remind, reply, app, task` (nothing irreversible on a guess). A `task` is never started below its threshold.
+4. Manual choice always wins (the mode word, section 9).
+
+### 8.3 Actions
+
+| mode | Action |
+|---|---|
+| note | `store.submitText` (today's Keep). Attachments allowed. |
+| remind | Keep as to-do; if a time is found (`NSDataDetector` date + the existing range parser) schedule a local notification; the stage line says when. |
+| recall | `session.ask` (memory retrieval + citations). With attachments: OCR text + scene go in as text context, never the raw image. |
+| chat | New conversational answer path: same model client and privacy redaction, no memory retrieval unless the model asks, recent chat turns as context, **no note written**. The answer offers a quiet Keep. |
+| task | `where = phone` -> submit to the local pi kernel (`HarnessInput(origin: .user, …)`) and show the run on the Stage; `where = computer` -> existing ANet hand-over (`handToAgent`). |
+| reply | approval -> bring the approval to focus with Approve or Deny pre-selected from `affirm`; the user still taps (Face ID rules unchanged). agent_ask -> send the text as the answer to that run. answer/chat -> follow-up in the same thread. note -> amend the note just kept (edit text, keep the id). |
+| app | Command parser for: language zh/en, open page (memory, tasks, approvals, agents, settings, insights, calendar), undo last, delete last kept, search <q>. No match -> chat with the hint. |
+
+### 8.4 After the send
+
+The Trace/Stage shows what happened in words ("Kept", "Reminder at 8:00", "Asking your notes", "Working on it on this phone", "Sent to <computer>") and, for 5 seconds, a small `Change` button (same pattern as today's voice Undo) that opens the mode menu and re-routes: undo the previous action when reversible (delete the kept note, cancel the answer stream, cancel a task that has not taken an effect) then run the chosen mode.
+
+### 8.5 Corrections and personal bias
+
+Every manual change of the mode word before send and every `Change` after send appends `{body, predicted, chosen, at}` to `intent-corrections.jsonl` in Application Support (never leaves the phone, excluded from backups). Bias per mode: `b[chosen] += 0.1`, `b[predicted] -= 0.1`, clamp to [-1, 1], multiply all by 0.98 per day. Settings > Privacy has "Reset intent learning".
+
+## 9. Composer UI
+
+- Expanded composer bottom row: `[+]  <mode word>  …  [primary]`. The mode word is a ghost `ShButton(.sm)` in muted foreground: `Keep / 记下`, `Remind / 提醒`, `Recall / 回忆`, `Chat / 聊聊`, `Task · phone / 任务 · 本机`, `Task · computer / 任务 · 电脑`, `Reply / 回复`, `App / 操作`. It updates 250 ms after typing pauses (rules instantly, Jev when ready) with a `MorphIcon`-free text cross-fade (transitions.dev quick). Tapping it opens `ShDropdownMenu` (upward) listing the modes in probability order, each with its lucide icon; choosing sets a manual intent.
+- Collapsed pill unchanged. Long-press on send keeps working (it is the same menu).
+- One-time first-run line on an empty Home: "Type anything. Hi keeps it, answers it, or gets it done." / 「随便写。Hi 会决定记下、回答，还是去办。」 Disappears after the first send.
+- No emoji, ICON-STD v1 sizes and strokes, red only for "waiting for you", copy in the xcstrings tables (lint-copy).
+
+## 10. Keyboard (main branch, also merged into the harness branch)
+
+1. Tapping any empty area of the Stage or Trace dismisses the keyboard (and only that: the tap does not also trigger the thing under it). Dragging down on the Stage dismisses interactively.
+2. Tapping `+` while the keyboard is up: dismiss the keyboard first, then open the attach menu **above** the composer. No menu item may ever sit under the keyboard. If the menu closes without a choice, focus returns to the field.
+3. `+`, the mode word and the primary button stay visible above the keyboard in every state: English, Pinyin with the candidate bar, 1 to 5 lines, Dynamic Type up to accessibility1, both 375 and 428 pt widths.
+4. After send: keep the keyboard up when the mode is chat, recall or reply and the field was focused (a conversation continues); dismiss otherwise.
+5. With the keyboard up the Stage still shows the newest answer text bottom-anchored and scrollable.
+6. Evidence: simulator screenshots with the software keyboard (hardware keyboard disconnected) for each item at 375 and 428, zh and en, plus the existing IME self-test passing.
+
+## 11. Local agent and ANet visibility
+
+Today the on-phone pi kernel only runs tasks that arrive from the computer over ANet; nothing in the UI starts a local run, and the Agents page does not say what each agent can do. Requirements:
+
+- The local agent is available whenever the model client is configured, independent of the "Reach this phone from my computer" switch (that switch is only about the ANet node).
+- `task` + `where = phone` from the composer starts a local run. The Stage shows a run card: the task in the user's words, one live step line ("Searching your notes", "Drafting", tool names humanised), inline approvals (existing approval occupant), the result text with Keep and Copy, and Stop. The run keeps going in the background through the existing harness (journal, park/resume, BGContinuedProcessingTask where possible).
+- Agents page: two clear sections, "On this phone" (local agent, what it can do in one line, recent runs, default trust) and "Your computers" (ANet: pairing state, last seen, Pair button). One sentence each on what happens when you give it a task.
+- Tasks page lists local runs and ANet tasks together, each marked phone/computer.
+- Every agent action that waits for the user appears in Approvals and on the Stage; red only for waiting.
+
+## 12. Contract changes
+
+(Append here: date, WP, change, reason.)
