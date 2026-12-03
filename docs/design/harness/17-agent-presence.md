@@ -419,6 +419,13 @@ Gaps (not done):
 
 Device checklist additions to `pr-body.md` item list: spikes S1-S9 above; one run killed during each of the three tool phases on a real phone with the app force-quit and relaunched (Stage shows the same status, no duplicate effect in the vault).
 
+### 12.1 Owner decisions (2026-12-03)
+
+- **D2 settled: pause.** A system Cancel or expiry of the continued-processing card pauses the run; the Live Activity offers Resume.
+- **D6 settled: one Live Activity per agent** (the owner delegated the choice with the rule "less interruption for the user"). One presence activity for the phone agent shows the most urgent unfinished run (needs attention > working/thinking/delegating > waiting > paused) and says how many others exist; runs never start a second activity. The per-run type from the widget worker becomes the content of that single activity (`runID` = the run currently shown).
+- **Lock Screen "Allow once" settled: keep it, behind a setting.** Settings > Agents > "Allow once from the Lock Screen" (default on). Off: the needs-attention card shows only "Open" and Stop; approving needs the app (and Face ID where the risk level already requires it). Risk 2 and above never offer Allow once outside the app, whatever the setting.
+- D1, D3, D4, D5 keep the defaults above, chosen by the same "less interruption" rule (D1 generic title by default for privacy on a shared Lock Screen; D3 keep 24 pt and accept 2 pt clearance in the 28 pt circle; D4 delegation `ask` per run is not the default — `never` until the owner turns it on; D5 failed stays neutral).
+
 ## 12a. Sibling work in this worktree (read, not changed)
 
 While this change was made, another worker added the app-side presence UI to the same worktree (untracked at the time of writing: `Shared/AgentPresence.swift`, `Shared/PresenceViews.swift`, `Shared/AnetSmiley.swift`, `Extensions/Widgets/HiPresenceActivity.swift`, `App/Sources/Intents/Shared/PresenceIntents.swift`, `ANetHiTests/PresenceTests.swift`, `Packages/HiDesign/.../BrandTokens.swift`) and wrote its own `17-agent-presence.md` over this file; both texts are kept in this file (that one as Appendix A). I read `AgentPresence.swift` and `PresenceIntents.swift` to keep the contracts aligned and did not edit them. How they meet the kernel types:
