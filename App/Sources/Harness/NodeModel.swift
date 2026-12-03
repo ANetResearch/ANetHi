@@ -19,6 +19,8 @@ final class NodeModel {
     var enabled: Bool
     @ObservationIgnored private var checkAction: (@Sendable () async -> Void)?
     @ObservationIgnored private var pumps: [Task<Void, Never>] = []
+    /// 每次主动刷新状态 +1。接入时的初始快照若在这之后才回来，就是旧的，丢掉（否则会把刚设置的策略等改回去）。
+    @ObservationIgnored private var statusGen = 0
 
     init(enabled: Bool = HarnessSettings.shared.enabled) { self.enabled = enabled }
 
@@ -30,9 +32,10 @@ final class NodeModel {
         self.node = node
         enabled = true
         checkAction = check
+        let gen = statusGen
         pumps.append(Task { [weak self] in
             let s = await node.status()
-            await self?.apply(status: s)
+            if let self, self.statusGen == gen { self.apply(status: s) }
             await self?.refreshPeers()
             for await s in node.statusUpdates {
                 guard !Task.isCancelled else { return }
@@ -57,6 +60,7 @@ final class NodeModel {
 
     func refresh() async {
         guard let node else { return }
+        statusGen += 1
         apply(status: await node.status())
         await refreshPeers()
     }

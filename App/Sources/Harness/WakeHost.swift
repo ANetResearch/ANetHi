@@ -38,6 +38,9 @@ final class WakeHost {
     private(set) var phase: HostScenePhase?
     private var graceTask: Int?
     private var graceRun: Task<Void, Never>?
+    /// The `.active` start (phase + poll start) still in flight. A grace period that begins right after it must wait for it,
+    /// or the poll can start after the grace period stopped it and keep running in the background.
+    private var activation: Task<Void, Never>?
     /// Budget the grace period was given at entry, and what the system still allowed when the handler fired (status/debug).
     private(set) var lastGraceBudget: TimeInterval?
     private(set) var remainingAtExpiry: TimeInterval?
@@ -60,7 +63,9 @@ final class WakeHost {
             guard settings.enabled, phase != .active else { return nil }
             graceRun?.cancel()
             endGrace()
-            return Task { [runtime, poll] in await runtime.setPhase(.foreground); await poll.start() }
+            let a = Task { [runtime, poll] in await runtime.setPhase(.foreground); await poll.start() }
+            activation = a
+            return a
         case .background:
             guard settings.enabled, settings.pairedCache, phase != .background else { return nil }
             return beginGrace()
@@ -88,7 +93,9 @@ final class WakeHost {
         lastGraceBudget = budget
         graceTask = id
         let p = poll
+        let pendingActivation = activation
         let t = Task { [weak self] in
+            await pendingActivation?.value
             await p.stop()
             // The runtime keeps 3 s back itself; the budget above already did, so hand it the system-side figure.
             _ = await rt.grace(deadline: .after(budget + HarnessSchedule.refillFloor))
