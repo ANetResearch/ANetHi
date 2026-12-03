@@ -159,6 +159,14 @@ enum PresenceDemo {
         guard !started, let arg = DebugScenes.arg("-HiPresenceLive") else { return }
         started = true
         guard ActivityAuthorizationInfo().areActivitiesEnabled else { print("PRESENCE live activities disabled"); return }
+        // The real bridge ends every presence activity whose run the journal does not know (orphan cleanup at launch); start after it.
+        Task { @MainActor in
+            try? await Task.sleep(for: .seconds(2))
+            run(arg)
+        }
+    }
+
+    private static func run(_ arg: String) {
         let order: [PresenceState] = arg == "script" ? [.thinking, .working, .delegating, .waiting, .needsAttention, .paused, .working, .completed] : [PresenceState(rawValue: arg) ?? .working]
         do {
             let first = PresenceSamples.state(order[0])

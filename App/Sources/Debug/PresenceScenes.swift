@@ -12,7 +12,8 @@ import SwiftUI
 ///     `-HiPresenceState working|needsAttention|needsAttentionHigh|paused|waiting|suspended|offline|completed|failed|others`
 ///                                     jump straight to one state and stay there (screenshots)
 ///   `-HiScene presence-deeplink`      two local runs on the Stage; prints their kernel run ids so `xcrun simctl openurl <sim> hi://run/<id>` can be tried
-///   `-HiScene presence-settings`      Settings page scrolled to the Agents group
+///   `-HiScene settings-agents`        Settings page scrolled to the Agents group (V4NodeScenes)
+///   add `-HiPresenceMirror` to see what the bridge sends to the Live Activity in a simulator screenshot
 enum PresenceScenes {
     @MainActor static func register() {
         DebugScenes.register(name: "presence-wire") { _ in await runWire() }
@@ -38,6 +39,8 @@ enum PresenceScenes {
         let control = FakeControlEngine()
         bridge.approvalRisk = { id in id == "appr_high" ? 2 : 0 }
         bridge.computerName = { "Studio Mac" }
+        // The app may already follow the real kernel (a journal from an earlier run): the scene replaces it with its script.
+        bridge.stop()
         await bridge.start(control: control)
         func set(_ s: RunStatus) { control.set(s); print("PRESENCEWIRE \(s.run.raw) \(s.presence.rawValue) step=\(s.step) shown=\(bridge.shownRunID ?? "-") sent=\(bridge.sentCount)") }
         func wait(_ s: Double) async { try? await Task.sleep(for: .seconds(s)) }
@@ -57,6 +60,7 @@ enum PresenceScenes {
                 set(status("r1", .working, step: .tool(name: "memory_search"), done: 2, planned: 5))
                 set(status("r2", .waiting, step: .queued, done: 0, planned: 1, goal: "Draft a reply to Anna"))
                 set(status("r3", .paused, step: .paused, done: 1, planned: 3, goal: "Plan the trip"))
+                await wait(6)           // "and 2 more" is a coalesced change (at most one per 5 s)
             default: break
             }
             return
