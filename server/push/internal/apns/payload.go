@@ -18,12 +18,24 @@ func WakePayload() []byte { return []byte(`{"aps":{"content-available":1}}`) }
 
 // AlertPayload is the alert-wake payload: generic localised text and mutable-content, so that
 // the notification service extension runs, fetches and decrypts, and replaces the text.
-func AlertPayload() []byte {
-	b, _ := json.Marshal(map[string]any{"aps": map[string]any{
+func AlertPayload() []byte { return alertPayload(false) }
+
+// AlertWakePayload is the alert payload plus content-available: for a device registered for
+// both topics. The extension words the banner AND the app gets its background wake, so turning
+// on visible notifications does not cost the phone its wakes (design 18 section 10.2). Still no
+// content, counter, sender or AID.
+func AlertWakePayload() []byte { return alertPayload(true) }
+
+func alertPayload(wake bool) []byte {
+	aps := map[string]any{
 		"alert":           map[string]string{"title-loc-key": AlertTitleKey, "loc-key": AlertBodyKey},
 		"mutable-content": 1,
 		"thread-id":       "anet",
-	}})
+	}
+	if wake {
+		aps["content-available"] = 1
+	}
+	b, _ := json.Marshal(map[string]any{"aps": aps})
 	return b
 }
 

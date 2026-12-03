@@ -116,7 +116,11 @@ func (d *dispatcher) forget(aid string) {
 func (d *dispatcher) push(dev store.Device) {
 	n := apns.Notification{Env: dev.Env, Token: dev.Token, Topic: d.s.Cfg.Topic}
 	if dev.Alert {
-		n.PushType, n.Priority, n.CollapseID, n.Payload = apns.TypeAlert, 10, collapseAlert, apns.AlertPayload()
+		payload := apns.AlertPayload()
+		if dev.Wake {
+			payload = apns.AlertWakePayload() // both topics: one visible push that also wakes the app
+		}
+		n.PushType, n.Priority, n.CollapseID, n.Payload = apns.TypeAlert, 10, collapseAlert, payload
 		n.Expiration = d.s.Now().Add(d.s.Cfg.WakeTTL)
 	} else {
 		n.PushType, n.Priority, n.CollapseID, n.Payload = apns.TypeBackground, 5, collapseWake, apns.WakePayload()

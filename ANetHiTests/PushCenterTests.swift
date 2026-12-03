@@ -107,7 +107,7 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         let r = CenterRig(remind: true)
         await r.center.reconcile()
         let o = try json(r.http.requests.first)
-        #expect(o["topics"] as? [String] == ["alert"])
+        #expect(o["topics"] as? [String] == ["wake", "alert"])          // visible notifications never cost the phone its wakes
         #expect(r.keychain.items.keys.sorted() == ["epoch.20261203", "sign.current"])
         guard case .synced(let copied, _)? = r.center.lastMirror else { Issue.record("not synced: \(String(describing: r.center.lastMirror))"); return }
         #expect(copied == 2)

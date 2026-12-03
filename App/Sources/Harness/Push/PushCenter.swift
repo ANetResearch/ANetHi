@@ -10,8 +10,9 @@ private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "p
 /// told about it, withdraws it, and carries Live Activity tokens. The registrar, the wake handler and the mirror hold the logic; this class
 /// only decides WHEN, from the owner's switches and the node's state, and never throws at the UI: a phone with no relay works as before.
 ///
-/// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `alert` when "Remind me about waiting
-/// messages" is on (the relay then sends visible pushes the extension turns into words), otherwise `wake` (silent, content-free).
+/// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `wake` (silent, content-free), plus `alert`
+/// when "Remind me about waiting messages" is on: the relay then sends one visible push that the extension turns into words and that also
+/// carries `content-available`, so turning reminders on never costs the phone the wakes that keep its tasks going (design 18 section 10.2).
 @MainActor
 final class PushCenter {
     static let shared = PushCenter()
@@ -51,7 +52,7 @@ final class PushCenter {
     var laStartHex: String? { defaults.string(forKey: Key.laStart) }
 
     var isWanted: Bool { settings.enabled && settings.pushWake }
-    var topics: [String] { settings.remind ? ["alert"] : ["wake"] }
+    var topics: [String] { settings.remind ? ["wake", "alert"] : ["wake"] }
     /// Live Activities ask for update tokens only when someone is going to use them.
     var wantsLiveActivityTokens: Bool { isWanted }
 
