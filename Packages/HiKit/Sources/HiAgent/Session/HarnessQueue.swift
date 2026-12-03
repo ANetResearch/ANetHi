@@ -70,6 +70,11 @@ public final class HarnessQueue: PendingQueue, @unchecked Sendable {
         }
     }
 
+    /// Messages journaled and not yet appended to the transcript (what the owner queued and the model has not seen).
+    public static func undelivered(_ db: SQLiteDB, session: String) -> Int {
+        Int((try? db.scalar("SELECT COUNT(*) FROM h_queue WHERE session_id=? AND delivered_entry_id IS NULL", [.text(session)])?.int) ?? 0)
+    }
+
     /// Run inside the append transaction (`SessionStore.append(also:)`).
     public static func markDelivered(_ db: SQLiteDB, rowID: String, entryID: String) throws {
         try db.run("UPDATE h_queue SET delivered_entry_id=? WHERE id=?", [.text(entryID), .text(rowID)])

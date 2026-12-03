@@ -30,6 +30,7 @@ enum HarnessSchema {
     CREATE TABLE IF NOT EXISTS h_queue(
       id TEXT PRIMARY KEY, session_id TEXT NOT NULL, kind TEXT NOT NULL CHECK(kind IN('steer','followUp')),
       seq INTEGER NOT NULL, message TEXT NOT NULL, request_id TEXT UNIQUE, enqueued_at REAL NOT NULL, delivered_entry_id TEXT);
+    CREATE TABLE IF NOT EXISTS h_control(run_id TEXT PRIMARY KEY, paused INTEGER NOT NULL DEFAULT 0, paused_at REAL, resumed_at REAL, turns INTEGER NOT NULL DEFAULT 0);
     CREATE TABLE IF NOT EXISTS h_redaction(session_id TEXT NOT NULL, placeholder TEXT NOT NULL, kind TEXT NOT NULL, original TEXT NOT NULL,
       PRIMARY KEY(session_id, placeholder));
     """

@@ -88,6 +88,32 @@ public final class Journal: @unchecked Sendable {
         try db.run("UPDATE h_run SET \(sets.joined(separator: ",")) WHERE id=?", binds)
     }
 
+    // MARK: owner control (`h_control`)
+
+    /// The owner paused this run. Durable: a relaunch finds it still paused.
+    public func isPaused(run id: String) throws -> Bool { (try db.scalar("SELECT paused FROM h_control WHERE run_id=?", [.text(id)])?.int ?? 0) != 0 }
+    public func pausedRuns() throws -> Set<String> { Set(try db.query("SELECT run_id FROM h_control WHERE paused=1").compactMap { $0[0].text }) }
+    /// Returns false when the flag already had that value.
+    @discardableResult
+    public func setPaused(run id: String, _ paused: Bool) throws -> Bool {
+        try db.transaction {
+            if try isPaused(run: id) == paused { return false }
+            let now = clock().timeIntervalSince1970
+            try db.run("INSERT INTO h_control(run_id, paused, paused_at, resumed_at) VALUES(?,?,?,?) ON CONFLICT(run_id) DO UPDATE SET paused=excluded.paused, paused_at=COALESCE(excluded.paused_at, paused_at), resumed_at=COALESCE(excluded.resumed_at, resumed_at)",
+                       [.text(id), .bool(paused), .opt(paused ? now : nil), .opt(paused ? nil : now)])
+            return true
+        }
+    }
+    /// Model turns committed by this run (a progress unit). Cosmetic: nothing recovers from it.
+    public func turns(run id: String) throws -> Int { Int(try db.scalar("SELECT turns FROM h_control WHERE run_id=?", [.text(id)])?.int ?? 0) }
+    public func bumpTurns(run id: String) throws {
+        try db.run("INSERT INTO h_control(run_id, paused, turns) VALUES(?,0,1) ON CONFLICT(run_id) DO UPDATE SET turns=turns+1", [.text(id)])
+    }
+    /// Settled tool calls of a run (the real calls; the pseudo row `retry` is not one).
+    public func settledCalls(run id: String) throws -> Int {
+        Int(try db.scalar("SELECT COUNT(*) FROM h_tool_call WHERE run_id=? AND phase='settled' AND tool_call_id!='retry'", [.text(id)])?.int ?? 0)
+    }
+
     // MARK: tool calls
 
     static func call(_ r: [SQLValue]) -> ToolCallRecord {
