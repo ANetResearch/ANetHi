@@ -12,6 +12,7 @@ let package = Package(
         .library(name: "HiPrivacyModel", targets: ["HiPrivacyModel"]),
         .library(name: "HiAgentCore", targets: ["HiAgentCore"]),
         .library(name: "HiAgent", targets: ["HiAgent"]),
+        .library(name: "HiIntent", targets: ["HiIntent"]),
     ],
     targets: [
         // 记忆库（SQLite + FTS5）、采集 spool、隐私（鉴敏/脱敏/复敏）、数据模型。无第三方依赖。
@@ -29,6 +30,9 @@ let package = Package(
         // 存储、持久化、provider、策略、工具（Provider/ Session/ Durable/ Policy/ Privacy/ Tools/）。
         .target(name: "HiAgent", dependencies: ["HiAgentCore", "HiCore", "HiLLM"]),
         .testTarget(name: "HiAgentCoreTests", dependencies: ["HiAgentCore"], resources: [.copy("Goldens")]),
+        // 端侧意图判别（Jev）：DecisionContext、规则兜底、策略、纠正日志、App 命令与提醒时间解析。纯 Swift；JevDecider（Core ML，`#if canImport(CoreML)`）、JevTokenizer、JevConfig 在 RUNTIME 流追加。
+        .target(name: "HiIntent", dependencies: ["HiCore", "HiTokenizer"]),
+        .testTarget(name: "HiIntentTests", dependencies: ["HiIntent", "HiCore", "HiTokenizer"], exclude: ["GoldenGenerator"], resources: [.copy("Fixtures")]),
         .testTarget(name: "HiAgentTests", dependencies: ["HiAgent", "HiAgentCore", "HiCore", "HiLLM"], resources: [.copy("Fixtures"), .copy("Goldens")]),
     ]
 )

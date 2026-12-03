@@ -72,6 +72,7 @@ final class AppModel {
         installRuntime()
         rebuildBrain()
         privacyState = privacy.state
+        IntentEngine.shared.start()      // Jev 意图模型：后台编译 / 加载；就绪前 IntentEngine.shared.decider 用规则
         NotificationCenter.default.addObserver(forName: UIApplication.didReceiveMemoryWarningNotification, object: nil, queue: .main) { [privacy] _ in
             privacy.unload()
         }

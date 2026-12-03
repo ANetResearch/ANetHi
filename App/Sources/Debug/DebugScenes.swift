@@ -39,7 +39,7 @@ enum DebugScenes {
     private static var galleries: [String: GalleryBuilder] = [:]
     static func registerGallery(name: String, _ build: @escaping GalleryBuilder) { galleries[name] = build }
     static func gallery(for session: NoteSession) -> AnyView? {
-        guard let n = launch.scene, let b = galleries[n] else { return nil }
+        guard let n = sceneName, let b = galleries[n] else { return nil }
         return b(session)
     }
 
@@ -89,6 +89,9 @@ enum DebugScenes {
 
     static let launch = Launch()
 
+    /// `-HiScene <name>`；另外 `-HiFixture jev-bench` 是 `-HiScene jev-bench` 的别名（意图模型基准页，见 JevBench.swift）。
+    static var sceneName: String? { launch.scene ?? (launch.fixture == "jev-bench" ? "jev-bench" : nil) }
+
     /// 某个动画被 `-HiPause` 冻结时的进度；否则 nil。
     static func pauseFraction(_ name: String) -> Double? { launch.pause?.name == name ? launch.pause?.fraction : nil }
 
@@ -118,6 +121,7 @@ enum DebugScenes {
         V4PageScenes.register()       // WP3
         V4GalleryScenes.register()    // WP1
         V4NodeScenes.register()       // WP-C
+        JevBench.register()           // RUNTIME：意图模型基准
         register(name: "stub-root") { _ in }
     }
 
@@ -146,7 +150,7 @@ enum DebugScenes {
 
     /// 根视图 `.task` 里在 `session.start()` 之后调用：执行 `-HiScene` 场景，然后写 ready 标记（`scripts/shots.sh` 等它）。
     static func apply(_ session: NoteSession) async {
-        if let name = launch.scene, let h = registry[name] { await h(session) }
+        if let name = sceneName, let h = registry[name] { await h(session) }
         try? await Task.sleep(for: .milliseconds(700))
         markReady()
     }
