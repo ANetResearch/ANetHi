@@ -146,6 +146,8 @@ struct HomeComposer: View {
                     .accessibilityHidden(true)
             }
         }
+        // 规格 10 项 3：Dynamic Type 到 accessibility1 为止（再大一行放不下 `+`、词与主按钮）；更大时词截断，菜单与 VoiceOver 仍给全名。
+        .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .accessibilityIdentifier("home.mode")
         .accessibilityLabel(label)
         .accessibilityHint(V4.home("a11y.mode.hint"))
