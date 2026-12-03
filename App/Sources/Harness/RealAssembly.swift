@@ -33,7 +33,7 @@ nonisolated enum RealAssembly {
         let texts = EventMapper.Texts(working: V4.pages("task.running"), waiting: V4.pages("task.waiting"),
                                       unverified: V4.node("task.unverified"), resultTitle: V4.pages("task.result"))
         let (client, control) = try await ANetHiBridge.makeNode(vault: vault, texts: texts, deviceName: deviceName)
-        return HarnessParts(node: control, engine: HarnessHost.shared.kernelEngine, outbound: client)
+        return HarnessParts(node: control, engine: HarnessHost.shared.kernelEngine, outbound: client, push: NodePushAccess(control: control))
     }
 
     static var deviceName: String { "iPhone" }

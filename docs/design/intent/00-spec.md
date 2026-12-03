@@ -291,3 +291,12 @@ Public API in `App/Sources/Session/NoteSession+Task.swift` (the router calls onl
 - **First run.** The empty Home line is "Type anything. Hi keeps it, answers it, or gets it done." until the first send (`ui.firstSendDone`).
 - **IME.** Nothing new: the mode word reads committed `draft` only; opening the menu does not commit marked text; send commits first.
 - **Debug scene `intent`** (`RouterScenes.swift`, DEBUG only) installs the fake local agent, a scripted chat provider and a fixture reminder scheduler; OCR / scene classification stay real.
+
+### 2026-12-03 · PUSH-CLIENT (branch p2/pushc) · push, default hub, extension, entitlements
+
+Cross-stream facts other work packages must know (details in `docs/design/harness/18-push-and-continuation.md` section 10):
+
+- `project.yml`: the app now has `aps-environment` (`$(APS_ENVIRONMENT)`: development in Debug, production in Release), `keychain-access-groups` (first entry stays the app's own `$(AppIdentifierPrefix)chat.anet.hi`, so existing node keys remain readable; second `...chat.anet.hi.shared` for the extension), `UIBackgroundModes += remote-notification`, Info.plist key `HiKeychainGroup`, a new target `ANetHiNotify` (`chat.anet.hi.notify`, Notification Service Extension) and package products `ANetWire` + `ANetNotify` for the app. A merge that rewrites these blocks must keep them. `scripts/lint-bg.sh` now allows `remote-notification` as the one mode added besides fetch and processing; `scripts/check-deps.sh` gained rule 7 and the Notify clause of rule 6 (the extension may import `ANetNotify` and nothing else of ANetKit).
+- `HubDefaults` (HiCore): the default hub is `https://hub.agentnetwork.org.cn`. Release: switching the node on configures it when no hub is set. DEBUG: only with `-HiDefaultHub <url>` / `HI_DEFAULT_HUB`, so a test run never registers an identity at the production hub. `HubDrawer` and the bare-AID pairing use it as the starting value; a configured hub or an invite always wins.
+- `HarnessParts.push` (new optional field), `HarnessRuntime.init(afterWake:)` (new defaulted parameter), `HarnessSettings.pushWake` (default off: opt-in, "Wake this phone when messages arrive", Background drawer). Topics follow `HarnessSettings.remind`: on = relay `alert` (visible, words by the extension), off = `wake` (silent).
+- New public API: `ANetWire.PushAuth` / `PushAction`, `ANetNode.signPush` / `identityTip` / `pushClockRaise`, `NodeController` forwards them, module `ANetNotify`. `ANetNodeControl` (frozen) is untouched.

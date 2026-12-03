@@ -369,3 +369,28 @@ Not verified (and why):
   - The script now writes backups there.
 - **Network note.** From the Linux dev box (Ink93), about 40% of HTTPS POSTs to hub.agentnetwork.org.cn time out, to the hub's own endpoints as well as /push/. This is the same path loss that breaks SSH key exchange from that box. Requests from emax itself are instant. This is not a relay fault.
 - **Rollback.** `bash /root/anet-push-deploy/install.sh rollback` (add `--purge` to remove the state and the user).
+
+## 10. iOS client as built (phase 2, branch p2/pushc)
+
+Owner decisions applied: the relay is `https://hub.agentnetwork.org.cn/push/`; the default hub of the app is `https://hub.agentnetwork.org.cn` (`HubDefaults`); T1 is built (Notification Service Extension, keys through a shared keychain access group); the notification-filtering entitlement is not assumed.
+
+### 10.1 Pieces
+
+| Piece | Where | What it does |
+|---|---|---|
+| `PushAuth` | `Packages/ANetKit/Sources/ANetWire/PushAuth.swift` | the `anet-push/v1/...` preimage and the four headers; `defaultService(origin:)` = host (+ non-default port) + `/push` |
+| `ANetNode.signPush` | `ANetNode.swift` | signs with the CURRENT key state, never creates the identity, strictly increasing time per relay (`MonoClock`) |
+| `PushRegistrar` | `App/Sources/Harness/Push/PushRegistrar.swift` | register / unregister / live-activity; back-off 1, 4, 16, 64, 256 s (a wake: 2 attempts); `ts_stale` / `replayed` re-sign at once (twice); `unknown_aid`, 404, clock errors are "not now", not errors; re-register when anything changed or after 24 h; logs carry the first 4 bytes of a SHA-256 only |
+| `PushCenter` | `.../Push/PushCenter.swift` | when: launch, token, settings, node `.ready`, after a wake. Wanted = node on AND `pushWake`; topics `alert` when `remind` else `wake`; withdraws on switch-off, node-off and before `forgetHub` |
+| `PushWake` + `ANetHiAppDelegate` | `.../Push/PushWake.swift`, `AppDelegate.swift` | `didReceiveRemoteNotification` -> `HarnessRuntime.wake(.notification)` (drain, route to `InboundTaskRouter`/mirror, engine turns) inside 25 s (work stops 3 s earlier), `engine.quiesce()` when in the background, the completion handler answered exactly once (`.newData` / `.noData` / `.failed`); expiration handler and own timer (budget + 2 s) both end through one gate |
+| Live Activity tokens | `LiveActivityBridge.swift` | `Activity.request(..., pushType: .token)` when push is wanted; `pushTokenUpdates` -> `/push/v1/live-activity` (ttl 12 h, ttl 0 when it ends); `pushToStartTokenUpdates` -> `la_start_token` of the next registration |
+| Extension (T1) | `Extensions/Notify`, `Packages/ANetKit/Sources/ANetNotify` | alert push -> poll the hub (signed, never acks) -> open envelopes with the epoch keys -> "<computer name>" + "Sent you a result / task / message" in the app's language; any failure or 20 s -> the generic text |
+| Key mirror | `NotifyMirror` | only while `remind` is on: copies `sign.current` and `epoch.*` into the shared access group (`AfterFirstUnlockThisDeviceOnly`) and writes a snapshot (AID, hub, key state, computer names) in the App Group; removed when it is turned off, on switch-off and on forgetting the hub |
+
+### 10.2 Things that are decisions, not facts
+
+- The extension does not verify the sender's signature (it has no KEL): a name in a banner is "who the message says it is from". Tapping opens the app, which verifies. An unknown sender is never named.
+- Alert-only devices (`remind` on) get no silent wake: the relay sends one kind per device. The app then learns of mail from the banner tap, the foreground poll and BGAppRefresh. If both are wanted the relay needs to send `content-available` inside the alert push (small server change, not made here).
+- `pushWake` is off by default, because it is the one switch that tells Apple and the hub operator that mail arrived.
+- The extension's `Info.plist` has the same `NSAllowsLocalNetworking` as the app; plain http can only ever be configured by DEBUG builds (`HubURLPolicy`).
+- Provisioning: `scripts/asc_provision.py` (not run here) enables `PUSH_NOTIFICATIONS` on `chat.anet.hi`, adds `chat.anet.hi.notify` and rebuilds the four development profiles. The App Group must also be associated with the new App ID in the portal. Keychain sharing needs no capability (the development profile carries `<Team>.*`). Distribution profiles are not covered.

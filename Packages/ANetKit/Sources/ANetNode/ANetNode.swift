@@ -41,6 +41,8 @@ public actor ANetNode {
     var ringCache: [[UInt8]: EncKeyPair] = [:]
     var ringDay: UInt64 = 0
     var flushing = false
+    /// Strictly increasing request times towards the push relay (a signed time is accepted once there).
+    nonisolated let pushClock = MonoClock()
 
     public nonisolated let events: AsyncStream<NodeEvent>
     let eventCont: AsyncStream<NodeEvent>.Continuation
@@ -187,6 +189,26 @@ public actor ANetNode {
         await mailboxPass(reason: reason, deadline: deadline, report: &rep)
         return rep
     }
+
+    // MARK: push relay signing (design 18 section 6.2)
+
+    /// Signs one request to the push relay with the identity's CURRENT key state. Never creates the identity (a phone that has not
+    /// joined a hub has nothing to register) and never persists the result. `service` is the relay's audience, `target` the origin-form
+    /// request target as it will be sent.
+    public func signPush(action: String, service: String, method: String, target: String, body: [UInt8]) throws -> RelayAuth.Headers {
+        guard ident.aid != nil else { throw NodeError.notReady("no identity") }
+        let ts = UInt64(max(0, pushClock.next(target: service, now: Int64(clamping: now))))
+        return try PushAuth.sign(action: action, service: service, ts: ts, method: method, target: target, body: body, signer: ident.currentSigner())
+    }
+
+    /// The own AID and its current key state, nil before the identity exists (what the Notification Service Extension needs to sign a poll).
+    public func identityTip() -> (aid: String, keyStateSeq: UInt64)? {
+        guard let aid = ident.aid, let tip = ident.kel.last else { return nil }
+        return (aid, tip.event.seq)
+    }
+
+    /// The signing time floor of a relay refusal (`ts_stale`/`replayed`): the next request is signed above it.
+    public func pushClockRaise(service: String, floor: UInt64) { _ = pushClock.raise(target: service, floor: Int64(clamping: floor), now: Int64(clamping: now)) }
 
     // MARK: clock
 

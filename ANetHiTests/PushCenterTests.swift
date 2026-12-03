@@ -1,0 +1,163 @@
+import ANetNotify
+import Foundation
+import Security
+import Testing
+import HiCore
+@testable import ANetHi
+
+// When the app registers, withdraws and mirrors (design 18 section 7.3 items 2 and 5): the switches and the node state decide;
+// the registrar and the network are fakes.
+
+nonisolated final class MemKeychain: @unchecked Sendable {
+    private let lock = NSLock(); var items: [String: Data] = [:]
+    var shim: SharedKeychainShim {
+        SharedKeychainShim(
+            add: { [self] q in lock.withLock { let k = q[kSecAttrAccount as String] as! String; if items[k] != nil { return errSecDuplicateItem }; items[k] = q[kSecValueData as String] as? Data; return errSecSuccess } },
+            update: { [self] q, a in lock.withLock { items[q[kSecAttrAccount as String] as! String] = a[kSecValueData as String] as? Data; return errSecSuccess } },
+            copy: { [self] q in lock.withLock { guard let d = items[q[kSecAttrAccount as String] as! String] else { return (errSecItemNotFound, nil) }; return (errSecSuccess, d) } },
+            delete: { [self] q in lock.withLock { items[q[kSecAttrAccount as String] as! String] = nil; return errSecSuccess } },
+            list: { [self] _ in lock.withLock { items.isEmpty ? (errSecItemNotFound, []) : (errSecSuccess, Array(items.keys)) } })
+    }
+}
+
+@MainActor
+private struct CenterRig {
+    let defaults: UserDefaults
+    let settings: HarnessSettings
+    let center: PushCenter
+    let access: FakePushNode
+    let http = ScriptedHTTP()
+    let node: FakeNodeControl
+    let keychain = MemKeychain()
+    let snapshot = FileManager.default.temporaryDirectory.appendingPathComponent("center-\(UUID().uuidString).json")
+    let counters = Counters()
+
+    final class Counters: @unchecked Sendable { var requests = 0; var drops = 0 }
+
+    init(state: NodeState = .ready, wake: Bool = true, remind: Bool = false) {
+        let d = UserDefaults(suiteName: "pushcenter.test.\(UUID().uuidString)")!
+        let s = HarnessSettings(defaults: d)
+        s.enabled = true; s.pushWake = wake; s.remind = remind
+        let acc = FakePushNode()
+        let n = FakeNodeControl(status: NodeStatus(aid: acc.aid, hubURL: HubDefaults.productionURL, hubAID: "hubaid", state: state), peers: DebugHarnessParts.peers(paired: true))
+        let c = PushCenter(settings: s, defaults: d)
+        defaults = d; settings = s; access = acc; node = n; center = c
+        let h = http, cnt = counters, kc = keychain, snap = snapshot
+        c.http = h
+        c.requestToken = { cnt.requests += 1 }
+        c.dropToken = { cnt.drops += 1 }
+        c.nodeAccess = { (acc, n) }
+        let src = SecretSource(get: { $0 == "sign.current" ? Data(repeating: 1, count: 32) : (($0.hasPrefix("epoch.")) ? Data(repeating: 2, count: 32) : nil) },
+                               names: { $0 == "epoch." ? ["epoch.20261203"] : [] })
+        c.mirror = NotifyMirror(store: SharedKeyStore(accessGroup: nil, shim: kc.shim), source: src, snapshotURL: snap)
+        d.set(tokenA, forKey: "push.token")
+    }
+}
+
+struct NoRequest: Error {}
+func json(_ r: PushRequest?) throws -> [String: Any] {
+    guard let r, let o = try JSONSerialization.jsonObject(with: Data(r.body)) as? [String: Any] else { throw NoRequest() }
+    return o
+}
+
+@Suite @MainActor struct PushCenterTests {
+    @Test func offByDefaultNothingIsSent() async {
+        let r = CenterRig(wake: false)
+        #expect(!r.center.isWanted)
+        await r.center.reconcile()
+        #expect(r.http.requests.isEmpty && r.center.lastOutcome == .nothingToDo)
+        r.center.appLaunched()
+        #expect(r.counters.requests == 0)                                   // does not even ask iOS for a token
+    }
+
+    @Test func nodeOffMeansNoPush() async {
+        let r = CenterRig()
+        r.settings.enabled = false
+        #expect(!r.center.isWanted)
+        r.center.appLaunched()
+        await r.center.reconcile()
+        #expect(r.http.requests.isEmpty && r.counters.requests == 0)
+    }
+
+    @Test func registersWakeTopicWhenReady() async throws {
+        let r = CenterRig()
+        await r.center.reconcile()
+        #expect(r.center.lastOutcome == .registered)
+        let o = try json(r.http.requests.first)
+        #expect(o["topics"] as? [String] == ["wake"] && o["env"] as? String == "sandbox" && o["apns_token"] as? String == tokenA)
+        #expect(r.http.requests.first?.url.host == "hub.agentnetwork.org.cn")
+        #expect(r.keychain.items.isEmpty && !FileManager.default.fileExists(atPath: r.snapshot.path))      // silent wakes need no key in the shared group
+        await r.center.reconcile()
+        #expect(r.http.requests.count == 1)                                                               // unchanged: not sent again
+    }
+
+    @Test func notJoinedOrNoTokenIsDeferredNotFailed() async {
+        let joining = CenterRig(state: .joining(.register))
+        await joining.center.reconcile()
+        #expect(joining.center.lastOutcome == .deferred("not_ready") && joining.http.requests.isEmpty)
+        let noToken = CenterRig()
+        noToken.defaults.removeObject(forKey: "push.token")
+        await noToken.center.reconcile()
+        #expect(noToken.center.lastOutcome == .deferred("no_token") && noToken.counters.requests == 1)     // asks iOS once
+        await noToken.center.reconcile()
+        #expect(noToken.counters.requests == 1)
+    }
+
+    @Test func visibleNotificationsUseTheAlertTopicAndShareKeysWithTheExtension() async throws {
+        let r = CenterRig(remind: true)
+        await r.center.reconcile()
+        let o = try json(r.http.requests.first)
+        #expect(o["topics"] as? [String] == ["alert"])
+        #expect(r.keychain.items.keys.sorted() == ["epoch.20261203", "sign.current"])
+        guard case .synced(let copied, _)? = r.center.lastMirror else { Issue.record("not synced: \(String(describing: r.center.lastMirror))"); return }
+        #expect(copied == 2)
+        let snap = try #require(NotifySnapshot.read(from: r.snapshot))
+        #expect(snap.aid == r.access.aid && snap.hubAID == "hubaid" && snap.keyStateSeq == 1 && snap.hubURL == "https://hub.agentnetwork.org.cn")
+        #expect(snap.peers == [DebugHarnessParts.ownerAID: "Office computer"])
+        // turning visible notifications off removes the copy
+        r.settings.remind = false
+        await r.center.reconcile()
+        #expect(r.keychain.items.isEmpty && !FileManager.default.fileExists(atPath: r.snapshot.path))
+        #expect(r.http.requests.count == 2)                                                              // topics changed: registered again
+    }
+
+    @Test func switchingOffWithdrawsAndDropsTheToken() async throws {
+        let r = CenterRig(remind: true)
+        await r.center.reconcile()
+        r.settings.pushWake = false
+        r.center.settingsChanged()
+        for _ in 0..<50 where r.http.requests.count < 2 { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(r.http.requests.map(\.url.path) == ["/push/v1/register", "/push/v1/unregister"])
+        #expect(r.keychain.items.isEmpty)
+        for _ in 0..<50 where r.counters.drops == 0 { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(r.counters.drops == 1)
+    }
+
+    @Test func forgettingTheHubWithdrawsBeforeTheKeyGoes() async {
+        let r = CenterRig()
+        await r.center.reconcile()
+        await r.center.withdrawNow()
+        #expect(r.http.requests.map(\.url.path) == ["/push/v1/register", "/push/v1/unregister"])
+        #expect(r.center.lastOutcome == .unregistered)
+    }
+
+    @Test func liveActivityTokensWaitForTheDeviceAndEndWithTheActivity() async throws {
+        let r = CenterRig()
+        r.center.liveActivityToken(runID: "run_1", token: Data(repeating: 0x7f, count: 32), ttl: 600)
+        for _ in 0..<25 { try? await Task.sleep(for: .milliseconds(20)) }
+        #expect(r.http.requests.isEmpty)                                                    // not registered yet: remembered only
+        await r.center.reconcile()
+        #expect(r.http.requests.map(\.url.path) == ["/push/v1/register", "/push/v1/live-activity"])
+        r.center.liveActivityEnded(runID: "run_1")
+        for _ in 0..<50 where r.http.requests.count < 3 { try? await Task.sleep(for: .milliseconds(20)) }
+        let last = try #require(r.http.requests.last)
+        let o = try json(last)
+        #expect(o["ttl"] as? Int == 0 && o["run_id"] as? String == "run_1")
+        // a push-to-start token is stored and carried by the next registration
+        r.center.pushToStartToken(Data(repeating: 0x11, count: 20))
+        await r.center.reconcile()
+        let reg = try #require(r.http.requests.last { $0.url.path == "/push/v1/register" })
+        let b = try json(reg)
+        #expect(b["la_start_token"] as? String == String(repeating: "11", count: 20))
+    }
+}

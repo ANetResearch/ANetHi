@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# 后台运行红线（规格 4.1 的 Forbidden）：静音音频保活、循环里的 beginBackgroundTask、project.yml 里 fetch / processing 之外的新 UIBackgroundModes 值、
+# 后台运行红线（规格 4.1 的 Forbidden）：静音音频保活、循环里的 beginBackgroundTask、project.yml 里 fetch / processing / remote-notification 之外的新 UIBackgroundModes 值（remote-notification：推送中继的静默唤醒，设计 18）、
 # 位置 / VoIP 保活。用法：scripts/lint-bg.sh
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -8,14 +8,14 @@ python3 -I - <<'PY'
 import re, glob, sys
 fail = []
 
-# 1. UIBackgroundModes：已有 audio（只用于录音）和 screen-capture；其余只允许 fetch、processing。
+# 1. UIBackgroundModes：已有 audio（只用于录音）和 screen-capture；其余只允许 fetch、processing、remote-notification（静默推送只做「更早地查一次信箱」，不是保活）。
 py = open("project.yml", encoding="utf-8").read()
 m = re.search(r"^\s*UIBackgroundModes:\s*\[([^\]]*)\]", py, re.M)
 if not m: fail.append("project.yml: UIBackgroundModes missing")
 else:
     modes = [x.strip() for x in m.group(1).split(",") if x.strip()]
     for x in modes:
-        if x not in ("audio", "screen-capture", "fetch", "processing"): fail.append(f"project.yml: UIBackgroundModes value '{x}' is not allowed (only fetch and processing may be added)")
+        if x not in ("audio", "screen-capture", "fetch", "processing", "remote-notification"): fail.append(f"project.yml: UIBackgroundModes value '{x}' is not allowed (only fetch, processing and remote-notification may be added)")
     for need in ("fetch", "processing"):
         if need not in modes: fail.append(f"project.yml: UIBackgroundModes lacks '{need}' (spec 4.3)")
     if not re.search(r"audio: recording only", py): fail.append("project.yml: missing the comment 'audio: recording only; never keep-alive'")

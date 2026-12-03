@@ -17,6 +17,7 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         static let pairedCache = "harness.paired"
         static let activeCache = "harness.active"
         static let lastDrainAt = "harness.lastDrainAt"
+        static let pushWake = "harness.pushWake"
     }
 
     /// The Release default. Not a build-setting: the only way to turn it on is the owner's switch (C2, Settings > Network).
@@ -38,6 +39,18 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
     var remind: Bool {
         get { defaults.object(forKey: Key.remind) as? Bool ?? false }
         nonmutating set { defaults.set(newValue, forKey: Key.remind) }
+    }
+
+    /// "Wake this phone when messages arrive": the push relay may ping this phone through Apple (design 18). Off by default: it is the
+    /// only setting that gives a third party (Apple, the hub operator's relay) the fact that mail arrived. DEBUG: `-HiPush 1|0`.
+    var pushWake: Bool {
+        get {
+            #if DEBUG
+            if let v = Self.launchArgument("-HiPush") { return v == "1" }
+            #endif
+            return defaults.object(forKey: Key.pushWake) as? Bool ?? false
+        }
+        nonmutating set { defaults.set(newValue, forKey: Key.pushWake) }
     }
 
     /// Consecutive drains that found nothing (adaptive refresh interval, spec 4.1).

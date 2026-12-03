@@ -8,6 +8,7 @@ struct BackgroundDrawer: View {
     let session: NoteSession
     @State private var model = NodeModel.shared
     @State private var remind = HarnessSettings.shared.remind
+    @State private var pushWake = HarnessSettings.shared.pushWake
     @State private var systemOff = false
     @State private var lowPower = false
 
@@ -26,6 +27,8 @@ struct BackgroundDrawer: View {
                     }
                     .accessibilityElement(children: .combine)
                     ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
+                    ShSwitch(isOn: Binding(get: { pushWake }, set: { setPushWake($0) }), label: V4.node("bg.push"))
+                    para(V4.node("bg.push.d"))
                     if off || lowPower {
                         if lowPower { para(V4.node("bg.lowpower")) }
                         ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
@@ -63,10 +66,18 @@ struct BackgroundDrawer: View {
     private func setRemind(_ on: Bool) {
         remind = on
         HarnessSettings.shared.remind = on
-        guard on else { return }
+        guard on else { PushCenter.shared.settingsChanged(); return }
         Task {
             let ok = await HarnessHost.notifier.requestAuthorization()
             if !ok { remind = false; HarnessSettings.shared.remind = false }
+            PushCenter.shared.settingsChanged()           // visible notifications use the relay's `alert` topic
         }
+    }
+
+    /// Off by default. Turning it on registers this phone's Apple push token with the hub's relay; turning it off withdraws it.
+    private func setPushWake(_ on: Bool) {
+        pushWake = on
+        HarnessSettings.shared.pushWake = on
+        PushCenter.shared.settingsChanged()
     }
 }

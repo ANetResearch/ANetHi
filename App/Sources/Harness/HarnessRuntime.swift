@@ -27,12 +27,15 @@ actor HarnessRuntime {
     private let residencyContinuation: AsyncStream<ResidencyStatus>.Continuation
     nonisolated let residencyUpdates: AsyncStream<ResidencyStatus>
     private var started = false
+    /// Told after every finished wake that is not a poll tick (the push registration and the extension's mirror follow the node).
+    private let afterWake: (@Sendable (WakeSummary) -> Void)?
 
     init(node: any ANetNodeControl, engine: any HarnessEngine, mirror: any InboundMirroring = NullInboundMirror(),
          scheduler: any WakeScheduling, notifier: any WakeNotifying, env: RuntimeEnvironment = .neutral,
-         settings: HarnessSettings = .shared, placeSink: @escaping @Sendable (PlaceEvent) -> Void = { PlaceTracker.post($0) }) {
+         settings: HarnessSettings = .shared, placeSink: @escaping @Sendable (PlaceEvent) -> Void = { PlaceTracker.post($0) },
+         afterWake: (@Sendable (WakeSummary) -> Void)? = nil) {
         self.node = node; self.engine = engine; self.scheduler = scheduler; self.notifier = notifier
-        self.env = env; self.settings = settings; self.placeSink = placeSink
+        self.env = env; self.settings = settings; self.placeSink = placeSink; self.afterWake = afterWake
         router = InboundTaskRouter(engine: engine, mirror: mirror)
         bridge = NodeEventBridge(node: node, engine: engine, mirror: mirror)
         residency = ResidencyStatus(lastDrainAt: settings.lastDrainAt)
@@ -75,6 +78,7 @@ actor HarnessRuntime {
         if window { placeSink(.wakeGranted) }
         let s = await coordinator.run(deadline: deadline) { [self] budget in await perform(mode, budget) }
         if window { placeSink(.wakeEnded) }
+        if !s.joinedExisting, s.mode != .poll, s.skip == nil { afterWake?(s) }
         return s
     }
 

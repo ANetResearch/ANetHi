@@ -251,7 +251,7 @@ struct PairDrawer: View {
 
     private func read() {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard let inv = try? PairInvite.parse(raw, hub: model.status.hubURL, hubAID: model.status.hubAID) else { invalid = true; Haptics.error(); return }
+        guard let inv = try? PairInvite.parse(raw, hub: model.status.hubURL ?? HubDefaults.url(), hubAID: model.status.hubAID) else { invalid = true; Haptics.error(); return }
         invite = inv; invalid = false
         focused = false
         go(.confirm)

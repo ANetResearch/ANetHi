@@ -99,6 +99,7 @@ final class LiveActivityBridge {
 
     func attach(_ hub: CommandHub) {
         self.hub = hub
+        observePushTokens()
         endOrphanedRecordings()
         observe()
         reconcile()
@@ -142,12 +143,53 @@ final class LiveActivityBridge {
             if let act = agent[id] {
                 nonisolated(unsafe) let a = act
                 Task { await a.update(.init(state: st, staleDate: st.expiresAt)) }
-            } else if let act = try? Activity.request(attributes: AgentActivityAttributes(taskID: id, agent: names[id] ?? nil),
-                                                     content: .init(state: st, staleDate: st.expiresAt)) {
+            } else if let act = requestAgentActivity(taskID: id, agent: names[id] ?? nil, state: st) {
                 agent[id] = act
+                followPushToken(act, runID: id)
             }
         }
         for id in agent.keys where want[id] == nil { end(id) }
+    }
+
+    /// Asks for an update token only when push is wanted (design 18 section 7.3 item 5): `pushType: .token` needs the push entitlement, and a
+    /// build or a person without it gets the plain activity, exactly as before.
+    private func requestAgentActivity(taskID: String, agent: String?, state: AgentActivityAttributes.ContentState) -> Activity<AgentActivityAttributes>? {
+        let attrs = AgentActivityAttributes(taskID: taskID, agent: agent)
+        let content = ActivityContent(state: state, staleDate: state.expiresAt)
+        if PushCenter.shared.wantsLiveActivityTokens, let a = try? Activity.request(attributes: attrs, content: content, pushType: .token) { return a }
+        return try? Activity.request(attributes: attrs, content: content)
+    }
+
+    // MARK: Push tokens (Live Activities)
+
+    private var tokenWatchers: [String: Task<Void, Never>] = [:]
+    private var pushToStartWatcher: Task<Void, Never>?
+
+    /// The update token of one activity: registered with the relay as it arrives and whenever iOS replaces it. An activity lives 12 hours at
+    /// most (8 plus 4 on the lock screen), which is also the relay's cap on a token's life.
+    private func followPushToken(_ act: Activity<AgentActivityAttributes>, runID: String) {
+        guard PushCenter.shared.wantsLiveActivityTokens else { return }
+        tokenWatchers[runID]?.cancel()
+        nonisolated(unsafe) let a = act
+        tokenWatchers[runID] = Task { @MainActor in
+            for await token in a.pushTokenUpdates {
+                PushCenter.shared.liveActivityToken(runID: runID, token: token, ttl: Self.activityLife)
+            }
+        }
+    }
+
+    private static let activityLife = 12 * 3600
+
+    /// iOS 17.2+: a token that lets the relay START an activity while the app is not running. Reported once per change; the next
+    /// registration carries it as `la_start_token`.
+    private func observePushTokens() {
+        if pushToStartWatcher == nil, PushCenter.shared.wantsLiveActivityTokens {
+            pushToStartWatcher = Task { @MainActor in
+                for await token in Activity<AgentActivityAttributes>.pushToStartTokenUpdates { PushCenter.shared.pushToStartToken(token) }
+            }
+        }
+        // Activities that outlived the process: follow their tokens again (the dictionary above only knows the ones this process made).
+        for a in Activity<AgentActivityAttributes>.activities where tokenWatchers[a.attributes.taskID] == nil { followPushToken(a, runID: a.attributes.taskID) }
     }
 
     private func autopilot(_ hub: CommandHub, _ taskID: String, _ now: Date) -> Date? {
@@ -157,6 +199,8 @@ final class LiveActivityBridge {
 
     private func end(_ id: String) {
         agentLast[id] = nil
+        tokenWatchers.removeValue(forKey: id)?.cancel()
+        PushCenter.shared.liveActivityEnded(runID: id)
         guard let act = agent.removeValue(forKey: id) else { return }
         nonisolated(unsafe) let a = act
         Task { await a.end(nil, dismissalPolicy: .immediate) }
