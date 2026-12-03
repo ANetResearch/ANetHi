@@ -30,6 +30,8 @@ PREFIX="$ROOT/opt/anet-push"
 ETC="$ROOT/etc/anet-push"
 UNITS="$ROOT/etc/systemd/system"
 SNIPPET="$ROOT/etc/nginx/snippets/anet-push.conf"
+# 备份放在 sites-enabled 之外：nginx 会加载 sites-enabled/ 下的每个文件，备份放在那里会成为第二个同名 server 块。
+BACKUP_DIR="$ROOT/var/lib/anet-push-deploy"
 INCLUDE_LINE='include snippets/anet-push.conf;'
 MARK='# anet-push (install.sh)'
 # With ROOT set (tests) nothing touches the real users, groups or ownership.
@@ -117,13 +119,15 @@ cmd_nginx() {
   local tmp; tmp="$(mktemp)"
   insert_include "$site" "$tmp" || die "found no 'location / {' after 'listen 443' in $site; edit it by hand"
   if [ -n "$DRY_RUN" ]; then say "+ would change $site:"; diff -u "$site" "$tmp" || true; rm -f "$tmp"; return; fi
-  cp -p "$site" "$site.anet-push.bak"
+  install -d -m 0700 "$BACKUP_DIR"
+  local bak="$BACKUP_DIR/$(basename "$site").bak"
+  cp -p "$site" "$bak"
   cat "$tmp" > "$site"; rm -f "$tmp"
   if ! "$NGINX_BIN" -t 2>&1; then
-    cp -p "$site.anet-push.bak" "$site"
+    cp -p "$bak" "$site"
     die "nginx -t failed; the vhost was restored"
   fi
-  say "vhost changed (backup $site.anet-push.bak); nginx NOT reloaded. Next: install.sh reload"
+  say "vhost changed (backup $bak); nginx NOT reloaded. Next: install.sh reload"
 }
 
 cmd_reload() { need_root; run "$NGINX_BIN" -t; run "$SYSTEMCTL" reload nginx; }
@@ -142,7 +146,7 @@ cmd_rollback() {
     if [ -n "$DRY_RUN" ]; then say "+ would remove the include line from $site"
     else
       grep -vF "$MARK" "$site" > "$site.tmp" && cat "$site.tmp" > "$site" && rm -f "$site.tmp"
-      "$NGINX_BIN" -t 2>&1 || { [ -f "$site.anet-push.bak" ] && cat "$site.anet-push.bak" > "$site"; die "nginx -t failed after removing the include; restored the backup"; }
+      "$NGINX_BIN" -t 2>&1 || { local bak="$BACKUP_DIR/$(basename "$site").bak"; [ -f "$bak" ] && cat "$bak" > "$site"; die "nginx -t failed after removing the include; restored the backup"; }
       "$SYSTEMCTL" reload nginx
     fi
   fi

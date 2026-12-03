@@ -351,3 +351,21 @@ Not verified (and why):
 6. v1 depends on the hub's table layout. Guarded by the schema check, visible on healthz, and the v2 hook (5.2) removes it.
 7. `apns-push-type: background` with priority 5 for a wake the user did not expect may be dropped by iOS under Low Power Mode [unverified]; the foreground poller and `BGAppRefreshTask` remain the baseline.
 8. App Review: remote-notification plus processing plus continued task for an agent app is the riskiest declaration set (doc 13 section 10 item 3).
+
+
+## Deployment log
+
+- **2026-12-03, lead.** Deployed on emax:
+  - Relay `anet-push` (dev build of branch harness/resident-node) and `anet-push-tap`, installed with `install.sh install` then `start`.
+  - APNs key `978FU6A8JH` at `/etc/anet-push/AuthKey.p8` (root, 0600). The uploaded copy in /root was shredded.
+  - Dry run is off.
+- **Key check.** `anet-push sendtest` with a random device token got `400 BadDeviceToken` from both sandbox and production. The key authenticates in both environments (one key, Sandbox & Production).
+- **nginx.** `include snippets/anet-push.conf` was added before `location /` in the 443 block of the hub vhost, followed by `nginx -t` and a reload.
+  - Hub `/healthz` was unchanged before and after.
+  - `/push/healthz` returns ok with watcher ok.
+  - An unsigned register returns 401 (auth_headers), both locally and from outside.
+- **Incident caught before the reload.** `install.sh nginx` had written its backup as `sites-enabled/hub.agentnetwork.org.cn.anet-push.bak`. Because nginx loads every file in sites-enabled, `nginx -t` warned about a duplicate `server_name hub.agentnetwork.org.cn`.
+  - The backup was moved to `/var/lib/anet-push-deploy/hub.agentnetwork.org.cn.bak` before the reload, so production never loaded the duplicate.
+  - The script now writes backups there.
+- **Network note.** From the Linux dev box (Ink93), about 40% of HTTPS POSTs to hub.agentnetwork.org.cn time out, to the hub's own endpoints as well as /push/. This is the same path loss that breaks SSH key exchange from that box. Requests from emax itself are instant. This is not a relay fault.
+- **Rollback.** `bash /root/anet-push-deploy/install.sh rollback` (add `--purge` to remove the state and the user).
