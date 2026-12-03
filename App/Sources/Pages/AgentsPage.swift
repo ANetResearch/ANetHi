@@ -61,7 +61,6 @@ struct AgentsPage: View {
                 ShItemDescription("\(node.stateSentence) · \(node.backgroundLine(now: session.now))", lines: 2)
             }
             ShItemActions {
-                if node.isReady { ShDot(size: 8).accessibilityLabel(V4.node("node.state.ready")) }      // brand only for ready; neutral = no dot
                 Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
             }
         }
