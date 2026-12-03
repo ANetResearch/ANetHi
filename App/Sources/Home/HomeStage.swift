@@ -24,9 +24,10 @@ struct HomeStage: View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             topBar
-            StageZone(session: session, driver: driver, typing: typing)
+            StageZone(session: session, driver: driver, typing: typing, dimsAnswer: !session.trimmedDraft.isEmpty)
                 .padding(.top, 9)
             traceRow.padding(.bottom, 4)
+                .keyboardDismissArea(session: session)
             HomeComposer(session: session, driver: driver)
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)

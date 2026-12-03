@@ -15,6 +15,13 @@ enum SendIntent: String, CaseIterable, Sendable, Identifiable {
     }
 }
 
+extension SendIntent {
+    /// 发送后键盘去留用的模式（`SendFocusPolicy`）。main 上只有 keep / ask / handOver：`ask` 按对话处理，意图判别落地后改传判出的模式。
+    var focusMode: SendFocusPolicy.Mode {
+        switch self { case .keep: .note; case .ask: .recall; case .handOver: .task }
+    }
+}
+
 /// `+` 菜单的六行（§5.4）。
 enum AttachVerb: String, CaseIterable, Sendable, Identifiable {
     case photo, screenshot, tell, camera, paste, link

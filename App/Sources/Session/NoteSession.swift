@@ -172,12 +172,15 @@ final class NoteSession {
     var isAttachMenuOpen = false
     /// 递增 = 请求输入框取得焦点（`anethi://note`、`Link` 行）。
     var focusRequest = 0
+    /// 递增 = 请求输入框收起键盘（点 Stage / Trace 空白、向下拖）。与 `focusRequest` 对称：焦点只由 `HomeComposer` 的绑定驱动。
+    var blurRequest = 0
 
     var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
     var canSend: Bool { !trimmedDraft.isEmpty || !attachments.isEmpty }
     var attachLimitReached: Bool { attachments.count >= NoteStore.maxAttachments }
 
     func requestFocus() { focusRequest += 1 }
+    func dismissKeyboard() { blurRequest += 1 }
     func selectIntent(_ i: SendIntent) { intent = i; intentIsManual = true }
     func clearDraft() { draft = ""; attachments = []; intent = .keep; intentIsManual = false }
 

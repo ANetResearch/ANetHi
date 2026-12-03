@@ -12,6 +12,8 @@ public enum ShMenuRole: Sendable { case `default`, destructive }
 /// DropdownMenu 的定位（纯函数，可测，规格 2.6）：
 /// - 触发器锚点：左缘对齐触发器（shadcn `align=start`），下方放得下放下方，否则上方；水平夹在 `gutter` 内。
 /// - 点锚点（长按）：菜单左上角贴触点，右 / 下溢出时向左 / 向上翻。
+/// - 键盘：`keyboard` = 键盘盖住窗口底部的高度；可用区底界取「安全区底」与「键盘顶」中更靠上的一个，所以菜单永远不会落在键盘下面
+///   （下方放不下就向上开；上下都放不下时夹在可用区内，不会进键盘）。
 public enum ShDropdownPlacement {
     public static let minWidth: CGFloat = 128
     public static let gutter: CGFloat = 8
@@ -24,9 +26,9 @@ public enum ShDropdownPlacement {
         public var below: Bool
     }
 
-    public static func frame(anchor: ShMenuAnchor, triggerFrame: CGRect, size: CGSize, container: CGSize, insets: EdgeInsets = EdgeInsets()) -> Result {
+    public static func frame(anchor: ShMenuAnchor, triggerFrame: CGRect, size: CGSize, container: CGSize, insets: EdgeInsets = EdgeInsets(), keyboard: CGFloat = 0) -> Result {
         let minX = gutter + insets.leading, maxX = container.width - gutter - insets.trailing
-        let minY = gutter + insets.top, maxY = container.height - gutter - insets.bottom
+        let minY = gutter + insets.top, maxY = container.height - gutter - max(insets.bottom, keyboard)
         func clampX(_ x: CGFloat) -> CGFloat { min(max(x, minX), max(minX, maxX - size.width)) }
         func clampY(_ y: CGFloat) -> CGFloat { min(max(y, minY), max(minY, maxY - size.height)) }
         switch anchor {
@@ -142,16 +144,19 @@ private struct ShDropdownMenuModifier<Items: View>: ViewModifier {
     let items: () -> Items
     @State private var triggerFrame: CGRect = .zero
     @State private var size = CGSize(width: ShDropdownPlacement.minWidth, height: 120)
+    /// 只在菜单打开的分支里读 `overlap`（不为每个关闭的菜单订阅键盘）；持有它是为了让键盘观察者在第一次聚焦之前就已安装。
+    private let keyboard = ShKeyboard.shared
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     func body(content: Content) -> some View {
         content
-            .shReadFrame { triggerFrame = $0 }
+            // 不用 `shReadFrame`（PreferenceKey 会把后代里另一个菜单的触发器 frame 合并进来，嵌套的菜单会互相污染）：只读自己的几何。
+            .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { triggerFrame = $0 }
             .overlay {
                 ZStack {
                     if isPresented {
                         ShWindowSpace { win, insets in
-                            let placed = ShDropdownPlacement.frame(anchor: anchor, triggerFrame: triggerFrame, size: size, container: win, insets: insets)
+                            let placed = ShDropdownPlacement.frame(anchor: anchor, triggerFrame: triggerFrame, size: size, container: win, insets: insets, keyboard: keyboard.overlap)
                             ZStack(alignment: .topLeading) {
                                 Color.clear.contentShape(.rect).onTapGesture { isPresented = false }
                                     .gesture(DragGesture(minimumDistance: 6).onChanged { _ in isPresented = false })

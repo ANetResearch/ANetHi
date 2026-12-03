@@ -4,6 +4,7 @@
 #   scripts/mac.sh test [kit|design|anet|app]  在 Mac 上跑测试：kit = HiKit（swift test）、design = HiDesign（xcodebuild test，模拟器）、
 #                                       anet = ANetKit（swift test，宿主 macOS）、app = ANetHiTests（xcodebuild test，模拟器，App 内单测）；缺省全跑
 #   scripts/mac.sh interop [filter]     在 Mac 上跑 ANetInteropTests（需先 anet-rig.sh up + mac-tunnel-up；ANET_RIG_HUB_URL 缺省 http://127.0.0.1:18088）
+#   scripts/mac.sh test ui              App UI 测试（ANetHiUITests，键盘/IME；需软键盘）：KB_LANG=en|zh KB_TAG=<截图目录> KB_ONLY=<Class/test>；截图在 Mac 的 /tmp/anethi-kb-shots/<tag>/
 #   scripts/mac.sh gen                  XcodeGen 生成工程
 #   scripts/mac.sh build-sim            编译模拟器版
 #   scripts/mac.sh run-sim [shot.png]   编译+装到模拟器+启动+截图回传
@@ -73,6 +74,10 @@ case "${1:-}" in
   test)   # kit / design / anet / app；缺省全跑。每段结尾打印 `RESULT <mode> PASS|FAIL`，退出码也反映失败。
     sync
     mode="${2:-all}"; rc=0
+    if [[ "$mode" == ui ]]; then
+      remote "xcodegen generate --quiet && TEST_RUNNER_KB_LANG='${KB_LANG:-en}' TEST_RUNNER_KB_TAG='${KB_TAG:-after}' xcodebuild test -project ANetHi.xcodeproj -scheme $SCHEME -only-testing:ANetHiUITests${KB_ONLY:+/$KB_ONLY} -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath build/DDui 2>&1 | grep -E 'Test Case .* (passed|failed)|error:|\\*\\* TEST|failed|XCTAssert' | tail -80"
+      exit 0
+    fi
     if [[ "$mode" == all || "$mode" == kit ]]; then
       remote "set -o pipefail; cd Packages/HiKit && swift test 2>&1 | tail -40" && echo "RESULT kit PASS" || { echo "RESULT kit FAIL"; rc=1; }
     fi
@@ -88,7 +93,7 @@ case "${1:-}" in
       ssh "$HOST" "xcrun simctl list devices | grep -q \"$SIM_NAME (\" || xcrun simctl create \"$SIM_NAME\" \"${ANETHI_SIM_TYPE:-iPhone 18 Pro}\" >/dev/null; xcrun simctl boot \"$SIM_NAME\" 2>/dev/null; true"
       remote "xcodegen generate --quiet && mkdir -p build && $(xb -destination "'platform=iOS Simulator,name=$SIM_NAME'" -only-testing:ANetHiTests test) > build/app-test.log 2>&1; grep -E 'Test run with|Test case .* (passed|failed)|error:|\\*\\* TEST|passed after|failed after' build/app-test.log | tail -60; grep -q 'TEST SUCCEEDED' build/app-test.log" && echo "RESULT app PASS" || { echo "RESULT app FAIL"; rc=1; }
     fi
-    case "$mode" in all|kit|design|anet|app) ;; *) echo "usage: mac.sh test [kit|design|anet|app]"; exit 2 ;; esac
+    case "$mode" in all|kit|design|anet|app|ui) ;; *) echo "usage: mac.sh test [kit|design|anet|app|ui]"; exit 2 ;; esac
     exit $rc ;;
   interop)   # ANetInteropTests 在 Mac 上跑，目标是 anet-rig.sh mac-tunnel-up 转进来的 127.0.0.1:$HUB_PORT；无 ANET_RIG_HUB_URL 时这些测试会被跳过。
     sync

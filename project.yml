@@ -113,6 +113,20 @@ targets:
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         TEST_HOST: $(BUILT_PRODUCTS_DIR)/ANetHi.app/$(BUNDLE_EXECUTABLE_FOLDER_PATH)/ANetHi
         BUNDLE_LOADER: $(TEST_HOST)
+  ANetHiUITests:
+    type: bundle.ui-testing
+    platform: iOS
+    sources:
+      - App/UITests
+    dependencies:
+      - target: ANetHi
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.uitests
+        GENERATE_INFOPLIST_FILE: YES
+        TEST_TARGET_NAME: ANetHi
+        CODE_SIGN_STYLE: Automatic
+        CODE_SIGN_IDENTITY: "-"
   HiShare:
     type: app-extension
     platform: iOS
@@ -189,4 +203,4 @@ schemes:
       config: Debug
     test:
       config: Debug
-      targets: [ANetHiTests]
+      targets: [ANetHiTests, ANetHiUITests]

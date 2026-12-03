@@ -27,6 +27,8 @@ struct StageZone: View {
     let driver: StageDriver
     /// 输入中：问候淡出，答案压到 40 %（规格 5.1）。
     let typing: Bool
+    /// 答案压暗（规格 5.1）只在草稿里已有字时；只是键盘起来（对话继续）时答案保持原样，用户要边读边写。
+    var dimsAnswer: Bool? = nil
 
     @State private var contentHeight: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -52,9 +54,11 @@ struct StageZone: View {
                     .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
                     .padding(.horizontal, HomeMetrics.contentInset)
                     .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
+                    .keyboardDismissArea(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
             .scrollIndicators(.hidden)
+            .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .scrollBounceBehavior(.basedOnSize)
             .modifier(HiTopFade(active: contentHeight > g.size.height + 1))
@@ -72,7 +76,7 @@ struct StageZone: View {
             NoticeStage(session: session, driver: driver, notice: n)
         case .answer(let a):
             AnswerStage(session: session, answer: a, size: stage.scaleSize)
-                .opacity(typing ? 0.4 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+                .opacity(dimsAnswer ?? typing ? 0.4 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: dimsAnswer ?? typing)
         case .approval(let a):
             ApprovalStage(session: session, driver: driver, approval: a, size: stage.scaleSize)
         case .recording(let r):
@@ -159,6 +163,8 @@ struct AnswerStage: View {
                            markerLabel: { markerLabel($0, markup) }, onMarker: { occ, display in openPreview(occ, display, markup) },
                            animatesArrival: answer.phase == .streaming)
                     .onLongPressGesture(minimumDuration: 0.4) { HiHaptics.impactLight(); stage.answerMenuOpen = true }
+                    // 长按手势会吞掉下面「点空白收键盘」的按钮：点答案文字本身也收键盘（角标的点按照常先到角标）。
+                    .keyboardDismissAlso(session: session)
                     .shDropdownMenu(isPresented: Bindable(stage).answerMenuOpen, anchor: .trigger) { answerMenu(markup) }
                 if answer.phase == .done || answer.phase == .stopped, !answer.citationIDs.isEmpty, let sources, let snap = AskSnapshot.read(answer.entryID ?? "", session: session) {
                     SourcesBlock(session: session, snapshot: snap, sources: sources, isLocal: answer.isLocal || snap.model.isEmpty)
