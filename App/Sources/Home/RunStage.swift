@@ -17,6 +17,7 @@ struct RunStage: View {
             label
             switch run.phase {
             case .working, .waiting: working
+            case .paused: paused
             case .asking(let q): asking(q)
             case .done: finished
             case .failed(let reason): failed(reason)
@@ -32,12 +33,32 @@ struct RunStage: View {
 
     // MARK: 小标签：在哪儿做
 
+    /// Where the run executes right now (doc 17 s2), from `PlaceTracker`: on this phone, in the background (iOS-granted time), or saved until iOS allows.
+    private var placeText: String {
+        switch PlaceTracker.shared.place {
+        case .localBackgroundContinued, .localWakeWindow: V4.home("run.place.background")
+        case .suspendedCheckpointed: V4.home("run.place.suspended")
+        default: V4.home("run.label")
+        }
+    }
+
     private var label: some View {
         HStack(spacing: 8) {
             Icon(.smartphone, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true)
-            HiMetaText(V4.home("run.label"))
+            HiMetaText(placeText)
         }
         .accessibilityElement(children: .combine)
+    }
+
+    // MARK: 暂停（Pause / 系统卡片 Cancel 或到期）：停在检查点，Resume 继续
+
+    @ViewBuilder private var paused: some View {
+        HiStageText(run.task, size: .m, muted: true)
+        HiMetaText(V4.home("presence.step.paused"))
+        HStack(spacing: 12) {
+            ShButton(V4.home("run.resume"), variant: .default, size: .sm) { session.resumeRun(run.id) }
+            ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
+        }
     }
 
     // MARK: 在跑

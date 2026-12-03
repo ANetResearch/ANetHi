@@ -142,6 +142,7 @@ extension LocalAgent.Run {
         case .done: .circleCheck
         case .failed: .circleAlert
         case .stopped: .circleX
+        case .paused: .pause
         }
     }
     var v4StateKey: String {
@@ -152,11 +153,12 @@ extension LocalAgent.Run {
         case .done: "task.done"
         case .failed: "task.failed"
         case .stopped: "task.cancelled"
+        case .paused: "task.paused"
         }
     }
     var v4BadgeVariant: ShBadgeVariant {
         switch phase {
-        case .working, .waiting, .asking, .done: .secondary
+        case .working, .waiting, .asking, .done, .paused: .secondary
         case .failed, .stopped: .outline        // red only means "waiting for you": a run that ended is not that
         }
     }

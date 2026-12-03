@@ -1,0 +1,96 @@
+import Foundation
+import HiCore
+import UIKit
+import UserNotifications
+
+/// The UIKit hooks push needs and SwiftUI's `App` does not offer: the device token callbacks, the silent-push wake, and the
+/// notification centre delegate (design 18 section 7.3). Everything here forwards to `PushCenter` and `PushWake`.
+final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+        UNUserNotificationCenter.current().delegate = self
+        PushCenter.shared.appLaunched()
+        return true
+    }
+
+    func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
+        PushCenter.shared.tokenArrived(deviceToken)
+    }
+
+    func application(_ application: UIApplication, didFailToRegisterForRemoteNotificationsWithError error: Error) {
+        PushCenter.shared.registrationFailed(error)
+    }
+
+    /// A background push, or an alert push with `content-available` while the app runs. About 30 s: `PushWake` holds itself to 25.
+    /// The handler is answered exactly once, whatever happens.
+    func application(_ application: UIApplication, didReceiveRemoteNotification userInfo: [AnyHashable: Any],
+                     fetchCompletionHandler completionHandler: @escaping (UIBackgroundFetchResult) -> Void) {
+        #if DEBUG
+        print("PUSH remote notification received wake=\(PushWake.isWake(userInfo)) state=\(application.applicationState.rawValue)")
+        #endif
+        guard PushWake.isWake(userInfo) else { completionHandler(.noData); return }
+        PushWakeHost.handle(completion: completionHandler)
+    }
+
+    // MARK: notification centre
+
+    /// A push that arrives while the app is open is not shown as a banner: the app is polling and shows what came.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
+        PushWakeHost.handle(completion: { _ in })
+        return []
+    }
+
+    /// The person tapped a notification: the app is in front now and its own poll takes over; the wake only makes it sooner.
+    func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+        PushWakeHost.handle(completion: { _ in })
+    }
+}
+
+/// Glue between the system and `PushWake`: the runtime, the background-time expiry and the quiesce rule.
+@MainActor
+enum PushWakeHost {
+    static func handle(completion: @escaping (UIBackgroundFetchResult) -> Void) {
+        // The system documents the fetch completion handler as callable from any thread; it is called exactly once through `box`.
+        nonisolated(unsafe) let done = completion
+        let app = UIApplication.shared
+        let background = app.applicationState != .active
+        let rt = HarnessHost.shared.runtime()
+        // One finisher: the expiration handler, our timer and the work all go through it.
+        let time = UIKitBackgroundTime()
+        let box = TaskBox()
+        let id = time.beginTask(name: "chat.anet.hi.pushwake", expiration: { rt?.expireNow(); box.finish(.failed) })
+        box.setFinish { result in
+            if let id { Task { @MainActor in time.endTask(id) } }
+            #if DEBUG
+            print("PUSH wake answered \(result) background=\(background)")      // evidence for the simulator run; never a token or an AID
+            #endif
+            done(result.fetchResult)
+        }
+        PushWake.run(
+            wake: { deadline in
+                guard let rt else { return nil }
+                await rt.start()
+                return await rt.wake(reason: .notification, deadline: deadline)
+            },
+            expire: { rt?.expireNow() },
+            settle: { if background, let rt { await rt.engine.quiesce() } },
+            finish: { box.finish($0) })
+    }
+
+    /// Answers once, whichever of the paths gets there first.
+    nonisolated final class TaskBox: @unchecked Sendable {
+        private let lock = NSLock()
+        private var done = false
+        private var fin: (@Sendable (PushWakeResult) -> Void)?
+        func setFinish(_ f: @escaping @Sendable (PushWakeResult) -> Void) { lock.withLock { fin = f } }
+        func finish(_ r: PushWakeResult) {
+            let f: (@Sendable (PushWakeResult) -> Void)? = lock.withLock { if done { return nil }; done = true; return fin }
+            f?(r)
+        }
+    }
+}
+
+extension PushWakeResult {
+    nonisolated var fetchResult: UIBackgroundFetchResult {
+        switch self { case .newData: .newData; case .noData: .noData; case .failed: .failed }
+    }
+}

@@ -196,8 +196,9 @@ final class KeyboardUITests: XCTestCase {
 
     // MARK: 项 4：发送后键盘去留
 
-    private func sendViaMenu(_ itemEn: String, _ itemZh: String) {
-        let item = app.buttons[zh ? itemZh : itemEn]
+    /// 长按发送的菜单是模式列表（与模式词菜单同一份）；每行的 id = `mode.<mode>[.<place>]`。
+    private func sendViaMenu(_ modeID: String) {
+        let item = app.buttons["mode." + modeID]
         primary.press(forDuration: 0.9)
         if !item.waitForExistence(timeout: 2.5) { primary.press(forDuration: 1.2) }   // 冷启动后的第一次长按偶尔被系统手势吃掉
         XCTAssertTrue(item.waitForExistence(timeout: 4), "send menu did not open")
@@ -210,7 +211,7 @@ final class KeyboardUITests: XCTestCase {
         launch()
         focusField()
         app.typeText(zh ? "那周五呢" : "and what about Friday")
-        sendViaMenu("Ask", "提问")
+        sendViaMenu("recall")
         sleep(3)
         shot("after-send-ask-keyboard-stays")
         XCTAssertTrue(keyboard.exists, "a conversational send (ask) must keep the keyboard up")
@@ -220,7 +221,7 @@ final class KeyboardUITests: XCTestCase {
         launch()
         focusField()
         app.typeText(zh ? "买牛奶" : "buy milk")
-        sendViaMenu("Keep", "记下")
+        sendViaMenu("note")
         XCTAssertTrue(keyboardGone(timeout: 4), "keep must dismiss the keyboard")
         shot("after-keep-keyboard-dismissed")
     }

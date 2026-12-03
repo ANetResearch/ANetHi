@@ -1,5 +1,6 @@
 import Foundation
 import HiCore
+import HiIntent
 import Observation
 import SwiftUI
 
@@ -35,8 +36,13 @@ final class StageState {
     var occupant: StageOccupant = .none {
         didSet {    // 离开审批时清掉按住状态，否则 isHolding 卡 true 会永久锁住菜单手势
             if case .approval = occupant {} else if isHolding || holdProgress != 0 { isHolding = false; holdProgress = 0 }
+            if occupant.identityKey != oldValue.identityKey { occupantSince = clock() }
         }
     }
+    /// 现在这个占用者上台的时间（意图判别的 `stage_age`）。换了占用者（种类或 id）才更新；同一个占用者内容变化（流式）不算。
+    private(set) var occupantSince = Date()
+    /// 时钟（会话注入 `session.now`，夹具里是固定时钟）。
+    var clock: () -> Date = { Date() }
     /// 唯一的一行 Trace；`nil` = 没有可追溯的东西。
     var trace: TraceItem?
     /// 因更高优先级而排队的占用者（录音期间到达的审批等）。
@@ -80,8 +86,16 @@ final class StageState {
     var attachMenuOpen = false
     /// 删除（忘掉）确认。
     var forgetTarget: String?
-    /// 发送意图覆盖（长按主按钮选的）。`nil` = 用预测。
-    var intentOverride: SendIntent?
+    /// 模式词菜单 / 发送后 `Change` 的菜单。
+    var modeMenuOpen = false
+    var changeMenuOpen = false
+    /// reply 到审批：Approve / Deny 里预选哪个（来自 affirm 头；用户仍要自己点，自然语言从不批准）。
+    struct ApprovalPreselect: Equatable { var id: String; var choice: AffirmLabel }
+    var approvalPreselect: ApprovalPreselect?
+    /// 路由请求 `StageDriver` 把审批带到前台（消费后清空）。
+    var requestedApprovalFocus: String?
+    /// 路由请求把某个回答（`ask_…` / `chat_…`）从 Stage 清掉（撤销 / Change；消费后清空）。
+    var requestedClear: String?
     /// 高风险批准的 VoiceOver 确认框。
     var confirmApproval: String?
     /// 审批按住进度（0...1），按住期间菜单手势锁定（A13）。
@@ -151,5 +165,20 @@ struct AskSnapshot: Equatable {
     private func answerValue(_ phase: StageAnswer.Phase) -> StageAnswer {
         StageAnswer(entryID: id, question: question, text: answer, phase: phase, citationIDs: citations.map(\.id),
                     usedCount: used, redactedCount: redacted, blockedCount: blocked, isLocal: state == .local)
+    }
+}
+
+extension StageOccupant {
+    /// 占用者的身份：种类 + id。同一个占用者内容变化不改变它（`StageState.occupantSince` 用）。
+    var identityKey: String {
+        switch self {
+        case .none: "none"
+        case .greeting: "greeting"
+        case .notice(let n): "notice:" + n.kind.rawValue
+        case .answer(let a): "answer:" + (a.entryID ?? "")
+        case .approval(let a): "approval:" + a.id
+        case .recording: "recording"
+        case .run(let r): "run:" + r.id
+        }
     }
 }

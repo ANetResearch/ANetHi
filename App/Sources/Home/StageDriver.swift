@@ -1,6 +1,7 @@
 import Foundation
 import HiCore
 import HiDesign
+import HiIntent
 import Observation
 import SwiftUI
 import UIKit
@@ -26,6 +27,8 @@ final class StageDriver {
     private var micNoticeShown = false
     private var traceFrozen = false
     private var shownRunID: String?
+    private var shownChatID: String?
+    private var busyChats: Set<String> = []
 
     init(session: NoteSession) { self.session = session }
 
@@ -55,6 +58,9 @@ final class StageDriver {
             _ = session.model.voice.liveStatus
             _ = session.pendingApprovalsSorted.map(\.id)
             _ = session.localAgent.stageRun
+            _ = session.chat.turns
+            _ = stage.requestedClear
+            _ = stage.requestedApprovalFocus
             _ = session.notice
             _ = session.greeting
             _ = session.isPaired
@@ -79,6 +85,7 @@ final class StageDriver {
         syncApprovals()
         syncRun()
         syncAsks()
+        syncChat()
         syncTasks()
         syncNotices()
         if initial { syncGreeting() }
@@ -123,6 +130,33 @@ final class StageDriver {
             knownAsks.insert(id)
             startAsk(id)
         }
+        if let id = stage.requestedClear {
+            stage.requestedClear = nil
+            clearAnswer(id)
+        }
+        if let id = stage.requestedApprovalFocus {
+            stage.requestedApprovalFocus = nil
+            focusApproval(id)
+        }
+    }
+
+    /// 撤销 / Change：把这个回答（Ask 或对话）从 Stage 和队列里拿走。
+    private func clearAnswer(_ id: String) {
+        if stage.currentAskID == id { stage.currentAskID = nil }
+        busyAsks.remove(id); busyChats.remove(id)
+        stage.waiting.removeAll { if case .answer(let a) = $0 { a.entryID == id } else { false } }
+        if case .answer(let a) = stage.occupant, a.entryID == id { apply(.userSent) }
+        syncTrace()
+    }
+
+    /// reply 到审批：这个审批上 Stage（若在队列里就换上来，现在的占用者排到队列前面）。只是带到前台，批不批准用户自己点。
+    private func focusApproval(_ id: String) {
+        if case .approval(let a) = stage.occupant, a.id == id { return }
+        guard let i = stage.waiting.firstIndex(where: { if case .approval(let a) = $0 { a.id == id } else { false } }) else { return }
+        let target = stage.waiting.remove(at: i)
+        let current = stage.occupant
+        stage.occupant = target
+        if current != .none { stage.waiting.insert(current, at: 0) }
     }
 
     // MARK: 录音
@@ -273,6 +307,57 @@ final class StageDriver {
         if finished { apply(.askFinished) }
     }
 
+    // MARK: 对话回答（chat 模式）
+
+    private func chatOccupant(_ t: ChatThread.Turn) -> StageOccupant {
+        func answer(_ phase: StageAnswer.Phase) -> StageOccupant {
+            .answer(StageAnswer(entryID: t.id, question: t.question, text: t.answer, phase: phase, redactedCount: t.redacted))
+        }
+        switch t.phase {
+        case .thinking: return answer(.thinking(step: 3, notes: 0))
+        case .streaming: return answer(.streaming)
+        case .done: return answer(.done)
+        case .stopped: return answer(.stopped)
+        case .failed(let f):
+            switch f {
+            case .noModel: return .notice(StageNotice(kind: .askFailed, title: .home("chat.nomodel"), detail: .home("chat.nomodel.sub")))
+            case .offline: return .notice(StageNotice(kind: .askOffline, title: .home("chat.offline"), actions: [.init(title: .home("retry"), id: "retryChat")]))
+            default: return .notice(StageNotice(kind: .askFailed, title: .home("chat.fail"), detail: .home("chat.fail.sub"), actions: [.init(title: .home("retry"), id: "retryChat")]))
+            }
+        }
+    }
+
+    private func syncChat() {
+        guard let t = session.chat.current else { return }
+        let new = chatOccupant(t)
+        let busy = t.phase == .thinking || t.phase == .streaming
+        if t.id != shownChatID {
+            shownChatID = t.id
+            stage.currentAskID = t.id
+            stage.scaleSize = StageScale.answerFloor
+            if busy { busyChats.insert(t.id) } else { busyChats.remove(t.id) }
+            switch new {
+            case .answer(let a): apply(.askStarted(a))
+            case .notice(let n): apply(.notice(n))
+            default: break
+            }
+            return
+        }
+        let finished = busyChats.contains(t.id) && !busy
+        if busy { busyChats.insert(t.id) } else { busyChats.remove(t.id) }
+        switch (stage.occupant, new) {
+        case (.answer(let cur), .answer) where cur.entryID == t.id:
+            if stage.occupant != new { stage.occupant = new }
+        case (.answer(let cur), .notice(let n)) where cur.entryID == t.id:
+            apply(.notice(n))
+        default:
+            if let i = stage.waiting.firstIndex(where: { if case .answer(let a) = $0 { a.entryID == t.id } else { false } }), case .answer = new, stage.waiting[i] != new {
+                stage.waiting[i] = new
+            }
+        }
+        if finished { apply(.askFinished) }
+    }
+
     // MARK: 任务草稿 / 排队
 
     private func syncTasks() {
@@ -402,6 +487,7 @@ final class StageDriver {
     /// `square`：停止显示后续流式文字，答案保留当前内容（规格 5.4）。
     func stopAsk() {
         guard let id = stage.currentAskID else { return }
+        if id.hasPrefix(StageMapper.chatPrefix) { session.chat.stop(id); syncChat(); return }
         stage.stoppedAsks.insert(id)
         updateAsk(id)
     }

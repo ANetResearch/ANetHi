@@ -681,6 +681,23 @@
         }
       }
     },
+    "Open Hi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open Hi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 Hi"
+          }
+        }
+      }
+    },
     "Open Hi to review" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1578,6 +1595,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "最近的记忆，以及等你处理的事。"
+          }
+        }
+      }
+    },
+    "and %lld more" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "and %lld more"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "另有 %lld 个"
           }
         }
       }

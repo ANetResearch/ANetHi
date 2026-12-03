@@ -69,6 +69,17 @@ public final class NodeController: ANetNodeControl, @unchecked Sendable {
 
     public func forgetHub() async throws { try await node.forgetHub() }
 
+    /// The four headers of one request to the push relay (design 18 section 6.2), signed with the current key state.
+    public func signPush(action: String, service: String, method: String, target: String, body: [UInt8]) async throws -> PushRequestSignature {
+        let h = try await node.signPush(action: action, service: service, method: method, target: target, body: body)
+        return PushRequestSignature(aid: h.aid, ts: h.ts, seq: h.seq, sig: h.sig)
+    }
+
+    public func identityTip() async -> (aid: String, keyStateSeq: UInt64)? { await node.identityTip() }
+
+    /// After a relay refusal `ts_stale` / `replayed`: sign the next request above `floor`.
+    public func pushClockRaise(service: String, floor: UInt64) async { await node.pushClockRaise(service: service, floor: floor) }
+
     // MARK: mapping
 
     static func status(_ s: NodeSnapshot) -> NodeStatus {
@@ -91,6 +102,12 @@ public final class NodeController: ANetNodeControl, @unchecked Sendable {
         PeerInfo(aid: p.aid, name: p.name, role: PeerRole(rawValue: p.role.rawValue) ?? .allow, pairing: PairingState(rawValue: p.pairing.rawValue) ?? .invited,
                  addedAt: p.addedAt, lastSeenAt: p.lastSeenAt)
     }
+}
+
+/// Plain copy of the four relay headers, so the app does not need ANetWire's types.
+public struct PushRequestSignature: Sendable, Equatable {
+    public let aid: String, ts: UInt64, seq: UInt64, sig: String
+    public init(aid: String, ts: UInt64, seq: UInt64, sig: String) { self.aid = aid; self.ts = ts; self.seq = seq; self.sig = sig }
 }
 
 struct SinkAdapter: InboundSink {

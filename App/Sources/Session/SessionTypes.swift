@@ -1,26 +1,10 @@
 import Foundation
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 
 // UX v3 契约类型（WP0 拥有；WP1/2/3 只读）。
-
-/// 发送意图（§5.2）。输入行的意图行三个词，发送键发出当前选中的那个。
-enum SendIntent: String, CaseIterable, Sendable, Identifiable {
-    case keep, ask, handOver
-    var id: String { rawValue }
-    /// V3Composer 表里的 key（`intent.keep` / `intent.ask` / `intent.hand`）。
-    var labelKey: String {
-        switch self { case .keep: "intent.keep"; case .ask: "intent.ask"; case .handOver: "intent.hand" }
-    }
-}
-
-extension SendIntent {
-    /// 发送后键盘去留用的模式（`SendFocusPolicy`）。main 上只有 keep / ask / handOver：`ask` 按对话处理，意图判别落地后改传判出的模式。
-    var focusMode: SendFocusPolicy.Mode {
-        switch self { case .keep: .note; case .ask: .recall; case .handOver: .task }
-    }
-}
 
 /// `+` 菜单的六行（§5.4）。
 enum AttachVerb: String, CaseIterable, Sendable, Identifiable {
@@ -32,10 +16,10 @@ enum AttachVerb: String, CaseIterable, Sendable, Identifiable {
 /// 需要 UI 呈现的系统选择器。`NoteSession.attach(_:)` 设置，`HomeComposer` 呈现后调用 `session.pickerHandled()`。
 enum PickerRequest: Equatable, Sendable { case photos, screenshots, camera }
 
-/// 一次发送的回执（`send()` 返回；`id` 是已落盘的条 id，Ask / 交给代理没有）。
+/// 一次发送的回执（`send()` 返回）：做了什么（`IntentOutcome`）与文字。`id` 是已落盘的条 id（记下 / 提醒），其余没有。
 struct SendReceipt: Equatable, Sendable {
     var id: String?
-    var intent: SendIntent
+    var mode: IntentMode
     var text: String
     var at: Date
 }
@@ -106,12 +90,17 @@ struct MemoryHit: Identifiable, Equatable, Sendable {
 /// 粘贴结果。
 enum PasteOutcome: Equatable, Sendable { case attached, appendedText, nothing }
 
-/// 待发送的附件（输入区上方一行行文字 + `x`）。
+/// 待发送的附件（输入区上方一行行文字 + `x`）。`signals` = 加入时在本机读出的 OCR / 场景（意图规格 7），缓存在这里，发送时只读。
 struct PendingAttachment: Identifiable {
     var id = UUID().uuidString
     var title: String
     var icon: LucideIcon
     var value: Attachment
+    /// 来自「截图」入口（或截图相册）：att 词表里是 `screenshot` 而不是 `image`。
+    var isScreenshot = false
+    var signals: MediaSignals?
+    /// 正在分析（OCR / 分类）；发送时最多等一小会儿。
+    var analyzing = false
 }
 
 struct ScrollRequest: Equatable {

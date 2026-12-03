@@ -11,9 +11,29 @@ let log = Logger(subsystem: "chat.anet.hi", category: "app")
 
 /// 供 `@Sendable` 闭包（NoteStore 的 askProvider / enrichers）读取当前大脑；AppModel 在设置变化时更新。
 nonisolated final class BrainBox: @unchecked Sendable {
+    typealias ChatProvider = @Sendable (_ turns: [HiBrain.ChatTurn], _ message: String, _ context: String?) -> AsyncStream<AskEvent>?
+
     private let lock = NSLock()
     private var _brain: HiBrain?
+    private var _chatOverride: ChatProvider?
+    private var contexts: [String: String] = [:]
     var brain: HiBrain? { get { lock.withLock { _brain } } set { lock.withLock { _brain = newValue } } }
+    /// 夹具 / 测试用：替换对话回答的来源（没有网络也能走通 chat）。生产环境为 nil。
+    var chatOverride: ChatProvider? { get { lock.withLock { _chatOverride } } set { lock.withLock { _chatOverride = newValue } } }
+
+    /// 对话回答（意图规格 8.3 chat）：同一个模型客户端与脱敏，不检索记忆。没有模型 -> nil（调用方说清楚「需要模型」）。
+    func chat(turns: [HiBrain.ChatTurn], message: String, context: String?) -> AsyncStream<AskEvent>? {
+        if let o = chatOverride { return o(turns, message, context) }
+        return brain?.chatEvents(turns: turns, message: message, context: context)
+    }
+
+    /// 带附件文字的 Ask：问题 -> 附件文字（读一次就清掉；`askProvider` 在流开始时取）。
+    func setAskContext(_ text: String?, for question: String) {
+        lock.withLock { contexts[question] = text }
+    }
+    func takeAskContext(for question: String) -> String? {
+        lock.withLock { contexts.removeValue(forKey: question) }
+    }
 }
 
 /// 组合根：持有 vault / brain / privacy / noteStore（流）/ 采集器。UI 经 `noteStore`（NoteStreaming）读写便笺流；
@@ -96,7 +116,7 @@ final class AppModel {
         let box = brainBox, vault = vault
         noteStore.askProvider = { question, range in
             guard let brain = box.brain else { return nil }
-            return brain.askEvents(question, vault: vault, range: range)
+            return brain.askEvents(question, vault: vault, range: range, attachmentText: box.takeAskContext(for: question))
         }
         noteStore.enrichers = [{ item in
             guard let brain = box.brain else { return EnrichmentOutput() }

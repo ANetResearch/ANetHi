@@ -133,6 +133,8 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
         var approvalID: String?
         /// 0 low / 1 medium / 2 high. High risk never gets a button on a Live Activity (same rule as `AgentLiveActivity`).
         var risk: Int
+        /// How many other unfinished runs exist besides the one shown (D6: one activity for the agent). nil / 0 = none.
+        var others: Int?
 
         struct Progress: Codable, Hashable, Sendable {
             var done: Int
@@ -143,7 +145,7 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
         }
 
         init(state: PresenceState, taskTitle: String, stepLine: String = "", progress: Progress? = nil, place: PresencePlace = .phone,
-             runID: String, updatedAt: Date = Date(), controls: PresenceControls = .all, approvalID: String? = nil, risk: Int = 0) {
+             runID: String, updatedAt: Date = Date(), controls: PresenceControls = .all, approvalID: String? = nil, risk: Int = 0, others: Int = 0) {
             self.state = state
             self.taskTitle = PresenceLimits.clip(taskTitle, PresenceLimits.taskTitle, bytes: 200)
             self.stepLine = PresenceLimits.clip(stepLine, PresenceLimits.stepLine, bytes: 300)
@@ -154,8 +156,11 @@ nonisolated struct AgentPresenceAttributes: ActivityAttributes {
             self.controls = controls
             self.approvalID = approvalID.map { PresenceLimits.clip($0, PresenceLimits.approvalID, bytes: 64) }
             self.risk = risk
+            self.others = others > 0 ? min(others, 99) : nil
         }
 
+        /// Other unfinished runs, 0 when none.
+        var othersCount: Int { others ?? 0 }
         /// Buttons to draw: what the state offers, limited to what the run supports.
         var visibleControls: PresenceControls { state.offeredControls.intersection(controls) }
         /// Deep link the whole card opens (`widgetURL`).
@@ -182,4 +187,13 @@ protocol AgentPresenceControlling: AnyObject {
     func pause(runID: String) async -> Bool
     func resume(runID: String) async -> Bool
     func stop(runID: String) async -> Bool
+    /// Lock Screen "Allow once" / "Deny" on a needs-attention card. `allowOnce` honours Settings > Agents > "Allow once from the Lock Screen"
+    /// and never approves risk 2 and above; `deny` is always allowed (it only makes the agent do less).
+    func allowOnce(approvalID: String) async -> Bool
+    func deny(approvalID: String) async -> Bool
+}
+
+extension AgentPresenceControlling {
+    func allowOnce(approvalID: String) async -> Bool { false }
+    func deny(approvalID: String) async -> Bool { false }
 }

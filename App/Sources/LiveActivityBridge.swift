@@ -9,7 +9,9 @@ private let laLog = Logger(subsystem: "chat.anet.hi", category: "liveactivity")
 
 /// Live Activity / 控件状态的 App 侧桥（design ux-v2 §10.2–10.3）。
 /// - 录音：开始 / 结束 Live Activity，转写文字 ≤1 次 / 2 秒推送；同步控制中心「录一段」开关状态。
-/// - Agent：观察指令中心，`进行中` 任务与 `待批` 审批各一张卡；**未配对时永不启动**；T3 生效显示倒计时 + 收回。
+/// - Agent（ANet 电脑任务）：观察指令中心，`进行中` 任务与 `待批` 审批各一张卡；**未配对时永不启动**；T3 生效显示倒计时 + 收回。
+///   harness 的运行（`hrun_` 影子任务）不在这里：它们由 `PresenceBridge` 的那一张 Live Activity 呈现（文档 17 §7.1，D6）。
+///   只要那一张在，这里就不再起第二张（ANet 任务卡等它结束后再出现）。
 /// - 小组件快照（最近 3 条 + 待办数）。
 @MainActor
 final class LiveActivityBridge {
@@ -97,6 +99,7 @@ final class LiveActivityBridge {
 
     func attach(_ hub: CommandHub) {
         self.hub = hub
+        observePushTokens()
         endOrphanedRecordings()
         observe()
         reconcile()
@@ -111,21 +114,16 @@ final class LiveActivityBridge {
         }
     }
 
-    /// 一次 BGContinuedProcessingTask 持有这次运行时，系统自己显示进度，我们不再起第二张卡（Doc13 s2.6；规格 5.4）。
-    private(set) var agentSuppressed = false
-    func setAgentSuppressed(_ v: Bool) {
-        guard agentSuppressed != v else { return }
-        agentSuppressed = v
-        reconcile()
-    }
+    /// 一张 agent 的 Live Activity 在显示（`PresenceBridge`）时，这里不再起第二张。
+    var presenceActive: () -> Bool = { PresenceBridge.shared.hasActivity }
 
     func reconcile() {
         guard let hub else { return }
         writeSnapshot(hub)
-        guard hub.isPaired, enabled, !agentSuppressed else { endAllAgent(); return }     // 未配对：永不启动
+        guard hub.isPaired, enabled, !presenceActive() else { endAllAgent(); return }     // 未配对：永不启动
         let now = Date()
-        let running = ((try? hub.vault.tasks(states: [.sent, .running])) ?? [])
-        let waiting = ((try? hub.vault.approvals(states: [.waiting])) ?? []).filter { $0.expiresAt > now }
+        let running = ((try? hub.vault.tasks(states: [.sent, .running])) ?? []).filter { !$0.isHarnessInternal }
+        let waiting = ((try? hub.vault.approvals(states: [.waiting])) ?? []).filter { $0.expiresAt > now && !$0.taskID.hasPrefix("hrun_") }
         var want: [String: AgentActivityAttributes.ContentState] = [:]
         var names: [String: String?] = [:]
         for t in running {
@@ -145,12 +143,53 @@ final class LiveActivityBridge {
             if let act = agent[id] {
                 nonisolated(unsafe) let a = act
                 Task { await a.update(.init(state: st, staleDate: st.expiresAt)) }
-            } else if let act = try? Activity.request(attributes: AgentActivityAttributes(taskID: id, agent: names[id] ?? nil),
-                                                     content: .init(state: st, staleDate: st.expiresAt)) {
+            } else if let act = requestAgentActivity(taskID: id, agent: names[id] ?? nil, state: st) {
                 agent[id] = act
+                followPushToken(act, runID: id)
             }
         }
         for id in agent.keys where want[id] == nil { end(id) }
+    }
+
+    /// Asks for an update token only when push is wanted (design 18 section 7.3 item 5): `pushType: .token` needs the push entitlement, and a
+    /// build or a person without it gets the plain activity, exactly as before.
+    private func requestAgentActivity(taskID: String, agent: String?, state: AgentActivityAttributes.ContentState) -> Activity<AgentActivityAttributes>? {
+        let attrs = AgentActivityAttributes(taskID: taskID, agent: agent)
+        let content = ActivityContent(state: state, staleDate: state.expiresAt)
+        if PushCenter.shared.wantsLiveActivityTokens, let a = try? Activity.request(attributes: attrs, content: content, pushType: .token) { return a }
+        return try? Activity.request(attributes: attrs, content: content)
+    }
+
+    // MARK: Push tokens (Live Activities)
+
+    private var tokenWatchers: [String: Task<Void, Never>] = [:]
+    private var pushToStartWatcher: Task<Void, Never>?
+
+    /// The update token of one activity: registered with the relay as it arrives and whenever iOS replaces it. An activity lives 12 hours at
+    /// most (8 plus 4 on the lock screen), which is also the relay's cap on a token's life.
+    private func followPushToken(_ act: Activity<AgentActivityAttributes>, runID: String) {
+        guard PushCenter.shared.wantsLiveActivityTokens else { return }
+        tokenWatchers[runID]?.cancel()
+        nonisolated(unsafe) let a = act
+        tokenWatchers[runID] = Task { @MainActor in
+            for await token in a.pushTokenUpdates {
+                PushCenter.shared.liveActivityToken(runID: runID, token: token, ttl: Self.activityLife)
+            }
+        }
+    }
+
+    private static let activityLife = 12 * 3600
+
+    /// iOS 17.2+: a token that lets the relay START an activity while the app is not running. Reported once per change; the next
+    /// registration carries it as `la_start_token`.
+    private func observePushTokens() {
+        if pushToStartWatcher == nil, PushCenter.shared.wantsLiveActivityTokens {
+            pushToStartWatcher = Task { @MainActor in
+                for await token in Activity<AgentActivityAttributes>.pushToStartTokenUpdates { PushCenter.shared.pushToStartToken(token) }
+            }
+        }
+        // Activities that outlived the process: follow their tokens again (the dictionary above only knows the ones this process made).
+        for a in Activity<AgentActivityAttributes>.activities where tokenWatchers[a.attributes.taskID] == nil { followPushToken(a, runID: a.attributes.taskID) }
     }
 
     private func autopilot(_ hub: CommandHub, _ taskID: String, _ now: Date) -> Date? {
@@ -160,6 +199,8 @@ final class LiveActivityBridge {
 
     private func end(_ id: String) {
         agentLast[id] = nil
+        tokenWatchers.removeValue(forKey: id)?.cancel()
+        PushCenter.shared.liveActivityEnded(runID: id)
         guard let act = agent.removeValue(forKey: id) else { return }
         nonisolated(unsafe) let a = act
         Task { await a.end(nil, dismissalPolicy: .immediate) }

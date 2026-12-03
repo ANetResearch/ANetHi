@@ -1,6 +1,7 @@
 import AVFoundation
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 import UIKit
 
@@ -72,7 +73,7 @@ struct StageZone: View {
         case .none:
             Color.clear.frame(height: 0)
         case .greeting(let g):
-            GreetingStage(sentence: g).opacity(typing ? 0 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+            GreetingStage(sentence: g, showsIntentLine: !session.hasSentBefore).opacity(typing ? 0 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
         case .notice(let n):
             NoticeStage(session: session, driver: driver, notice: n)
         case .answer(let a):
@@ -92,11 +93,13 @@ struct StageZone: View {
 
 struct GreetingStage: View {
     let sentence: V4Sentence
+    /// 第一次发送之前的空 Home 上，那一句说 Hi 会做什么（意图规格 9）；发送过一次就不再出现。
+    var showsIntentLine = true
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 12) {
             HiStageText(V4.render(sentence))
-            if sentence.key == "first.hi" { HiMetaText(V4.home("first.sub")) }
+            if sentence.key == "first.hi", showsIntentLine { HiMetaText(V4.home("first.intent")) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -169,6 +172,10 @@ struct AnswerStage: View {
                     // 长按手势会吞掉下面「点空白收键盘」的按钮：点答案文字本身也收键盘（角标的点按照常先到角标）。
                     .keyboardDismissAlso(session: session)
                     .shDropdownMenu(isPresented: Bindable(stage).answerMenuOpen, anchor: .trigger) { answerMenu(markup) }
+                if let cid = chatID, answer.phase == .done || answer.phase == .stopped, !answer.text.isEmpty {
+                    chatFooter(cid)
+                        .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
+                }
                 if answer.phase == .done || answer.phase == .stopped, !answer.citationIDs.isEmpty, let sources, let snap = AskSnapshot.read(answer.entryID ?? "", session: session) {
                     SourcesBlock(session: session, snapshot: snap, sources: sources, isLocal: answer.isLocal || snap.model.isEmpty)
                         .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
@@ -182,6 +189,22 @@ struct AnswerStage: View {
         }
     }
 
+    /// 对话回答（`chat_…`）：不入库。回答下面一行安静的「Not saved · Keep」。
+    private var chatID: String? { answer.entryID.flatMap { $0.hasPrefix(StageMapper.chatPrefix) ? $0 : nil } }
+
+    @ViewBuilder private func chatFooter(_ id: String) -> some View {
+        let kept = session.chat.turn(id)?.keptID != nil
+        HStack(spacing: 4) {
+            HiMetaText(V4.home(kept ? "chat.saved" : "chat.notsaved"))
+            if !kept {
+                ShButton(V4.home("chat.keep"), variant: .ghost, size: .sm) { session.keepChat(id) }
+                    .accessibilityIdentifier("chat.keep")
+            }
+        }
+        .padding(.top, 8)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: kept)
+    }
+
     private var signature: String { "\(answer.entryID ?? ""):\(answer.phase == .done):\(answer.citationIDs.count):\(answer.text.count)" }
 
     @ViewBuilder private func answerMenu(_ markup: AnswerMarkup) -> some View {
@@ -190,7 +213,10 @@ struct AnswerStage: View {
             session.model.toaster.show(V4.home("toast.copied"))
         }
         ShDropdownMenuItem(icon: .share, title: V4.home("action.share")) { ShareSheet.present(markup.plain) }
-        if let id = answer.entryID {
+        if let cid = chatID, session.chat.turn(cid)?.keptID == nil, answer.phase == .done {
+            ShDropdownMenuItem(icon: .penLine, title: V4.home("chat.keep")) { session.keepChat(cid) }
+        }
+        if let id = answer.entryID, chatID == nil {
             ShDropdownMenuItem(icon: .refreshCw, title: V4.home("peek.askAgain")) { session.redoAsk(id) }
             ShDropdownMenuSeparator()
             ShDropdownMenuItem(icon: .trash, title: V4.home("action.forget"), role: .destructive) {
@@ -289,6 +315,12 @@ struct ApprovalStage: View {
     private var stage: StageState { session.stage }
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    /// 用户回了一句话（"可以" / "不要"）：affirm 头只给出倾向，这里只是把对应的按钮做成主按钮；批不批准仍要点。
+    private var preselected: AffirmLabel? {
+        guard let p = stage.approvalPreselect, p.id == approval.id else { return nil }
+        return p.choice
+    }
+
     private var info: (trust: Int, line: String?) {
         let rec = ((try? session.store.vault.approval(id: approval.id)) ?? nil)
         let payload = rec.map { ApprovalPayloadInfo.decode($0.payload) }
@@ -319,9 +351,9 @@ struct ApprovalStage: View {
                                           onAccessibilityActivate: { stage.confirmApproval = approval.id }) { approve() }
                             .accessibilityAction(named: V4.home("approve")) { stage.confirmApproval = approval.id }
                     } else {
-                        ShButton(V4.home("approve"), variant: .default, size: .lg, fill: true) { approve() }
+                        ShButton(V4.home("approve"), variant: preselected == .no ? .outline : .default, size: .lg, fill: true) { approve() }
                     }
-                    ShButton(V4.home("deny"), variant: .outline, size: .lg, fill: true) { deny() }
+                    ShButton(V4.home("deny"), variant: preselected == .no ? .default : .outline, size: .lg, fill: true) { deny() }
                 }
                 .opacity(lingering ? 0 : 1)
                 .allowsHitTesting(!lingering)
@@ -468,6 +500,7 @@ extension StageDriver {
         switch parts[0] {
         case "retry":
             if let a = session.stage.currentAskID { session.redoAsk(a) }
+        case "retryChat": session.chat.retryLast()
         case "openSettings": PermissionCoordinator.shared.openSettings()
         case "pair": session.navigate(.pairing)
         case "retrySave", "dismiss": session.notice = nil; userSent(pulse: false)

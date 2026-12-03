@@ -11,6 +11,8 @@ nonisolated struct HarnessParts: @unchecked Sendable {
     var engine: any HarnessEngine
     /// The client side of a real node (outbound tasks, their events). nil for the fakes.
     var outbound: (any ANetClient)? = nil
+    /// Signing for the push relay (design 18); nil for the fakes.
+    var push: (any PushNodeAccess)? = nil
 }
 
 /// Owns the one runtime of the process and everything that must exist before the UI does (spec 4.1a item 7):
@@ -61,7 +63,11 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         attemptedAt = Date()
         guard let parts = Self.assembly() else { return nil }
         let rt = HarnessRuntime(node: parts.node, engine: parts.engine, mirror: mirror, scheduler: backgroundTasks,
-                                notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings)
+                                notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings,
+                                afterWake: { s in
+                                    let background = !HarnessRuntime.isForeground(s.mode)
+                                    Task { @MainActor in PushCenter.shared.wakeFinished(background: background) }
+                                })
         built = rt; builtParts = parts
         return rt
     }
@@ -118,7 +124,12 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     /// Set by `CommandBootstrap`; until then the safe defaults (regex only, the product default for the toggle).
     nonisolated(unsafe) static var privacyProvider: @Sendable () -> HiKernelFactory.PrivacyInputs = { HiKernelFactory.PrivacyInputs() }
 
-    static var kernelConfiguration: HiKernelFactory.Configuration { HiKernelFactory.Configuration() }
+    /// The date, the time zone and the app's language go into every new run's system message (doc 17 s14.7): the model cannot know them.
+    static var kernelConfiguration: HiKernelFactory.Configuration {
+        var c = HiKernelFactory.Configuration()
+        c.promptEnvironment = { PromptEnvironment(timeZone: .autoupdatingCurrent, languageTag: LanguageStore.current.rawValue) }
+        return c
+    }
 
     static var modelTransport: HTTPTransport {
         #if DEBUG
@@ -136,6 +147,16 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         NodeModel.shared.enabled = true
         guard let rt = runtime(), let parts else { return }
         Task { await rt.start() }
+        // The default hub (HubDefaults) when none is set: a Release build only, or a DEBUG build with a rig override (never the
+        // production hub from a test run).
+        if HubDefaults.configuresOnEnable() {
+            let node = parts.node
+            Task {
+                guard await node.status().hubURL == nil else { return }
+                try? await node.configureHub(HubDefaults.url(), expectedHubAID: nil)
+                await NodeModel.shared.refresh()
+            }
+        }
         if let hub {
             hub.setClient(makeClient())
             attach(hub: hub)
@@ -150,6 +171,7 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         hub?.setClient(UnpairedANetClient())
         // Nothing may wake the app for a node the owner turned off: pending refresh/processing requests, the poll loop, the notification floor.
         backgroundTasks.cancelAll()
+        PushCenter.shared.featureOff()             // the relay forgets this phone; no ping for a node the owner turned off
         HarnessLifecycle.shared.harnessDisabled()
         Task { await Self.notifier.clearFloor() }
     }

@@ -13,4 +13,31 @@ public enum KernelPrompt {
     - When a tool says it was blocked, interrupted or not approved, do not retry it with the same arguments; explain briefly or choose another way.
     - Answer briefly and plainly, in the language of the request.
     """
+
+    /// What the owner's phone knows that the model cannot: the date, the time zone and the language the app speaks. Appended to the system
+    /// message when a run starts (the live run answered the wrong weekday without it). No user data: a clock reading and two settings.
+    public static func environment(now: Date, _ env: PromptEnvironment) -> String {
+        var cal = Calendar(identifier: .gregorian)
+        cal.timeZone = env.timeZone
+        let f = DateFormatter()
+        f.locale = Locale(identifier: "en_US_POSIX"); f.calendar = cal; f.timeZone = env.timeZone
+        f.dateFormat = "EEEE, d MMMM yyyy, HH:mm"
+        let secs = env.timeZone.secondsFromGMT(for: now)
+        let sign = secs < 0 ? "-" : "+", a = abs(secs)
+        let offset = String(format: "%@%02d:%02d", sign, a / 3600, (a % 3600) / 60)
+        return """
+        Current date and time on the owner's phone: \(f.string(from: now)) (time zone \(env.timeZone.identifier), UTC\(offset)). \
+        Work out relative dates such as today, tomorrow or next Friday from this, not from memory.
+        The app is shown to the owner in \(env.languageName). Answer in the language of the request.
+        """
+    }
+}
+
+/// The two settings `KernelPrompt.environment` reads. A closure on `HarnessKernelConfig` supplies them at each `submit`, so a language switch applies to the next run.
+public struct PromptEnvironment: Sendable, Equatable {
+    public var timeZone: TimeZone
+    /// `en` or `zh-Hans` (the app's own language setting).
+    public var languageTag: String
+    public init(timeZone: TimeZone = .current, languageTag: String) { self.timeZone = timeZone; self.languageTag = languageTag }
+    public var languageName: String { languageTag.hasPrefix("zh") ? "Chinese (Simplified)" : "English" }
 }

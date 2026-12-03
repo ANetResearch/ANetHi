@@ -19,7 +19,7 @@ struct HubDrawer: View {
                 ShDrawerDescription(V4.node("node.hub.d"))
             }
             VStack(alignment: .leading, spacing: 8) {
-                ShInput("https://hub.example.org", text: $text, invalid: invalid, focus: $focused)
+                ShInput(HubDefaults.url().absoluteString, text: $text, invalid: invalid, focus: $focused)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .onChange(of: text) { _, _ in invalid = false }
                     .onSubmit { save() }
@@ -33,7 +33,8 @@ struct HubDrawer: View {
             }
         }
         .onAppear {
-            if text.isEmpty, let u = model.status.hubURL { text = u.absoluteString }
+            // The hub in use, or the default (the production hub) as a starting point: one tap on Save when it is the right one.
+            if text.isEmpty { text = (model.status.hubURL ?? HubDefaults.url()).absoluteString }
             #if DEBUG
             if DebugScenes.launch.scene == "hub-drawer-invalid" { text = "ftp://nope"; invalid = true }
             #endif

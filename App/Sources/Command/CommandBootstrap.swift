@@ -24,6 +24,8 @@ enum CommandBootstrap {
         hub.start()
         LiveActivityBridge.shared.attach(hub)      // Agent / 审批 Live Activity（未配对不启动）
         Task { await LocalAgent.shared.resume() }   // 上次没跑完的本机运行回到 Stage
+        PresenceWiring.toaster = { [weak model] in model?.toaster.show($0) }
+        PresenceWiring.start()                      // 状态流 -> 唯一的 Live Activity、位置、断网续跑（文档 17 §10）
     }
 
     /// 今天：未配对。DEBUG 且开启演示 Agent（启动参数 `-HiDemoAgent`，或档案里的 `demo_agent` 设置）时用演示客户端。

@@ -27,6 +27,8 @@ public struct V4Sentence: Equatable, Sendable {
 public enum TraceGlyph: String, Sendable, CaseIterable {
     case voice, note, screenshot, photo, link, paste, tell, ask
     case taskQueued, taskRunning, taskDone, taskFailed, approval, offline, mic, sending
+    /// 意图路由的结果行（规格 8.4）：提醒 / 对话 / App 命令。
+    case remind, chat, command
 
     public var lucideName: String {
         switch self {
@@ -46,6 +48,9 @@ public enum TraceGlyph: String, Sendable, CaseIterable {
         case .offline: "cloud-off"
         case .mic: "mic-off"
         case .sending: "loader-circle"
+        case .remind: "bell"
+        case .chat: "message-circle"
+        case .command: "sliders-horizontal"
         }
     }
 }
@@ -157,6 +162,8 @@ public struct StageRun: Equatable, Sendable, Identifiable {
         case failed(reason: String?)
         /// 用户点了 Stop。
         case stopped
+        /// 暂停（Live Activity 的 Pause，或系统卡片的 Cancel / 到期，D2）：停在检查点，Resume 继续。
+        case paused
     }
     /// 任务 id（`NoteSession.startTask` 返回的那个）。
     public var id: String
@@ -173,7 +180,7 @@ public struct StageRun: Equatable, Sendable, Identifiable {
         self.id = id; self.task = task; self.step = step; self.phase = phase; self.result = result; self.kept = kept
     }
     /// 还在进行（会被审批 / 录音挤到队列里，而不是被 Trace 取代）。
-    public var isActive: Bool { switch phase { case .working, .waiting, .asking: true; default: false } }
+    public var isActive: Bool { switch phase { case .working, .waiting, .asking, .paused: true; default: false } }
 }
 
 /// Stage 的唯一占用者，优先级从高到低：recording > approval > answer = run > notice > greeting > none（规格 1.2）。

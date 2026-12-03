@@ -44,6 +44,12 @@ struct V4Root: View {
         .background { drawerHost }
         .shToaster(model.toaster)
         .hiLanguage()
+        .shAlertDialog(
+            isPresented: Binding(get: { DelegationCoordinator.shared.offer != nil && phase == .active }, set: { if !$0 { DelegationCoordinator.shared.decline() } }),
+            title: V4.pages("delegate.ask.title"),
+            description: DelegationCoordinator.shared.offer?.computer.map { V4.pages("delegate.ask.body", $0) } ?? V4.pages("delegate.ask.body.generic"),
+            cancel: V4.pages("delegate.ask.no"),
+            action: ShAlertAction(V4.pages("delegate.ask.yes")) { Task { await DelegationCoordinator.shared.accept() } })
         .onChange(of: phase) { _, p in session.sceneChanged(p) }
         .onChange(of: session.route) { _, r in consume(r) }
         .onChange(of: model.pendingShellRoute, initial: true) { _, r in

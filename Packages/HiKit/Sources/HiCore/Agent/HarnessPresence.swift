@@ -124,3 +124,9 @@ public protocol HarnessControl: Sendable {
     /// The current status first (when the run exists), then a new element on every change. `nil` = every run. Buffers only the newest elements.
     func statusUpdates(for run: HarnessRunID?) -> AsyncStream<RunStatus>
 }
+
+/// The network came back (doc 17 s5, doc 18 s3.1 E). A run parked on the provider-retry sleep (offline backoff) is made due now instead of waiting
+/// out its delay; the caller then wakes the engine. Returns how many runs were brought forward.
+public protocol HarnessConnectivity: Sendable {
+    func connectivityRestored() async -> Int
+}

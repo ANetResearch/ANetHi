@@ -34,6 +34,8 @@ public struct HarnessKernelConfig: Sendable {
     public var model: ModelInfo
     public var thinking: ThinkingLevel = .off
     public var systemPrompt: String = KernelPrompt.system
+    /// Date, time zone and the app's language, read when a run is submitted and added to its system message (`KernelPrompt.environment`). nil = none.
+    public var promptEnvironment: (@Sendable () -> PromptEnvironment)?
     public var compaction = CompactionSettings()
     public var restartLimit = Recovery.restartLimit
     /// A run that needs more provider turns than this fails with `turn_limit` (runaway guard).
@@ -123,7 +125,8 @@ public final class HarnessKernel: HarnessEngine, HarnessControl, @unchecked Send
         let provisional = RunContext(runID: runID, sessionID: "sess_" + runID, requestID: input.requestID, origin: input.origin, trustCap: min(3, max(0, input.trustCap)), tainted: input.tainted, goal: input.text)
         let trust = await services.effectiveTrust(provisional)
         let tools = services.tools(provisional).filter { $0.minTrust <= trust }.map(\.declaration)
-        let sys = Transcript.initialSystemMessage(prompt: config.systemPrompt, tools: tools, timestamp: clock())
+        let prompt = config.systemPrompt + (config.promptEnvironment.map { "\n\n" + KernelPrompt.environment(now: clock(), $0()) } ?? "")
+        let sys = Transcript.initialSystemMessage(prompt: prompt, tools: tools, timestamp: clock())
         let (run, isNew) = try inbox.submitNew(input, runID: runID, system: sys)
         if isNew {
             continuation.yield(.runStarted(HarnessRunID(raw: run.id), requestID: run.requestID))

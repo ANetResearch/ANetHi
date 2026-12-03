@@ -63,19 +63,34 @@ targets:
         product: ANetNode
       - package: ANetKit
         product: ANetHiBridge
+      - package: ANetKit
+        product: ANetWire              # PushAuth（推送中继的签名方案，与 server/push 同一预像）
+      - package: ANetKit
+        product: ANetNotify            # 与通知服务扩展共用：共享钥匙串副本、通知快照
       - package: HiDesign
       - target: HiShare
       - target: HiWidgets
+      - target: ANetHiNotify
     entitlements:
       path: App/ANetHi.entitlements
       properties:
         com.apple.security.application-groups: [group.chat.anet.hi]
+        # 推送（设计 18）：development 给调试描述文件，production 给分发描述文件。开发描述文件签的 Release 包也是 development，
+        # 所以注册时的环境取自嵌入的描述文件（PushEnvironment），不取构建配置。
+        aps-environment: $(APS_ENVIRONMENT)
+        # 第一项必须是 App 自己原来的默认组（application-identifier），否则现有节点密钥会读不到；第二项与通知扩展共享（只放扩展要用的副本）。
+        keychain-access-groups: [$(AppIdentifierPrefix)chat.anet.hi, $(AppIdentifierPrefix)chat.anet.hi.shared]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi
         PROVISIONING_PROFILE_SPECIFIER: ANetHi Dev chat.anet.hi
         SWIFT_DEFAULT_ACTOR_ISOLATION: MainActor
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
+      configs:
+        Debug:
+          APS_ENVIRONMENT: development
+        Release:
+          APS_ENVIRONMENT: production
     info:
       path: App/Info.plist
       properties:
@@ -89,7 +104,8 @@ targets:
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait]
         NSSupportsLiveActivities: true
         # audio: recording only; never keep-alive. fetch + processing: mailbox checks (规格 4.3, scripts/lint-bg.sh)
-        UIBackgroundModes: [audio, screen-capture, fetch, processing]
+        # remote-notification: 中继的静默唤醒推送（content-available），只用来更早地查信箱（设计 18）。
+        UIBackgroundModes: [audio, screen-capture, fetch, processing, remote-notification]
         BGTaskSchedulerPermittedIdentifiers: [chat.anet.hi.harness.refresh, chat.anet.hi.harness.processing, "chat.anet.hi.run.*"]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true      # 规格 D4：http 只在 DEBUG 由 HubURLPolicy 放行；WP-C 在模拟器上验证是否需要此键
@@ -102,6 +118,7 @@ targets:
         NSFaceIDUsageDescription: ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own.
         NSScreenCaptureUsageDescription: "Show & Tell: records the screen you're viewing and what you say, to hand your intent to the Agent."
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
+        HiKeychainGroup: $(AppIdentifierPrefix)chat.anet.hi.shared      # ANetNotify.NotifyShared.accessGroup()
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi
             CFBundleURLSchemes: [anethi, hi]      # hi://run/<runID>: agent-presence Live Activity deep link
@@ -204,6 +221,37 @@ targets:
         CFBundleVersion: $(CURRENT_PROJECT_VERSION)
         NSExtension:
           NSExtensionPointIdentifier: com.apple.widgetkit-extension
+  ANetHiNotify:
+    type: app-extension
+    platform: iOS
+    sources:
+      - Extensions/Notify
+    dependencies:
+      - package: ANetKit
+        product: ANetNotify              # 唯一允许扩展链接的 ANetKit 产品（scripts/check-deps.sh 规则 6）
+    entitlements:
+      path: Extensions/Notify/ANetHiNotify.entitlements
+      properties:
+        com.apple.security.application-groups: [group.chat.anet.hi]
+        keychain-access-groups: [$(AppIdentifierPrefix)chat.anet.hi.shared]
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.notify
+        PROVISIONING_PROFILE_SPECIFIER: ANetHi Dev chat.anet.hi.notify
+    info:
+      path: Extensions/Notify/Info.plist
+      properties:
+        CFBundleDisplayName: ANet Hi
+        CFBundleDevelopmentRegion: en
+        CFBundleLocalizations: [en, zh-Hans]
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        HiKeychainGroup: $(AppIdentifierPrefix)chat.anet.hi.shared
+        NSAppTransportSecurity:
+          NSAllowsLocalNetworking: true      # 与 App 相同：http 只会由 HubURLPolicy 在 DEBUG 配置成本地 hub
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.usernotifications.service
+          NSExtensionPrincipalClass: $(PRODUCT_MODULE_NAME).NotificationService
 schemes:
   ANetHi:
     build:
