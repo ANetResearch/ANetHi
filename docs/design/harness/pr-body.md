@@ -97,7 +97,16 @@ I1 to I9, I11, I12 green in both rounds; I10 recorded, not asserted: A's task to
 
 ## Lead's verification on the final tip
 
-Re-run by the lead after the last commits (menu header and This phone row lose their red dots; red now only means something waits for you): see the PR conversation for the results of `test app` (twice), `test anet`, `test kit` and the lints.
+Re-run by the lead on the final tip (`67f3251` + this file), Mac dir `work/anethi-int`:
+
+- Repeated `scripts/mac.sh test app` exposed two intermittent failures, both real races, now fixed in `67f3251`:
+  - `NodeSurfaceTests.policySwitchReachesTheNode`: the attach-time status snapshot could overwrite a newer refresh (the "Ask me about new senders" switch could flip back). Fixed with a status generation counter in `NodeModel`.
+  - `HarnessRuntimeTests.graceExpirationQuiescesOnceAndEndsTheTaskOnce`: a grace period beginning right after activation could stop the poll before the activation started it, so the foreground poll kept running in the background and a second quiesce was possible. `WakeHost` now waits for the pending activation before stopping the poll.
+- After the fix: `test app` 8 runs in a row, `RESULT app PASS` every time (49 tests).
+- `test anet`: `RESULT anet PASS` (ANetWire 56, ANetNode 23, interop target 1, ANetBridge 8). `test kit`: `RESULT kit PASS` (HiAgent 82, HiAgentCore 2, plus HiCore).
+- `build-sim` and `check-device`: `** BUILD SUCCEEDED **`. `lint-ui`, `lint-icons`, `lint-copy` (619 keys), `lint-bg`: ok.
+- UI: the red dot next to "Hi" in the menu header and on a healthy "This phone" row are gone; red now only means something waits for the owner.
+- Interop was not re-run by the lead; the matrix above is from the merge owner's fresh-rig run on this branch before these UI and race fixes (no protocol code changed since).
 
 ## Device checklist (spec 9.2), all unchecked
 
