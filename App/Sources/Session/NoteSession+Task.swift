@@ -108,6 +108,13 @@ extension NoteSession {
         Task { _ = await cancelTask(id) }
     }
 
+    /// 暂停的运行继续（run 卡上的 Resume）。App 在前台：内核直接接着跑；同时再申请一次后台持续处理。
+    func resumeRun(_ id: String) {
+        guard let rid = localAgent.run(id)?.runID else { return }
+        HiHaptics.impactLight()
+        Task { _ = await HiRuntime.shared.presence?.resume(runID: rid.raw) }
+    }
+
     /// agent 问了问题，用户的下一条文字就是回答。
     @discardableResult
     func answerRun(_ id: String, _ text: String) async -> Bool {

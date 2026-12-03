@@ -123,6 +123,7 @@ enum DebugScenes {
         V4NodeScenes.register()       // WP-C
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
+        PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         register(name: "stub-root") { _ in }
     }
 

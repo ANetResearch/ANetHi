@@ -118,7 +118,12 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     /// Set by `CommandBootstrap`; until then the safe defaults (regex only, the product default for the toggle).
     nonisolated(unsafe) static var privacyProvider: @Sendable () -> HiKernelFactory.PrivacyInputs = { HiKernelFactory.PrivacyInputs() }
 
-    static var kernelConfiguration: HiKernelFactory.Configuration { HiKernelFactory.Configuration() }
+    /// The date, the time zone and the app's language go into every new run's system message (doc 17 s14.7): the model cannot know them.
+    static var kernelConfiguration: HiKernelFactory.Configuration {
+        var c = HiKernelFactory.Configuration()
+        c.promptEnvironment = { PromptEnvironment(timeZone: .autoupdatingCurrent, languageTag: LanguageStore.current.rawValue) }
+        return c
+    }
 
     static var modelTransport: HTTPTransport {
         #if DEBUG

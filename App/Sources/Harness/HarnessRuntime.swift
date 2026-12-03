@@ -21,6 +21,8 @@ actor HarnessRuntime {
     private let scheduler: any WakeScheduling
     private let notifier: any WakeNotifying
     private let env: RuntimeEnvironment
+    /// Where this process runs the agent (doc 17 s2): a refresh / processing / intent wake opens a bounded window and closes it again.
+    private nonisolated let placeSink: @Sendable (PlaceEvent) -> Void
     private(set) var residency: ResidencyStatus
     private let residencyContinuation: AsyncStream<ResidencyStatus>.Continuation
     nonisolated let residencyUpdates: AsyncStream<ResidencyStatus>
@@ -28,9 +30,9 @@ actor HarnessRuntime {
 
     init(node: any ANetNodeControl, engine: any HarnessEngine, mirror: any InboundMirroring = NullInboundMirror(),
          scheduler: any WakeScheduling, notifier: any WakeNotifying, env: RuntimeEnvironment = .neutral,
-         settings: HarnessSettings = .shared) {
+         settings: HarnessSettings = .shared, placeSink: @escaping @Sendable (PlaceEvent) -> Void = { PlaceTracker.post($0) }) {
         self.node = node; self.engine = engine; self.scheduler = scheduler; self.notifier = notifier
-        self.env = env; self.settings = settings
+        self.env = env; self.settings = settings; self.placeSink = placeSink
         router = InboundTaskRouter(engine: engine, mirror: mirror)
         bridge = NodeEventBridge(node: node, engine: engine, mirror: mirror)
         residency = ResidencyStatus(lastDrainAt: settings.lastDrainAt)
@@ -69,7 +71,21 @@ actor HarnessRuntime {
     }
 
     private func run(_ mode: WakeMode, _ deadline: Deadline) async -> WakeSummary {
-        await coordinator.run(deadline: deadline) { [self] budget in await perform(mode, budget) }
+        let window = Self.opensWakeWindow(mode)
+        if window { placeSink(.wakeGranted) }
+        let s = await coordinator.run(deadline: deadline) { [self] budget in await perform(mode, budget) }
+        if window { placeSink(.wakeEnded) }
+        return s
+    }
+
+    /// A bounded wake that the system or the owner started while the app is not on screen: refresh, processing, intent, notification.
+    /// (`.continued` has its own place; `.grace` is the scene leaving; the foreground ones are the place `localForeground`.)
+    static func opensWakeWindow(_ m: WakeMode) -> Bool {
+        guard case .full(let r) = m else { return false }
+        switch r {
+        case .refresh, .processing, .intent, .notification: return true
+        case .launch, .foreground, .schedule, .continued: return false
+        }
     }
 
     /// For `expirationHandler`s: synchronous, on any queue, never awaits. Flips the cancel flag of the wake in flight and

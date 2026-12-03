@@ -129,3 +129,75 @@ nonisolated enum FauxModelTransport {
     }
 }
 #endif
+
+#if DEBUG
+/// A kernel that records what the presence wiring asks of it (doc 17 s10). No journal, no model, no network.
+nonisolated final class FakeControlEngine: HarnessEngine, HarnessControl, HarnessConnectivity, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _calls: [String] = []
+    private var _statuses: [String: RunStatus] = [:]
+    private var order: [String] = []
+    private var subscribers: [UUID: (run: String?, cont: AsyncStream<RunStatus>.Continuation)] = [:]
+    private var eventConts: [UUID: AsyncStream<HarnessEvent>.Continuation] = [:]
+    var pauseResult: ControlResult = .applied
+    var resumeResult: ControlResult = .applied
+    var restored = 1
+    /// Called on every `activeStatuses()`; lets a test change the world while `settle` polls.
+    var onPoll: (() -> Void)?
+
+    var calls: [String] { lock.withLock { _calls } }
+    func record(_ s: String) { lock.withLock { _calls.append(s) } }
+
+    // status
+    func set(_ s: RunStatus) {
+        let targets: [AsyncStream<RunStatus>.Continuation] = lock.withLock {
+            if _statuses[s.run.raw] == nil { order.append(s.run.raw) }
+            _statuses[s.run.raw] = s
+            return subscribers.values.filter { $0.run == nil || $0.run == s.run.raw }.map(\.cont)
+        }
+        for c in targets { c.yield(s) }
+    }
+    func status(of run: HarnessRunID) async -> RunStatus? { lock.withLock { _statuses[run.raw] } }
+    func activeStatuses() async -> [RunStatus] {
+        onPoll?()
+        return lock.withLock { order.compactMap { _statuses[$0] }.filter { !$0.isFinished } }
+    }
+    func statusUpdates(for run: HarnessRunID?) -> AsyncStream<RunStatus> {
+        let (stream, cont) = AsyncStream<RunStatus>.makeStream(bufferingPolicy: .bufferingNewest(32))
+        let id = UUID()
+        let current: [RunStatus] = lock.withLock {
+            subscribers[id] = (run?.raw, cont)
+            return order.compactMap { _statuses[$0] }.filter { (run == nil && !$0.isFinished) || $0.run == run }
+        }
+        for s in current { cont.yield(s) }
+        cont.onTermination = { [weak self] _ in self?.lock.withLock { self?.subscribers[id] = nil } }
+        return stream
+    }
+
+    // control
+    func pause(_ run: HarnessRunID) async -> ControlResult { record("pause:\(run.raw)"); return pauseResult }
+    func resume(_ run: HarnessRunID) async -> ControlResult { record("resume:\(run.raw)"); return resumeResult }
+    func steer(_ run: HarnessRunID, text: String, requestID: String) async -> ControlResult { record("steer:\(run.raw)"); return .applied }
+    func followUp(_ run: HarnessRunID, text: String, requestID: String) async -> ControlResult { record("followUp:\(run.raw)"); return .applied }
+    func connectivityRestored() async -> Int { record("restored"); return restored }
+
+    // engine
+    func recover() async { record("recover") }
+    func submit(_ input: HarnessInput) async throws -> HarnessRunID { HarnessRunID(raw: "run_" + input.requestID) }
+    func wake(_ reason: WakeReason, deadline: Deadline) async -> WakeReport { record("wake:\(reason.rawValue)"); return WakeReport() }
+    func quiesce() async { record("quiesce") }
+    func deliverApproval(approvalID: String, allow: Bool, scope: ApprovalRecord.Scope) async { record("approval:\(approvalID):\(allow)") }
+    func abort(_ run: HarnessRunID) async { record("abort:\(run.raw)") }
+    func outcome(for requestID: String) async -> HarnessOutcome? { nil }
+    var events: AsyncStream<HarnessEvent> {
+        let (stream, cont) = AsyncStream<HarnessEvent>.makeStream(bufferingPolicy: .unbounded)
+        let id = UUID()
+        lock.withLock { eventConts[id] = cont }
+        cont.onTermination = { [weak self] _ in self?.lock.withLock { self?.eventConts[id] = nil } }
+        return stream
+    }
+    func emit(_ e: HarnessEvent) { for c in lock.withLock({ Array(eventConts.values) }) { c.yield(e) } }
+    var nextWake: Date? { get async { nil } }
+}
+
+#endif

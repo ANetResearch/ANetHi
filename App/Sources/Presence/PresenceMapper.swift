@@ -1,0 +1,125 @@
+import Foundation
+import HiCore
+
+/// Kernel `RunStatus` -> what the Live Activity shows (doc 17 s3, s7, s8; owner decisions D1, D5, D6 in s12.1). Pure: no ActivityKit, no clock,
+/// no UI state, so every rule below is a unit test.
+///
+/// `PresenceState` is ambiguous in this module (the widget contract and HiCore each have one, same eight raw values): the kernel's is always `HiCore.PresenceState`.
+nonisolated enum PresenceMapper {
+    // MARK: D6 - which run the one activity shows
+
+    /// needs attention > working / thinking / delegating > waiting > paused. Finished runs are never shown by selection (the bridge ends the card for those).
+    static func rank(_ p: HiCore.PresenceState) -> Int {
+        switch p {
+        case .needsAttention: 4
+        case .thinking, .working, .delegating: 3
+        case .waiting: 2
+        case .paused: 1
+        case .completed, .failed: 0
+        }
+    }
+
+    struct Selection: Equatable {
+        var shown: RunStatus
+        /// Other unfinished runs besides `shown`.
+        var others: Int
+    }
+
+    /// `statuses` in the order the runs were first seen (oldest first): within one rank the oldest run wins, so the card does not flap between two busy runs.
+    static func select(_ statuses: [RunStatus]) -> Selection? {
+        let open = statuses.filter { !$0.isFinished }
+        guard !open.isEmpty else { return nil }
+        var best = open[0]
+        for s in open.dropFirst() where rank(s.presence) > rank(best.presence) { best = s }
+        return Selection(shown: best, others: open.count - 1)
+    }
+
+    // MARK: content
+
+    struct Context {
+        var place: ExecutionPlace = .localForeground
+        /// The computer a delegated run waits on.
+        var computerName: String?
+        var networkLost = false
+        var showTask = false
+        var allowOnceFromLockScreen = true
+        /// Risk (0 low, 1 medium, 2 high) of a waiting approval; nil when unknown.
+        var approvalRisk: (String) -> Int? = { _ in nil }
+        var now = Date()
+    }
+
+    static func appState(_ p: HiCore.PresenceState) -> PresenceState { PresenceState(rawValue: p.rawValue) ?? .waiting }
+
+    /// What the card says for `s`. `others` = other unfinished runs.
+    static func content(for s: RunStatus, others: Int, _ c: Context) -> AgentPresenceAttributes.ContentState {
+        var state = appState(s.presence)
+        // The place is honest first: when nothing executes here any more, the card must not say "working".
+        let suspended = c.place == .suspendedCheckpointed
+        if suspended, state.isRunning { state = .waiting }
+
+        var approval: String?, risk = 0
+        if s.presence == .needsAttention, case .approval(let id) = s.step, c.allowOnceFromLockScreen, let r = c.approvalRisk(id) {
+            approval = id; risk = r
+        }
+        let progress: AgentPresenceAttributes.ContentState.Progress? = (s.progress.done > 0 || s.isFinished)
+            ? .init(done: s.progress.done, total: max(s.progress.planned, s.progress.done)) : nil
+        let place: PresencePlace = {
+            if s.presence == .delegating { return PlaceTracker.presencePlace(.delegatedRemote, computer: c.computerName) }
+            return PlaceTracker.presencePlace(c.place, computer: c.computerName)
+        }()
+        return AgentPresenceAttributes.ContentState(
+            state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
+            stepLine: PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
+            progress: progress, place: place, runID: s.run.raw, updatedAt: c.now,
+            controls: .all, approvalID: approval, risk: risk, others: others)
+    }
+}
+
+/// The words (doc 17 s7.1: "title: already localized and, by default, generic"). English first, zh-Hans in `V4Home.xcstrings`.
+nonisolated enum PresenceCopy {
+    static func title(_ s: RunStatus, state: PresenceState, showTask: Bool) -> String {
+        if showTask, case .user = s.origin {
+            let t = LocalAgent.userText(fromGoal: s.goal).trimmingCharacters(in: .whitespacesAndNewlines)
+            if !t.isEmpty { return t }
+        }
+        return genericTitle(state)
+    }
+
+    /// The task line, cut to what a Lock Screen holds.
+    static func clipTitle(_ text: String) -> String { PresenceLimits.clip(LocalAgent.userText(fromGoal: text), PresenceLimits.taskTitle, bytes: 200) }
+
+    static func genericTitle(_ state: PresenceState) -> String {
+        switch state {
+        case .needsAttention: V4.home("presence.title.attention")
+        case .paused: V4.home("presence.title.paused")
+        case .completed: V4.home("presence.title.done")
+        case .failed: V4.home("presence.title.failed")
+        case .thinking, .working, .delegating, .waiting: V4.home("presence.title.work")
+        }
+    }
+
+    /// The key of the step line (also what tests pin). `nil` = verbatim text, none.
+    static func stepKey(_ s: RunStatus, place: ExecutionPlace, networkLost: Bool) -> String {
+        switch s.step {
+        case .model: return "run.step.think"
+        case .tool(let name): return RunStepNames.keys[name].map { "run.step." + $0 } ?? "run.step.think"
+        case .delegate: return "presence.step.delegate"
+        case .approval: return "run.step.approval"
+        case .question: return "presence.step.question"
+        case .paused: return s.stopping ? "presence.step.pausing" : "presence.step.paused"
+        case .sleeping: return networkLost ? "presence.step.offline" : (place == .suspendedCheckpointed ? "presence.step.later" : "presence.step.retry")
+        case .queued:
+            if networkLost { return "presence.step.offline" }
+            return place == .suspendedCheckpointed ? "presence.step.later" : "presence.step.queued"
+        case .finished(.done): return "presence.step.done"
+        case .finished(.stopped): return "run.stopped"
+        case .finished(.failed(let reason)): return RunStepNames.failureKey(reason)
+        }
+    }
+
+    static func step(_ s: RunStatus, place: ExecutionPlace, networkLost: Bool) -> String {
+        // A run the system no longer lets execute says so, whatever the kernel last did.
+        if place == .suspendedCheckpointed, [.thinking, .working, .delegating, .waiting].contains(s.presence) { return V4.home("presence.step.later") }
+        return V4.home(stepKey(s, place: place, networkLost: networkLost))
+    }
+}

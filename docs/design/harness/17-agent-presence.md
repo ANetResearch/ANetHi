@@ -1,6 +1,6 @@
 # 17 - Agent presence: a persistent agent, honest background execution, Dynamic Island
 
-Status: kernel controls implemented and tested (section 11); everything app-side (Live Activity wiring, intents, delegation handoff) is design for the next phase. The widget-extension views written in parallel by the UI worker are Appendix A at the end of this file.
+Status: kernel controls (section 11) and the app wiring (section 14, phase 2, branch `p2/wire`) are implemented and unit-tested; nothing here has run on a device yet (section 9.1 is the device checklist). Delegation hand-off is NOT implemented (section 14.6). The widget-extension views written in parallel by the UI worker are Appendix A at the end of this file.
 Scope: iOS 26 deployment target (`project.yml:5`), checked against the Xcode 27.2 / iPhoneOS 27.2 SDK on the Mac.
 Supersedes one rule of doc 13: "do not also start our own Live Activity for the same continued run" (13 s2.6) is replaced by section 9 below. Everything else in doc 13 stands.
 
@@ -374,7 +374,33 @@ Fallback B if the spike shows the duplicate cards confusing or one suppressing t
 
 Spikes to run on a device (iOS 26 and 27), in order: S1 start a continued task and our activity, background the app, photograph the island and Lock Screen (do both appear; which is in the island; relevance score effect); S2 Cancel in the system UI: expiration handler time and what our activity shows; S3 force-quit: both vanish, no callback; S4 `Activity.update` from a process running only because of the continued task: delivered while locked?; S5 Resume intent with foreground mode from the Lock Screen, and Pause and Stop in the background; S6 stale flip with the process suspended; S7 reduced width on iOS 27 landscape; S8 three presentations with VoiceOver on; S9 Pause and Stop with `authenticationPolicy = .alwaysAllowed` tapped on the locked Lock Screen card.
 
-## 10. How the pieces connect (next phase wiring)
+### 9.1 Device checklist after the phase 2 wiring (for the lead; nothing below has been run on a device)
+
+Build with the debug scene `-HiScene presence-wire` for a scripted walk through every state with the REAL bridge and the REAL Live Activity (5 s per step; `-HiPresenceState <state>` holds one state), or start a real run from the composer (hold send, "Do it on this phone"). Log lines are `PRESENCEWIRE ...`. Test on iOS 26 and on iOS 27 if both are available (`submitTaskRequest` takes the `#available(iOS 27, *)` path only there).
+
+| # | What to do | Pass if | Spike |
+|---|---|---|---|
+| S1 | Start a local run, go to the Home Screen, then lock | ONE activity (ours) in the island and on the Lock Screen, plus iOS's own continued-processing card. Note whether both show, which one the island keeps, and whether the two cards say the same title, step line and progress (they are fed from one function, `PresenceBridge.onStatus` -> `ContinuedRunController.mirror`). If two cards confuse: doc 17 s9 fallbacks B / C need the owner | S1 |
+| S2 | Tap Cancel on the system card | Run ends up PAUSED (D2), our card says Paused with Resume, the Stage card says Paused with Resume. Time between Cancel and the card changing | S2 |
+| S3 | Force-quit from the switcher while a run works | Both cards vanish with no callback. Relaunch: the run is on the Stage again (journal), no card is left behind (orphan cleanup), run state is the same as before the kill | S3 |
+| S4 | With the continued task running and the phone locked, watch the card | Updates arrive (`Activity.update` from the continued task process), `others` and step text change at most every 5 s | S4 |
+| S5 | Tap Resume on the Lock Screen card of a paused run | The app opens (`supportedModes: .foreground`), the run goes on, a new continued task starts (look for the system card). If the combination LiveActivityIntent + foreground does nothing, record it | S5 |
+| S6 | Leave the phone with the app suspended for more than 5 minutes while a run waits | Card shows "Last update <time>", never "Working" (stale flip) | S6 |
+| S7 | iOS 27, landscape, several activities | 28 pt reduced width; mark stays 24 pt | S7 |
+| S8 | VoiceOver on all three presentations | Labels carry state, step, progress; buttons named | S8 |
+| S9 | Pause and Stop on the LOCKED Lock Screen card | Run (`authenticationPolicy = .alwaysAllowed`); if iOS ignores the tap until unlock, the card stays true | S9 |
+| N1 | Make the run need an approval (low risk) with Settings > Agents > "Allow once from the Lock Screen" ON | The card enters needs-attention with ONE alert expansion, shows Deny / Allow once; Allow once resumes the run for a few seconds in the background and then it quiesces (look in the log for `quiesce`); no alert on any other change | new |
+| N2 | Same with the setting OFF | Card shows "Open Hi" and Stop only; tapping opens Home with the run card | new |
+| N3 | Approval of risk 2 | Card shows "Open Hi to review" regardless of the setting; Allow once never reachable from the Lock Screen | new |
+| N4 | Tap the card or the island | Home opens with THAT run's card on the Stage (`hi://run/<runID>`), warm and cold launch (cold: the run appears after the journal is read). `xcrun simctl openurl booted hi://run/<id>` reproduces it on a simulator | new |
+| N5 | Two runs at once, one finishes | Still ONE card; "and 1 more" in the place line while two are open; no second activity at any moment; a card that finished lingers up to 15 min and is ended at once when a new run starts | new |
+| N6 | Airplane mode while a run thinks (wait 3 s), then back online | Card says "Waiting for the network" within a few seconds, no failure; when the network returns the run continues within a second or two, not after the 60 s backoff | new |
+| N7 | Settings > Agents "Show the task on the Lock Screen" ON/OFF | OFF: the Lock Screen, island and the system card never contain the task words (only "Working on your task"); ON: the task line appears (own runs only) | new |
+| N8 | Settings > Agents "If this phone can't keep going" = Ask, run a task with no tools used yet, with a computer paired, then leave the app | On return a question "Continue on your computer?"; Continue there only says it is not available yet and the run stays on the phone. With Never nothing is asked | new |
+| N9 | Background Pause tapped on the Lock Screen while a tool call runs | The tool call finishes and commits, the run pauses at the next safe point, the process quiesces; relaunch shows Paused | new |
+| N10 | Date and language | Ask "what day is it" (and "明天星期几" with the app in Chinese): the answer uses today's weekday | new |
+
+## 10. How the pieces connect (implemented in phase 2, section 14)
 
 ```
 HarnessKernel (journal) --statusUpdates--> PresenceBridge (app, main actor)
@@ -384,7 +410,7 @@ HarnessKernel (journal) --statusUpdates--> PresenceBridge (app, main actor)
                                                      |-- BGContinuedProcessingTask progress/title (same RunStatus)
 ```
 
-App-side steps are in section 12 and in the final report of this task.
+App-side steps are section 14; the open items are in section 12.
 
 ## 11. Implemented in this change (all in `Packages/HiKit`)
 
@@ -413,9 +439,14 @@ Gaps (not done):
 - G3 No handoff API and no tool that waits on `task:<ix>`; `delegating` from a park cannot happen yet. Phone-only tool metadata is missing.
 - G4 No push, so no background start and no update while suspended (7.3).
 - G5 A finished run cannot be reopened by a follow-up.
-- G6 `BGTaskScheduler.submit` is deprecated at 27.0; migrate with `#available`.
+- G6 (closed in phase 2) `BGTaskScheduler.submit` is deprecated at 27.0; `BackgroundTaskSubmitter` uses `submitTaskRequest(_:)` behind `#available(iOS 27, *)` for continued, refresh and processing requests. Not run on iOS 27 hardware.
 - G7 `check-red.py` and `check-owners.sh` do not know the official reds / these new files (`owners.txt` lists WP-owned globs; the two new HiCore files are not in any WP list).
-- G8 Unpaired devices: the presence bridge must keep the "unpaired never starts" rule of `LiveActivityBridge`.
+- G8 Unpaired devices: the presence bridge must keep the "unpaired never starts" rule of `LiveActivityBridge`. (Phase 2: NOT applied to the presence activity, because a local run on this phone needs no pairing; the old per-task ANet card keeps the rule.)
+- G9 (phase 2) Two-tap Stop (`stopArmed`, s7.4) is not built: the ContentState has no such field and the widget views are unchanged except "and N more" and "Open Hi". Stop is a single tap and keeps the finished steps.
+- G10 (phase 2) Delegation hand-off is not built (section 14.6); the setting, the decision and the "Ask" question are.
+- G11 (phase 2) The ANet-task cards (`AgentActivityAttributes`, computer tasks and their approvals) still exist as a second kind of activity; they are suppressed whenever the presence activity exists, so they never appear together with it, but they are not folded into it. D6 says one activity for the agent: folding them in is the next step.
+- G12 (phase 2) Peer runs (tasks from a computer) start no Live Activity when the app is in the background (start needs the foreground, s7.2) and have no Stage card; they show once the app is opened and the run is still unfinished (the bridge follows every kernel run).
+- G13 (phase 2) `PlaceTracker` is one place per process; a run delegated to a computer is shown through its presence (`delegating`), not through `delegatedRemote`, because nothing delegates yet.
 
 Device checklist additions to `pr-body.md` item list: spikes S1-S9 above; one run killed during each of the three tool phases on a real phone with the app force-quit and relaunched (Stage shows the same status, no duplicate effect in the vault).
 
@@ -425,6 +456,43 @@ Device checklist additions to `pr-body.md` item list: spikes S1-S9 above; one ru
 - **D6 settled: one Live Activity per agent** (the owner delegated the choice with the rule "less interruption for the user"). One presence activity for the phone agent shows the most urgent unfinished run (needs attention > working/thinking/delegating > waiting > paused) and says how many others exist; runs never start a second activity. The per-run type from the widget worker becomes the content of that single activity (`runID` = the run currently shown).
 - **Lock Screen "Allow once" settled: keep it, behind a setting.** Settings > Agents > "Allow once from the Lock Screen" (default on). Off: the needs-attention card shows only "Open" and Stop; approving needs the app (and Face ID where the risk level already requires it). Risk 2 and above never offer Allow once outside the app, whatever the setting.
 - D1, D3, D4, D5 keep the defaults above, chosen by the same "less interruption" rule (D1 generic title by default for privacy on a shared Lock Screen; D3 keep 24 pt and accept 2 pt clearance in the 28 pt circle; D4 delegation `ask` per run is not the default — `never` until the owner turns it on; D5 failed stays neutral).
+
+## 14. Phase 2: what the app does now (branch `p2/wire`)
+
+Everything below is app wiring on top of sections 2 to 11. Pure logic is in small types with unit tests (`ANetHiTests/PresenceWiringTests.swift`, `Packages/HiKit/Tests/HiAgentTests/KernelPresenceWiringTests.swift`); the system calls (ActivityKit, BGTaskScheduler, NWPathMonitor, UIApplication) sit behind protocols. All files are under `App/Sources/Presence/` unless noted.
+
+### 14.1 One Live Activity for the agent (D6)
+
+- `PresenceBridge` (main actor) follows `HarnessControl.statusUpdates(nil)` of the shared kernel (`LazyKernelEngine` now conforms to `HarnessControl`). `PresenceMapper.select` picks the run: needs attention > working / thinking / delegating > waiting > paused; the oldest run wins inside one rank, so the card does not flap between two busy runs. Finished runs are never selected. The rest are `others` (new `ContentState.others`, shown as "and N more" in the place line).
+- Exactly one activity object exists. A finished card that is only lingering is ended at once when a new run needs a card. At launch `adoptOrEndLeftovers` keeps one leftover whose run is still unfinished and ends every other one; with no journal every leftover is ended. The old per-task `AgentLiveActivity` no longer handles harness runs (`hrun_` tasks and approvals are filtered) and steps aside while the presence activity exists (`LiveActivityBridge.presenceActive`); `agentSuppressed` / `setAgentSuppressed` / `ContinuedRunController.onOwnership` are gone.
+- `PresenceCoalescer` (pure): first content, another run, a change into or out of needs-attention / paused / waiting / finished, a place change or a changed approval go out at once; flips between thinking, working and delegating only after the new value held 1 s; step, progress and `others` at most once per 5 s; an unchanged live card is refreshed every 4 min so `staleDate` (last update + 5 min) never flips a card the process still drives. `alertConfiguration` only on entering needs-attention. `staleDate` is nil when nothing executes here. End rules: completed or failed `end(final, .after(now + 15 min))`; the owner's Stop `.immediate`.
+- Text (D1, D5): generic title by default ("Working on your task", "Hi needs you", "Your task is paused" ...), step lines from `RunStepNames` and `V4Home` (`presence.*`). Settings > Agents > "Show the task on the Lock Screen" (default off) puts the owner's own words in the title; a peer's task text never goes on the Lock Screen. Failed is neutral (`usesAccent` only for needs-attention).
+- Approvals on the card: `approvalID` is set only while Settings > Agents > "Allow once from the Lock Screen" is on and the hub knows the approval's risk; risk 2 keeps the card's "Open Hi to review"; a question, risk 2 or the setting off all show "Open Hi" + Stop. Settings changes rebuild the card at once.
+
+### 14.2 Buttons (`PresenceController`, registered in `ANetHiApp.init` through `PresenceWiring.installController`)
+
+`HiRuntime.shared.presence` exists before any UI, because a Live Activity button can start the process in the background. Pause / Resume go to `HarnessControl`, Stop to `abort`, Allow once / Deny to `CommandHub.resolve(.remoteSurface)`. A control call that arrives while the app is not on screen waits (at most 20 s, polling `activeStatuses`) for work in flight to settle and then calls `engine.quiesce()`; in the foreground nothing is cut. Allow once is refused when the setting is off, when the risk is unknown or >= 2 (the hub refuses risk >= 2 from remote surfaces as well). Deny is always allowed. `ResumePresenceIntent` now has `supportedModes: .foreground` (it opens the app); the controller asks `HarnessLifecycle.startContinued` for a new continued task. `ApprovalDecisionIntent` goes through the controller so the card and the old per-task card obey the same setting.
+
+### 14.3 Deep link
+
+`AppDeepLink.parse` handles `hi://run/<runID>` (and `anethi://note`). `AppModel.openRun` -> `LocalAgent.focus(runID:)` (that run's card takes the Stage, finished runs too) and `pendingShellRoute = .go(.home)`. A link that arrives before `LocalAgent.resume()` has read the journal is remembered and applied afterwards. A run this phone has no card for (a peer's) lands on Home.
+
+### 14.4 Place (`PlaceTracker`, HiCore `PlaceMachine`)
+
+One place for the process. Raised by: scene `.active` / `.background` (`HarnessLifecycle.scenePhaseChanged`; `.inactive` raises nothing), `ContinuedRunController` (`continuedTaskStarted` / `continuedTaskExpired`), `LocalAgent` background time expiry and `WakeHost` grace end (`wakeEnded`), and `HarnessRuntime.run` for refresh / processing / intent / notification wakes (`wakeGranted` / `wakeEnded`). The card shows it as the place line (phone / background / saved, "Continues when iOS allows" with `staleDate` nil) and the Stage run card's label ("On this phone" / "In the background" / "Saved, resumes later"). `runFinished` is not raised: the run's own end is its presence.
+
+### 14.5 Continued run for local runs, and pause on expiry (D2)
+
+`ContinuedRunController` now sits behind `ContinuedRunDriving` (`RuntimeDriver` for the node, `KernelDriver` for the bare shared kernel). `LocalAgent.onRunSubmitted` asks for a `BGContinuedProcessingTask` for runs started from the composer, with or without `harness.enabled`; the submit is `try await BGTaskScheduler.shared.submitTaskRequest(_:)` behind `#available(iOS 27, *)` (`BackgroundTaskSubmitter`, also used for refresh / processing: G6 closed). The system card's title, subtitle and progress are mirrored from the same `RunStatus` words the Live Activity uses (`PresenceBridge.onStatus` -> `mirror`). Expiry or Cancel: raise `continuedTaskExpired`, quiesce once, then `pause(run)`; the controller state becomes `.paused`, the Stage card shows Paused + Resume (`LocalAgent.Phase.paused`, `StageRun.Phase.paused`), the Live Activity shows Paused + Resume. If the 10 min budget of the wake ends first the run is handed back unpaused.
+
+### 14.6 Network loss (`NetworkResume`) and delegation (`DelegationCoordinator`)
+
+- `NWPathMonitor` (via `ConnectivityProviding`) -> after 2 s without a path the card says "Waiting for the network". If a model request is in flight and no tool call is, the kernel is quiesced so the run sits on its checkpoint; tool calls are never cut for the network. When the path returns, `HarnessKernel.connectivityRestored()` makes provider-retry parks due now (so the 60 s doubling backoff is not waited out) and one wake continues: unbounded in the foreground, 20 s then quiesce in a background place, nothing when suspended.
+- Delegation: Settings > Agents "If this phone can't keep going": Never (default) / Ask. At each place exit (app left the screen, continued task or wake window ended) `DelegationPolicy.decide` runs per unfinished run with real inputs (setting, reachable computer, tools used so far = phone-only unless none, call in flight -> asked again at the boundary, needs-owner, paused). `Ask` + a clear decision shows "Continue on your computer?" when the app is on screen again. **Accepting only says that handing a task to a computer is not available yet; nothing is sent and nothing is claimed.** What is left: a node API for the hand-off task (goal + privacy-checked summary), a park on `task:<ix>` with something that waits for it (G3), phone-only metadata on `HiTool` instead of the name list, the privacy guard on the summary, the "Handing this to <computer>" step line and `delegatedRemote` events.
+
+### 14.7 Kernel prompt
+
+`HarnessKernelConfig.promptEnvironment` (set by `HiKernelFactory.Configuration`, read by `HarnessHost.kernelConfiguration`) appends the date, weekday, time zone with UTC offset and the app's UI language to a run's system message when it is submitted (`KernelPrompt.environment`). The static prompt stays static (the audit test still holds); the environment text contains no user data (a test runs the redaction detector over it).
 
 ## 12a. Sibling work in this worktree (read, not changed)
 

@@ -104,7 +104,12 @@ struct ApprovalDecisionIntent: LiveActivityIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        _ = await HiRuntime.shared.decideApproval?(approvalID, allow)
+        // The agent's controller applies Settings > Agents > "Allow once from the Lock Screen" and the risk rule (risk 2+ never from here).
+        if let p = HiRuntime.shared.presence {
+            _ = allow ? await p.allowOnce(approvalID: approvalID) : await p.deny(approvalID: approvalID)
+        } else {
+            _ = await HiRuntime.shared.decideApproval?(approvalID, allow)
+        }
         return .result()
     }
 }
