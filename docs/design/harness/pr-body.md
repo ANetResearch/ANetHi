@@ -1,6 +1,6 @@
 # Resident harness (pi kernel) + native iOS ANet node
 
-Base: `main` (077aa6b, Track UI already landed). Branch: `harness/resident-node`. Spec: `docs/design/harness/00-spec.md` (background docs 10 to 15 in the same folder).
+Base: `main` (2f58cbf, Track UI already landed). Branch: `harness/resident-node`. Spec: `docs/design/harness/00-spec.md` (background docs 10 to 15 in the same folder).
 Size: 266 files, about +37.6k lines, about 46 commits on top of main. The harness is off by default in Release.
 
 ## Honest residency statement
@@ -95,6 +95,10 @@ I1 to I9, I11, I12 green in both rounds; I10 recorded, not asserted: A's task to
 - Screenshots of every spec 5.5 scene, en and zh, light and dark, at 428 pt and 375 pt: `artifacts/harness/428/` and `artifacts/harness/375/` (64 files each; untracked folder). Contact sheets were viewed by the C2/C3 worker; not every file was opened individually.
 - Code review pass: the fix worker reviewed the whole diff against the 8.6 step 3 list (ack-after-persist, no unredacted outbound text, Keychain attributes, no secret in logs, BG identifier sync, trust never raised by a wake, `send_task` replay default, no emoji, no external host) and raised 15 findings, 12 fixed, 1 rejected as designed, 2 partly fixed (see requests files). I did not repeat that review.
 
+## Lead's verification on the final tip
+
+Re-run by the lead after the last commits (menu header and This phone row lose their red dots; red now only means something waits for you): see the PR conversation for the results of `test app` (twice), `test anet`, `test kit` and the lints.
+
 ## Device checklist (spec 9.2), all unchecked
 
 The device is the owner's iPhone 13 Pro Max (428 pt). Nothing below has been run.
@@ -152,5 +156,4 @@ Raised by the work packages (lead's suggested default in brackets):
 ## For reviewers
 
 - Start with `docs/design/harness/00-spec.md`; the ownership map is `docs/design/harness/owners.txt` and open requests are in `docs/design/harness/requests-*.md`.
-- The Mac mirror `~/work/anethi` was overwritten by earlier worker syncs; re-sync it from main before building there.
 - The PR is large by construction (three disjoint packages merged into one branch); the merge commits show the seams.
