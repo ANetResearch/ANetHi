@@ -19,7 +19,10 @@ struct AgentPresenceLiveActivity: Widget {
                 .activitySystemActionForegroundColor(Color.sh.foreground)
                 .widgetURL(ctx.state.deepLink)
         } dynamicIsland: { ctx in
-            DynamicIsland {
+            #if DEBUG
+            if IslandProbe.isProbe(ctx.state) { return IslandProbe.island(ctx.state) }
+            #endif
+            return DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { AnetSmiley(size: 28, face: .dark, clearSpace: false).hiLanguage() }
                 DynamicIslandExpandedRegion(.trailing) { PresenceStateBadge(state: ctx.state.state).presenceIsland().hiLanguage() }
                 DynamicIslandExpandedRegion(.bottom) { PresenceExpandedBottom(state: ctx.state, isStale: ctx.isStale).hiLanguage() }

@@ -12,7 +12,12 @@ import SwiftUI
 /// With `clearSpace` the layout frame includes the 1/4 margin (so neighbours cannot crowd it); pass `false` where the container already
 /// guarantees it (the Dynamic Island pill is 37 pt high, which leaves 6.5 pt above and below a 24 pt mark).
 struct AnetSmiley: View {
-    enum Face { case auto, dark, light }
+    enum Face {
+        case auto, dark, light
+        /// The Dynamic Island (always black): the FULL official light face at every size, 16 pt included, never the small mark
+        /// (owner approval 2026-12-05: on the black island the dark face's lines vanished).
+        case island
+    }
 
     // Private: product code names a mark only through `AnetSmiley(size:face:)`, so the size/face rule cannot be skipped.
     private static let darkAsset = "AnetSmiley"
@@ -42,8 +47,10 @@ struct AnetSmiley: View {
 
     /// Which imageset draws a mark of this width and face under this colour scheme.
     static func assetName(size: CGFloat, face: Face, colorScheme: ColorScheme) -> String {
+        if face == .island { return lightAsset }
         if clamped(size) <= smallThreshold { return smallAsset }
         switch face {
+        case .island: return lightAsset
         case .dark: return darkAsset
         case .light: return lightAsset
         case .auto: return colorScheme == .light ? lightAsset : darkAsset

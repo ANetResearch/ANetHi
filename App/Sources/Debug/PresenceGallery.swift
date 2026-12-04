@@ -238,9 +238,27 @@ enum PresenceDemo {
         }
     }
 
+    /// `probe-fill` / `probe-mark:<size>:<inset>` (round 6): the widget's `IslandProbe` draws measuring rectangles or the mark at that size.
+    private static func probeState(_ arg: String) -> AgentPresenceAttributes.ContentState {
+        let f = arg.split(separator: ":").map(String.init)
+        if f[0] == "probe-fill" { return .init(state: .working, taskTitle: "0", runID: "debug_probe_fill") }
+        return .init(state: .working, taskTitle: f.count > 1 ? f[1] : "24", stepLine: f.count > 2 ? f[2] : "0", runID: "debug_probe_mark")
+    }
+
     private static func run(_ raw: String) {
         let parts = raw.split(separator: "+").map(String.init)
         let arg = parts.first ?? "working"
+        if arg.hasPrefix("probe") {
+            do {
+                activity = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: probeState(arg), staleDate: Date().addingTimeInterval(1800)))
+                if parts.contains("second") {
+                    second = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: probeState(arg), staleDate: Date().addingTimeInterval(1800)))
+                }
+                print("PRESENCE probe \(arg)")
+            } catch { print("PRESENCE probe failed: \(error)") }
+            if parts.contains("alert"), let a = activity { alertLater(a, probeState(arg)) }
+            return
+        }
         let order: [PresenceState] = arg == "script" ? [.thinking, .working, .delegating, .waiting, .needsAttention, .paused, .working, .completed] : [PresenceState(rawValue: arg) ?? .working]
         do {
             let first = PresenceSamples.state(order[0])
@@ -254,6 +272,8 @@ enum PresenceDemo {
                 print("PRESENCE started second thinking id=\(second?.id ?? "-")")
             } catch { print("PRESENCE second request failed: \(error)") }
         }
+        // `+alert`: 6 s later the same content is sent again with an alert, which expands the island (screenshot of the expanded view).
+        if parts.contains("alert"), order.count == 1, let a = activity { alertLater(a, PresenceSamples.state(order[0])) }
         guard order.count > 1, let started = activity else { return }
         nonisolated(unsafe) let act = started
         Task {
@@ -264,6 +284,16 @@ enum PresenceDemo {
             }
             try? await Task.sleep(for: .seconds(30))
             await act.end(nil, dismissalPolicy: .immediate)
+        }
+    }
+
+    private static func alertLater(_ a: Activity<AgentPresenceAttributes>, _ state: AgentPresenceAttributes.ContentState) {
+        nonisolated(unsafe) let act = a
+        Task {
+            try? await Task.sleep(for: .seconds(6))
+            let alert = AlertConfiguration(title: "ANet Hi", body: "Probe", sound: .default)
+            await act.update(.init(state: state, staleDate: Date().addingTimeInterval(1800)), alertConfiguration: alert)
+            print("PRESENCE alert sent")
         }
     }
 }
