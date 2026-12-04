@@ -58,8 +58,10 @@ struct StageZone: View {
             ScrollView {
                 // Hi's mark (doc 32, motion c) sits above whatever Hi is saying. It is outside the occupant's identity, so it never takes
                 // part in the occupant swap (no blur, no offset on the brand): it only moves with the layout and fades as a container.
+                // While your own voice (recording) or a decision (approval) holds the Stage the mark is not in the layout at all: an
+                // invisible 44 pt block there pushed an approval into scrolling and hid the cards sooner (round 5 review).
                 VStack(alignment: .leading, spacing: HiStageMark.gap) {
-                    HiStageMark(shown: markShown)
+                    if markOccupies { HiStageMark(shown: markShown).transition(.opacity) }
                     occupantView
                         .id(identity)
                         .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
@@ -80,6 +82,15 @@ struct StageZone: View {
             .overlay(alignment: .topLeading) { CardShelf(session: session, zone: zoneFrame, content: occupantFrame) }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { zoneFrame = $0 }
+    }
+
+    /// The mark takes layout space (and counts for the card shelf's fit rule, doc 31 1.1, which keeps clear space above it) only where
+    /// it can show: not over a recording or an approval.
+    private var markOccupies: Bool {
+        switch stage.occupant {
+        case .recording, .approval: return false
+        default: return true
+        }
     }
 
     /// The mark shows while Hi is the one speaking on the Stage (greeting, empty Home, an answer from thinking to done, a notice, a run).

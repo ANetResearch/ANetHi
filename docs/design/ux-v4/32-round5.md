@@ -34,6 +34,24 @@ Rules now (`HomeStage`, `HomeComposer`, `ShInputGroup`):
 5. The Trace row keeps its 44 pt when empty.
 6. What fades IN on the Stage when the keyboard goes down (greeting, Hi's mark) waits `HomeMetrics.keyboardSettle` (300 ms):
    the Stage's scroll view is still growing then and clipped the top of the fading greeting at 375 pt.
+7. The way back follows rule 2 (review). A send that puts the keyboard away (Keep, Remind, Task, an approval reply) used to collapse
+   the composer on its own 350 ms spring while the keyboard moved: `perform` clears the draft one main-actor turn after `focused =
+   false`. Recorded (`send/before-428-send-keep-frames.png`, frames 14-30): the mode word floats above a collapsing box that leaves the
+   keyboard top. Now the composer holds its two-row shape until the keyboard has landed (`ShKeyboard.waitUntilHidden`), then
+   collapses with `Motion.td.layout` (`send/after-*-send-keep-frames.png`: the box rides down intact, lands, then collapses 250 ms
+   later). The mode word is hidden while held and through the collapse (it would name the empty field's mode). A recording started
+   with the keyboard up grows only once the keyboard is down (`ShKeyboard.isVisible` false on `didHide`). Scene: `-HiScene
+   motion-send` (type, send as Keep, 3 cycles); `-HiMotionNoHold 1` replays the old behaviour for "before".
+   The collapse needs the main actor after the keyboard's `didHide`; while the send's own work (`perform`: router, store) holds the
+   main actor it waits. Measured on the simulator: 250-300 ms after landing on most sends, up to ~700 ms on some (428 first send,
+   375 second send, where it came together with the Trace update). The box stays whole and still meanwhile; it never moves on its own
+   while the keyboard moves.
+
+Expansion rule (`HomeComposer.expands`, tested in `HomeMotionTests`): two rows when there is something to send or being written:
+committed text, marked pinyin text (the full line width for the first composition too: spec harness 10.1 item 5 asks 20 CJK
+characters on line one at 428), an attachment (Send is available, so the mode word must say what it will do), a recording with
+the keyboard down, or a held send. Focus alone is never an input. This revises harness spec 10.1 item 5 ("expands when focused");
+the spec now points here.
 
 Tried and rejected: inset Home by the keyboard notifications in a SwiftUI spring fitted to the keyboard (curve 7 measured as a
 critically damped spring, response 0.26 s show / 0.285 s hide). Coherent, but it starts 1-3 app frames after the keyboard and fell up
@@ -45,15 +63,25 @@ it will appear on. The menu rows stayed invisible on the first open when a quick
 
 Simulator note for the keyboard UI tests: a fresh simulator has only the system language's keyboard; `KeyboardUITests` expects English,
 Pinyin and Emoji (`defaults write -g AppleKeyboards` as on the IME simulator), otherwise its three pinyin cases fail for that reason alone.
+With the keyboards set (`ANetHi MOTION` 428 and `ANetHi MOTION mini` 375), all 11 cases pass in en and zh-Hans at both widths,
+including the pinyin cases (the composer now grows on the first marked letter: `tests/composer-pinyin-candidates.*.png`).
 
 ### b. Swipe right anywhere on Home opens the menu (owner item 3)
 
 The window-level pan (`MenuPanInstaller`, numbers in `MenuPanTargets`) already followed the finger, rubber-banded and settled by
 velocity. Why it felt hard:
 
-- **The begin check failed slow swipes.** UIKit asks `gestureRecognizerShouldBegin` once, right after its own hysteresis (logged: as
-  early as 2 pt of movement); the rule then demanded 10 pt in x, so a slow or slightly diagonal swipe failed the recognizer for the whole
-  touch. Now the check only reads the direction (x >= 1 pt and |dx| > 1.5 |dy|); vertical drags still never begin.
+- **The begin check failed slow swipes.** UIKit asks `gestureRecognizerShouldBegin` once, right after its own ~10 pt hysteresis, with
+  the translation since that point (logged: 2-3 pt); the rule then demanded 10 pt in x, so a slow or slightly diagonal swipe failed the
+  recognizer for the whole touch. Now the check only reads the direction (x >= 1 pt and |dx| > 1.5 |dy|); vertical drags still never
+  begin.
+- **Undecided until 10 pt (review).** Reading a direction from 2-3 pt lets finger jitter decide: a vertical scroll of a long answer
+  that wiggles sideways just when UIKit asks begins the recognizer, and `.began` used to resign the keyboard and cancel the touch
+  targets at once (reproduced with a synthesized path on the old code: the keyboard dropped). Now `.began` does nothing; the drag
+  stays undecided until it has travelled `slop` (10 pt) more, then `MenuPanTargets.commitment` decides by that whole travel:
+  horizontal-dominant in the menu's direction commits (progress, keyboard resign, touch-target cancel), anything else cancels the
+  recognizer with no side effect (logged `reject t=4,-9`). The same applies to a vertical scroll of the open menu's list. A flick
+  shorter than 10 pt after UIKit's hysteresis does nothing.
 - **The drag did not own the finger.** The window pan runs simultaneously with everything, so a button under the start point still
   fired on lift: a left swipe along a menu row closed the menu and opened that page; a right swipe along the Trace row opened its Peek
   (and the menu did not open). Once the drag begins it now cancels the recognizers under the finger below the window (scroll views
@@ -66,9 +94,12 @@ velocity. Why it felt hard:
   scrolls sideways claims a sideways drag first (generic check for any horizontally scrollable `UIScrollView` under the finger; the
   card shelf does not scroll, so a swipe that starts on a card opens the menu and does not tap the card).
 
-Tests: `MenuPanTargetsTests` (begin rule, slow swipe, keyboard-up case), `MenuSwipeUITests` (mid-Stage, slow diagonal, top bar,
-edge, while writing, over the cards, along the Trace row without firing it; swipe left along a menu row closes without navigating;
-vertical drag, drag in the edited text, composer, live selection do not open).
+Tests: `MenuPanTargetsTests` (begin rule, slow swipe, keyboard-up case, commitment), `MenuSwipeUITests` (mid-Stage, slow diagonal,
+top bar, edge, while writing, over the cards (probe asserted, no card tapped), along the Trace row without firing it; swipe left along
+a menu row closes and the page probe (`page.destination`, Debug) still says `home`; vertical drag, drag in the edited text, composer,
+live selection do not open; a vertical drag with a sideways wiggle at the hysteresis point while writing keeps the keyboard and never
+mounts a menu row; the same wiggle followed by a right swipe still opens). The wiggle tests drive a cornered touch path through
+XCUIAutomation's event synthesis (`TouchPath`, Objective-C runtime, test target only); XCUITest's public drag is a straight line.
 
 ### c. Hi's mark (owner item 4)
 
@@ -78,6 +109,8 @@ The owner saw the smiley nowhere. Where it belongs, following "without thought" 
   Home, an answer from thinking to done, a notice, a running task. Not above your own voice (recording) or a decision (approval).
   It steps back as you write (with the greeting on focus; for an answer on the first character) and returns after the keyboard settles.
   Static: it never takes part in the occupant swap (no blur, no offset, no transition); showing and hiding fade its container only.
+  Over a recording or an approval it is not in the layout at all (review): an invisible 44 pt block there pushed a near-fitting
+  approval into scrolling and hid the cards 44 pt sooner. Where it shows it counts for the card shelf's fit rule (clear space).
   "Alive" while thinking / working comes from the line under it (shimmer, step line), never from the mark.
 - **Menu header:** the mark (28 pt) before `Hi`, replacing the text-only brand (10.3.7 removed the red dot there because red means
   "waiting for you"; the smiley's red ring is the brand, not a dot or badge, so the rule holds).
@@ -96,3 +129,16 @@ Screenshots: `shots/` (first run, greeting, thinking, run, answer, cards, menu Ã
    goes down, the draft stays). Vertical scroll of a long answer never opens the menu; a drag inside the text being edited moves the
    cursor, not the menu.
 5. Hi's mark above the greeting, a thinking answer and a running task, light and dark; in the menu header beside `Hi`.
+
+### Review round (round 5 review findings, motion)
+
+Fixed: menu drag undecided until 10 pt (b); send and recording keep the composer's shape while the keyboard moves (a, rule 7);
+expansion also for marked text and attachments, spec 10.1 item 5 now points here (a); Hi's mark out of the layout over recording
+and approval (c); tests: card probe asserted unconditionally, menu-row swipe asserts the page probe, two wiggle-path tests.
+
+Results (`/data/projs/anet-ios/artifacts/r5/motion/tests/*.summary.json`, xcresult summaries): `MenuSwipeUITests` 14/14 (428 en,
+428 zh-Hans, 375 en); `CardsUITests` 17/17 (428, 375; fit and hysteresis included); `KeyboardUITests` 11/11 (en and zh-Hans at 428
+and 375); `MenuPanTargetsTests` + `MenuDestinationTests` 23/23; `HomeMotionTests` 5/5. The drift test was also run against the
+previous pan code: it failed there ("the keyboard stays"), so it guards the case. Send recordings: `send/` (before/after Ã— 428/375,
+60 fps frame sheets).
+

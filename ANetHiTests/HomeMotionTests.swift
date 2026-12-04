@@ -31,12 +31,34 @@ import Testing
     @Test func composerLayoutDoesNotReadFocus() throws {
         let s = try source("App/Sources/Home/HomeComposer.swift")
         #expect(!s.contains("padding(.bottom, focused"), "the keyboard gap must come from keyboardUp")
-        #expect(s.contains("private var expanded: Bool { !session.draft.isEmpty || recording }"))
+        let expands = try #require(s.range(of: "static func expands("))
+        let tail = s[expands.lowerBound...].prefix(400)
+        #expect(!tail.contains("focus"), "the expansion rule must not read focus")
         let group = try source("Packages/HiDesign/Sources/HiDesign/Components/ShInputGroup.swift")
         #expect(!group.contains("value: addon == .blockEnd"), "ShInputGroup must not animate the expansion on its own clock")
         #expect(!group.contains("value: focused)"), "no SwiftUI animation on focus: the keyboard's animation must carry the whole group")
         let home = try source("App/Sources/Home/HomeStage.swift")
         #expect(!home.contains("ignoresSafeArea(.keyboard)"), "Home rides SwiftUI's own keyboard avoidance")
+    }
+
+    /// Focus = move, first character = grow (doc 32 motion a). With something to send but no text (an attachment), the composer is
+    /// already two rows, so the mode word says what Send will do (round 5 review). The shape never changes while the keyboard moves:
+    /// a recording started with the keyboard up grows only once it has landed; a send that dismissed it holds the shape until then.
+    @Test func composerExpansionRule() {
+        func e(_ draft: String = "", composing: Bool = false, attachment: Bool = false, recording: Bool = false, keyboard: Bool = false,
+               hold: Bool = false) -> Bool {
+            HomeComposer.expands(draft: draft, composing: composing, hasAttachments: attachment, recording: recording,
+                                 keyboardVisible: keyboard, holdsShape: hold)
+        }
+        #expect(!e(keyboard: true), "focused, empty: the pill only moves with the keyboard")
+        #expect(e("W", keyboard: true), "first committed character grows")
+        #expect(e(composing: true, keyboard: true), "first marked (pinyin) character grows: the full line width for composing")
+        #expect(e(attachment: true, keyboard: true), "focus with an attachment and no draft: Send is available, so the mode word shows")
+        #expect(e(attachment: true), "an attachment without focus")
+        #expect(!e(recording: true, keyboard: true), "recording started from the keyboard: wait for it to land")
+        #expect(e(recording: true), "recording with the keyboard down")
+        #expect(e(keyboard: true, hold: true), "a send that dismissed the keyboard holds the shape while it moves")
+        #expect(!e(), "rest")
     }
 
     /// The smiley on the Stage is never part of the occupant swap (blur + offset) and has no transition of its own.

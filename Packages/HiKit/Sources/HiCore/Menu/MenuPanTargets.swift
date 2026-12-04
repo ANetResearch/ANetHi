@@ -95,6 +95,20 @@ public enum MenuPanTargets {
         }
     }
 
+    /// What a begun drag is, decided only once the finger has travelled `slop` (round 5 review). `shouldBegin` reads a direction from
+    /// UIKit's first sample (as little as 2 pt), where finger jitter can decide; so nothing happens on `.began`: no progress, no keyboard
+    /// resign, no cancelling of touch targets. At `slop` the whole travel so far decides: horizontal-dominant in the opening (closed:
+    /// right) or closing (open: left) direction commits; anything else (a vertical scroll that started with a small sideways drift)
+    /// rejects and the recognizer is cancelled with no side effects.
+    public enum Commitment: Equatable, Sendable { case undecided, commit, reject }
+
+    public static func commitment(translation: CGSize, isOpen: Bool) -> Commitment {
+        let dx = translation.width, dy = translation.height
+        guard (dx * dx + dy * dy).squareRoot() >= slop else { return .undecided }
+        guard isHorizontal(dx: dx, dy: dy) else { return .reject }
+        return (isOpen ? dx < 0 : dx > 0) ? .commit : .reject
+    }
+
     /// 旧签名（WP0 占位）：保留给调用方，等价于首页 Stage 区、无排除、无禁用状态。
     public static func shouldBegin(startX: CGFloat, translation: CGSize, isOpen: Bool, inStageZone: Bool) -> Bool {
         shouldBegin(startX: startX, translation: translation, isOpen: isOpen, onHome: true, inStageZone: inStageZone)

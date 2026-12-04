@@ -51,6 +51,9 @@ struct MenuPanInstaller: UIViewRepresentable {
         // 一次拖动的状态
         private var openAtStart = false
         private var lastProgress: CGFloat = 0
+        /// The drag has travelled `slop` in the menu's direction (`MenuPanTargets.commitment`): only then does it write progress, put
+        /// the keyboard away and cancel the touch targets under the finger. Before that it is undecided and has no effect at all.
+        private var committed = false
         private let tick = UISelectionFeedbackGenerator()
 
         init(session: NoteSession) {
@@ -145,7 +148,6 @@ struct MenuPanInstaller: UIViewRepresentable {
         @objc func handle(_ g: UIPanGestureRecognizer) {
             guard let v = g.view else { return }
             let menu = session.menu
-            let tx = g.translation(in: v).x
             switch g.state {
             case .began:
                 #if DEBUG
@@ -153,23 +155,58 @@ struct MenuPanInstaller: UIViewRepresentable {
                 #endif
                 openAtStart = menu.isOpen
                 lastProgress = menu.progress
-                tick.prepare()
-                Self.resignKeyboard()
-                Self.cancelTouchTargets(under: g, in: v)
+                committed = false
+                advance(g, in: v)
             case .changed:
-                let vis = MenuPanTargets.visibleWidth(translation: tx, isOpen: openAtStart)
-                let p = vis / MenuPanTargets.panelWidth
-                if MenuPanTargets.crossedThreshold(from: lastProgress, to: p) { tick.selectionChanged() }
-                lastProgress = p
-                var t = Transaction(); t.disablesAnimations = true
-                withTransaction(t) { menu.progress = p }
+                advance(g, in: v)
             case .ended:
+                guard committed else { return }
+                committed = false
+                let tx = g.translation(in: v).x
                 let p = MenuPanTargets.progress(translation: tx, isOpen: openAtStart)
                 settle(open: MenuPanTargets.settlesOpen(progress: p, velocityX: g.velocity(in: v).x), velocityX: g.velocity(in: v).x)
             case .cancelled, .failed:
+                // An undecided or rejected drag wrote nothing, so there is nothing to put back.
+                guard committed else { return }
+                committed = false
                 settle(open: openAtStart, velocityX: 0)
             default: break
             }
+        }
+
+        /// Undecided until `slop`; then commit (side effects, then follow the finger 1:1) or reject (cancel with no side effects).
+        /// `shouldBegin` only read a direction from UIKit's first ~2 pt sample: a vertical scroll of a long answer that starts with a 2,1 pt
+        /// drift begins this recognizer, and it must not peek the panel, drop the keyboard or cancel the scroll's row taps (round 5 review).
+        private func advance(_ g: UIPanGestureRecognizer, in v: UIView) {
+            let t = g.translation(in: v)
+            if !committed {
+                switch MenuPanTargets.commitment(translation: CGSize(width: t.x, height: t.y), isOpen: openAtStart) {
+                case .undecided:
+                    return
+                case .reject:
+                    #if DEBUG
+                    MenuPanLog.log("reject t=\(Int(t.x)),\(Int(t.y))")
+                    #endif
+                    g.isEnabled = false      // -> .cancelled, ignored above: nothing was written
+                    g.isEnabled = true
+                    return
+                case .commit:
+                    #if DEBUG
+                    MenuPanLog.log("commit t=\(Int(t.x)),\(Int(t.y))")
+                    #endif
+                    committed = true
+                    tick.prepare()
+                    Self.resignKeyboard()
+                    Self.cancelTouchTargets(under: g, in: v)
+                }
+            }
+            let menu = session.menu
+            let vis = MenuPanTargets.visibleWidth(translation: t.x, isOpen: openAtStart)
+            let p = vis / MenuPanTargets.panelWidth
+            if MenuPanTargets.crossedThreshold(from: lastProgress, to: p) { tick.selectionChanged() }
+            lastProgress = p
+            var tr = Transaction(); tr.disablesAnimations = true
+            withTransaction(tr) { menu.progress = p }
         }
 
         /// 松手：`snappy` 弹簧（k420 c30）带着松手速度；减弱动效 = 150 ms 淡入淡出。
@@ -206,9 +243,10 @@ struct MenuPanInstaller: UIViewRepresentable {
             return false
         }
 
-        /// Once the menu drag has begun, the finger belongs to the menu: cancel whatever else was tracking it (a SwiftUI button under
-        /// the start point would otherwise still fire on lift, because this recognizer runs simultaneously with everything: a left swipe
-        /// that began and ended on a menu row closed the menu AND opened that page; a right swipe along the Trace row opened its Peek).
+        /// Once the menu drag has committed (`slop` in the menu direction), the finger belongs to the menu: cancel whatever else was
+        /// tracking it (a SwiftUI button under the start point would otherwise still fire on lift, because this recognizer runs
+        /// simultaneously with everything: a left swipe that began and ended on a menu row closed the menu AND opened that page; a right
+        /// swipe along the Trace row opened its Peek).
         /// Scroll views keep their pan (and pinch). Toggling `isEnabled` is UIKit's way to cancel a recognizer in flight; the one that
         /// matters in a scroll view is its delayed-touches recognizer, which still delivered the row's touch (measured with a log).
         static func cancelTouchTargets(under pan: UIPanGestureRecognizer, in view: UIView) {

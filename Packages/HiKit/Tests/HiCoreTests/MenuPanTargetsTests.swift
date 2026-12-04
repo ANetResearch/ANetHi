@@ -30,6 +30,25 @@ import Testing
         #expect(begin(startX: 200, dx: 7, dy: 3, stage: true))
     }
 
+    /// Round 5 review: the begin check reads a ~2 pt sample, so a begun drag commits only after `slop` of travel, by the whole travel.
+    @Test func commitmentWaitsForSlopThenDecidesByTheWholeTravel() {
+        func c(_ dx: CGFloat, _ dy: CGFloat, open: Bool = false) -> MenuPanTargets.Commitment {
+            MenuPanTargets.commitment(translation: CGSize(width: dx, height: dy), isOpen: open)
+        }
+        #expect(begin(startX: 200, dx: 2, dy: 1, stage: true))   // the drift sample that begins the recognizer...
+        #expect(c(2, 1) == .undecided)                            // ...does nothing yet
+        #expect(c(6, 7) == .undecided)
+        #expect(c(4, 12) == .reject)                              // a vertical scroll that started with a 3-4 pt rightward drift
+        #expect(c(3, -40) == .reject)
+        #expect(c(10, 0) == .commit)
+        #expect(c(9, 5) == .commit)                               // slow, slightly diagonal swipe still opens
+        #expect(c(8, 6) == .reject)                               // 8 < 1.5 × 6
+        #expect(c(-12, 0) == .reject)                             // closed: a left drag never opens
+        #expect(c(-12, 2, open: true) == .commit)
+        #expect(c(12, 0, open: true) == .reject)                  // open: rightward is not a close
+        #expect(c(-3, 30, open: true) == .reject)                 // vertical scroll of the open menu's list does not start the close
+    }
+
     @Test func openedPanelClosesWithLeftDragAnywhere() {
         #expect(begin(startX: 200, dx: -12, dy: 2, open: true, home: false))
         #expect(!begin(startX: 200, dx: 40, dy: 0, open: true))        // 打开时右拖只是橡皮筋

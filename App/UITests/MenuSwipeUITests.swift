@@ -110,7 +110,7 @@ final class MenuSwipeUITests: XCTestCase {
         XCTAssertTrue(((field.value as? String) ?? "").contains(zh ? "你好" : "hello"), "the draft survives: \(String(describing: field.value))")
     }
 
-    func testSwipeOverCardsOpensMenuWithoutTappingACard() {
+    func testSwipeOverCardsOpensMenuWithoutTappingACard() throws {
         launch(scene: "cards-home", fixture: "typical-day", extra: ["-HiCards", "fixture"])
         let card = app.buttons["home.card.1"]
         XCTAssertTrue(card.waitForExistence(timeout: 8))
@@ -118,7 +118,9 @@ final class MenuSwipeUITests: XCTestCase {
         drag((f.midX, f.midY), (w * 0.95, f.midY + 4))
         XCTAssertTrue(menuOpens(), "a swipe that starts on a card opens the menu (the shelf does not scroll sideways)")
         let probe = app.descendants(matching: .any)["home.cards.probe"]
-        if let v = probe.value as? String { XCTAssertTrue(v.contains("drawer=-"), "the card must not have been tapped: \(v)") }
+        XCTAssertTrue(probe.waitForExistence(timeout: 4), "card probe")
+        let v = try XCTUnwrap(probe.value as? String, "card probe value")
+        XCTAssertTrue(v.contains("drawer=-"), "the card must not have been tapped: \(v)")
         close()
     }
 
@@ -132,7 +134,44 @@ final class MenuSwipeUITests: XCTestCase {
         let f = row.frame
         drag((f.maxX - 20, f.midY), (f.minX + 6, f.midY))
         XCTAssertTrue(waitFor(3) { !self.menuRow.exists || !self.menuRow.isHittable }, "the menu closed")
-        XCTAssertTrue(app.textViews.firstMatch.waitForExistence(timeout: 4), "still on Home (the row did not fire)")
+        sleep(1)
+        let page = app.descendants(matching: .any)["page.destination"]
+        XCTAssertTrue(page.waitForExistence(timeout: 4), "page probe")
+        XCTAssertEqual(page.value as? String, "home", "still on Home: the row did not fire")
+    }
+
+    /// Round 5 review: UIKit asks the begin check once, on the first event after its own ~10 pt hysteresis, with the translation since
+    /// that point (logged: t = 2-3 pt), so finger jitter at that moment decides the direction. A vertical scroll whose finger wiggles
+    /// sideways just there begins the recognizer. Undecided until 10 pt more, it must then cancel itself with no effect: the keyboard
+    /// stays, no panel row ever mounts.
+    func testVerticalDragWithInitialRightDriftKeepsKeyboardAndMenuClosed() throws {
+        launch()
+        focusField()
+        app.typeText(zh ? "你好" : "hello")
+        let x = w * 0.5, y = h * 0.35
+        // Finger: up 8 pt, a sideways wiggle across the point where UIKit's hysteresis ends (10 pt from touch down), then straight up
+        // (scrolls the answer; it never moves toward the keyboard, so interactive dismissal is not involved).
+        let ok = TouchPath.drag([(CGPoint(x: x, y: y), 0), (CGPoint(x: x, y: y - 9), 0.15), (CGPoint(x: x + 8, y: y - 9), 0.17),
+                                 (CGPoint(x: x + 14, y: y - 9), 0.19), (CGPoint(x: x + 14, y: y - 30), 0.30),
+                                 (CGPoint(x: x + 14, y: y - 160), 0.60)])
+        guard ok else { throw XCTSkip("event synthesis classes unavailable in this Xcode") }
+        XCTAssertFalse(menuRow.exists, "no menu row mounted during the drag")
+        sleep(1)
+        XCTAssertFalse(menuRow.exists, "the menu stays closed")
+        XCTAssertTrue(keyboard.exists, "the keyboard stays")
+        let field = app.textViews.firstMatch
+        XCTAssertTrue(((field.value as? String) ?? "").contains(zh ? "你好" : "hello"), "the draft is untouched")
+    }
+
+    /// The same drift, then a real right swipe: still opens (the commit happens at 10 pt in the right direction).
+    func testDriftThenRightSwipeStillOpens() throws {
+        launch()
+        let x = w * 0.35, y = h * 0.4
+        let ok = TouchPath.drag([(CGPoint(x: x, y: y), 0), (CGPoint(x: x + 2, y: y + 1), 0.03), (CGPoint(x: x + 30, y: y + 4), 0.15),
+                                 (CGPoint(x: x + 200, y: y + 8), 0.4)])
+        guard ok else { throw XCTSkip("event synthesis classes unavailable in this Xcode") }
+        XCTAssertTrue(menuOpens(), "a right swipe opens the menu")
+        close()
     }
 
     /// A right swipe that starts and ends on the full-width Trace row opens the menu and not the Trace's Peek.
@@ -181,5 +220,46 @@ final class MenuSwipeUITests: XCTestCase {
         sleep(1)
         drag((w * 0.4, 160), (w * 0.95, 165))
         XCTAssertTrue(menuStaysClosed(), "a live text selection keeps the swipe")
+    }
+}
+
+/// A touch path with corners. XCUITest's public drag is a straight line, so a drift-then-scroll needs XCUIAutomation's own event
+/// synthesis (`XCPointerEventPath`, `XCSynthesizedEventRecord`), reached through the Objective-C runtime; test target only.
+/// Points are in screen coordinates (portrait), times in seconds from touch down.
+enum TouchPath {
+    static func drag(_ points: [(CGPoint, Double)]) -> Bool {
+        guard points.count >= 2, let pathClass = NSClassFromString("XCPointerEventPath"),
+              let recordClass = NSClassFromString("XCSynthesizedEventRecord") else { return false }
+        typealias Alloc = @convention(c) (AnyClass, Selector) -> AnyObject
+        typealias InitTouch = @convention(c) (AnyObject, Selector, CGPoint, Double) -> AnyObject
+        typealias Move = @convention(c) (AnyObject, Selector, CGPoint, Double) -> Void
+        typealias Lift = @convention(c) (AnyObject, Selector, Double) -> Void
+        typealias InitRecord = @convention(c) (AnyObject, Selector, NSString, Int) -> AnyObject
+        typealias Add = @convention(c) (AnyObject, Selector, AnyObject) -> Void
+        typealias Synthesize = @convention(c) (AnyObject, Selector, UnsafeMutablePointer<NSError?>?) -> Bool
+        func imp(_ o: AnyObject, _ sel: Selector) -> IMP? {
+            guard let o = o as? NSObject, o.responds(to: sel) else { return nil }
+            return o.method(for: sel)
+        }
+        // `+alloc` returns +1 and `-init…` consumes it; the bridged signatures below treat both as +0, which only leaks (fine in a test).
+        func alloc(_ c: AnyClass) -> AnyObject? {
+            let sel = NSSelectorFromString("alloc")
+            guard let meta = object_getClass(c), let f = class_getMethodImplementation(meta, sel) else { return nil }
+            return unsafeBitCast(f, to: Alloc.self)(c, sel)
+        }
+        let sInitTouch = NSSelectorFromString("initForTouchAtPoint:offset:"), sMove = NSSelectorFromString("moveToPoint:atOffset:")
+        let sLift = NSSelectorFromString("liftUpAtOffset:"), sInitRecord = NSSelectorFromString("initWithName:interfaceOrientation:")
+        let sAdd = NSSelectorFromString("addPointerEventPath:"), sSynth = NSSelectorFromString("synthesizeWithError:")
+        guard let rawPath = alloc(pathClass), let fInitTouch = imp(rawPath, sInitTouch) else { return false }
+        let path = unsafeBitCast(fInitTouch, to: InitTouch.self)(rawPath, sInitTouch, points[0].0, points[0].1)
+        guard let fMove = imp(path, sMove), let fLift = imp(path, sLift) else { return false }
+        for (p, t) in points.dropFirst() { unsafeBitCast(fMove, to: Move.self)(path, sMove, p, t) }
+        unsafeBitCast(fLift, to: Lift.self)(path, sLift, (points.last?.1 ?? 0) + 0.02)
+        guard let rawRecord = alloc(recordClass), let fInitRecord = imp(rawRecord, sInitRecord) else { return false }
+        let record = unsafeBitCast(fInitRecord, to: InitRecord.self)(rawRecord, sInitRecord, "drift" as NSString, 1)
+        guard let fAdd = imp(record, sAdd), let fSynth = imp(record, sSynth) else { return false }
+        unsafeBitCast(fAdd, to: Add.self)(record, sAdd, path)
+        var error: NSError?
+        return unsafeBitCast(fSynth, to: Synthesize.self)(record, sSynth, &error)
     }
 }
