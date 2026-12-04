@@ -13,7 +13,8 @@ App Group 标识符苹果没有提供 API，需在 developer.apple.com 手动创
     其余三个描述文件因为能力变了，也会重建。
   - 分发（App Store / TestFlight）描述文件不在这个脚本里。
 
-用法：python3 asc_provision.py [--app-groups] [--no-push]
+用法：python3 asc_provision.py [--app-groups] [--no-push] [--register NAME UDID]
+  --register    先注册一台设备（已注册则跳过），再生成包含它的描述文件
   --app-groups  在所有 App ID 上开启 APP_GROUPS（组本身要先在 developer.apple.com 手动关联）
   --no-push     不开启 PUSH_NOTIFICATIONS
 环境变量：ASC_KEY_ID ASC_ISSUER_ID ASC_KEY_PATH
@@ -109,6 +110,15 @@ def main():
     certs = [c for c in call("GET", "certificates?filter[certificateType]=DEVELOPMENT,IOS_DEVELOPMENT&limit=50")["data"]]
     if not certs:
         raise SystemExit("没有开发证书：先跑一次 xcodebuild -allowProvisioningUpdates（会自动创建 'Apple Development: Created via API'）")
+    if "--register" in sys.argv:
+        i = sys.argv.index("--register")
+        dname, udid = sys.argv[i + 1], sys.argv[i + 2]
+        known = call("GET", f"devices?filter[udid]={udid}&limit=5")["data"]
+        if known:
+            print("device already registered:", known[0]["attributes"]["name"], known[0]["attributes"]["status"])
+        else:
+            call("POST", "devices", {"data": {"type": "devices", "attributes": {"name": dname, "udid": udid, "platform": "IOS"}}})
+            print("registered device", dname)
     devices = [d for d in call("GET", "devices?filter[platform]=IOS&filter[status]=ENABLED&limit=200")["data"]]
     print("certs:", [c["attributes"]["name"] for c in certs], "devices:", [d["attributes"]["name"] for d in devices])
     os.makedirs(PROFILE_DIR, exist_ok=True)
