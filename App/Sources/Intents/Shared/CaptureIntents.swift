@@ -52,6 +52,22 @@ struct StopVoiceCaptureIntent: LiveActivityIntent {
     }
 }
 
+/// "Ask Hi / 问 Hi" (doc 20 section 3; round 5): the Action Button's entry, also the Control, Back Tap (through Shortcuts) and
+/// Siri. Opens Hi straight into listening: the app comes to the front (Face ID first when locked: starting the mic from the Lock
+/// Screen is not available to third-party apps) and the microphone starts in `perform`, before Home has drawn. Run again while
+/// listening (the second press) = end it. What was said goes through the normal router.
+struct ListenIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask Hi"
+    static let description = IntentDescription("Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking.")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let listen = HiRuntime.shared.listen { await listen() } else { HiRuntime.shared.pendingRoute = "listen" }
+        return .result()
+    }
+}
+
 /// 控制中心「快速写」：打开 Hi，键盘聚焦（§10.1）。
 struct OpenHiNoteIntent: AppIntent {
     static let title: LocalizedStringResource = "Hi quick note"

@@ -120,4 +120,20 @@ import Testing
         _ = m.handle(.touchUp(at: 0.1)); #expect(m.disablesPager)
         _ = m.handle(.donePressed); #expect(!m.disablesPager)
     }
+
+    /// Action Button / "Ask Hi" / a Control started the engine: Home adopts it as locked, then Done / Stop / Discard work as usual.
+    @Test func externalStartIsAdoptedAsLocked() {
+        var m = MicGesture()
+        #expect(m.handle(.externalStart).isEmpty)
+        #expect(m.state == .locked(armed: false) && m.isRecording && m.showsStop)
+        #expect(m.handle(.donePressed) == [.stopAndSave(offerUndo: false), .haptic(.success)])
+        #expect(m.state == .idle)
+        // A finger already down on the mic when the button is pressed: adopted too (no second recording).
+        _ = m.handle(.touchDown(at: 0))
+        #expect(m.handle(.externalStart).isEmpty && m.state == .locked(armed: false))
+        #expect(m.handle(.discardPressed) == [.discardRecording, .haptic(.light)])
+        // Already recording: ignored.
+        _ = drive(&m, [.touchDown(at: 1), .touchUp(at: 1.1)])
+        #expect(m.handle(.externalStart).isEmpty && m.state == .locked(armed: false))
+    }
 }

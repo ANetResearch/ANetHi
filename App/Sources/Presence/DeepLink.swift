@@ -7,11 +7,14 @@ nonisolated enum AppDeepLink: Equatable {
     case run(String)
     /// Focus the input field.
     case note
+    /// "Ask Hi": start listening, or end it (`anethi://listen`; the same as the Action Button's intent).
+    case listen
 
     static func parse(_ url: URL) -> AppDeepLink? {
         guard let scheme = url.scheme?.lowercased(), scheme == "hi" || scheme == "anethi" else { return nil }
         switch url.host?.lowercased() {
         case "note": return .note
+        case "listen": return .listen
         case "run":
             // `hi://run/<id>`; the id is whatever the kernel calls the run, percent-decoded by `pathComponents`.
             let id = url.pathComponents.dropFirst().first(where: { $0 != "/" }) ?? ""
@@ -33,6 +36,7 @@ extension AppModel {
     func open(_ link: AppDeepLink) {
         switch link {
         case .note: focusInputToken += 1
+        case .listen: Task { await listen.press() }
         case .run(let id): openRun(id)
         }
     }

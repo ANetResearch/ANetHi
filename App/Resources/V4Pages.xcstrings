@@ -2347,6 +2347,74 @@
         }
       }
     },
+    "set.action" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Action Button"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "操作按钮"
+          }
+        }
+      }
+    },
+    "set.action.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings > Action Button > Controls > ANet Hi > Ask Hi. One press and Hi is listening; press again to finish."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置 › 操作按钮 › 控制 › ANet Hi › 问 Hi。按一下 Hi 就在听，再按一下结束。"
+          }
+        }
+      }
+    },
+    "set.action.ok" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Works"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已可用"
+          }
+        }
+      }
+    },
+    "set.action.untried" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not tried yet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "还没试过"
+          }
+        }
+      }
+    },
     "set.backup" : {
       "extractionState" : "manual",
       "localizations" : {

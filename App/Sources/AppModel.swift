@@ -53,6 +53,8 @@ final class AppModel {
     let privacy = PrivacyEngine(directory: HiPaths.privacyModelDirectory())
     private(set) var privacyState: PrivacyEngine.State = .missing
     let voice = VoiceRecorder()
+    /// "Ask Hi": open straight into listening (Action Button, Control, Back Tap, Siri, `anethi://listen`). Round 5.
+    @ObservationIgnored lazy var listen = ListenCapture(model: self)
     let showTell = ShowAndTell()
     let screenshots: ScreenshotIngestor
 
@@ -79,7 +81,7 @@ final class AppModel {
         noteStore = NoteStore(vault: vault)
         wireNoteStore()
         CommandBootstrap.start(model: self)
-        voice.onFinished = { [weak self] item in self?.didCapture(item) }
+        voice.onFinished = { [weak self] item in self?.didCapture(item); self?.listen.voiceFinished(item) }
         voice.onAnnotate = { [weak self] id, text in self?.noteStore.annotate(id, text: text) }
         voice.onChange = { [weak self] in self?.noteStore.refreshTail() }
         // UX v3 §11：实时字幕开关（设置）与可选的 SmartFix（默认关）。
@@ -90,6 +92,8 @@ final class AppModel {
         showTell.onNotice = { [weak self] text in self?.lastNotice = text }
         showTell.onError = { [weak self] msg in self?.lastError = msg }
         installRuntime()
+        // Round 5: lost in the UX v3 integration (OnboardingSlips.register set it); without it no permission mark was ever written.
+        PermissionCoordinator.shared.model = self
         rebuildBrain()
         privacyState = privacy.state
         IntentEngine.shared.start()      // Jev 意图模型：后台编译 / 加载；就绪前 IntentEngine.shared.decider 用规则
@@ -152,6 +156,7 @@ final class AppModel {
             try await self.voice.start(entry: source == .app ? .hiInput : .control, vault: self.vault)
         }
         rt.stopVoice = { [weak self] in await self?.voice.stop() }
+        rt.listen = { [weak self] in await self?.listen.press() }
         rt.decideApproval = { [weak self] id, allow in
             guard let hub = self?.commandCenter as? CommandHub else { return false }
             // 远程表面：只允许一次；高风险由指令中心以 needsHold 拒绝（LA 上本来就没有按钮）。
@@ -201,6 +206,7 @@ final class AppModel {
             switch route {
             case "tell": showTell.start(vault: vault)
             case "note": focusInputToken += 1
+            case "listen": Task { await listen.press() }
             default:
                 // V4：ask:<q> → 首页发问；approval:<id> → 回首页（批准在 Stage 里）。
                 if route.hasPrefix("ask:") { pendingShellRoute = .ask(String(route.dropFirst(4))) }

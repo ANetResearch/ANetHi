@@ -1090,6 +1090,23 @@
         }
       }
     },
+    "In Shortcuts, add Ask Hi. Then Settings > Accessibility > Touch > Back Tap > Double Tap > Ask Hi": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In Shortcuts, add Ask Hi. Then Settings > Accessibility > Touch > Back Tap > Double Tap > Ask Hi"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“快捷指令”里添加“问 Hi”，然后：设置 › 辅助功能 › 触控 › 轻点背面 › 轻点两下 › 问 Hi"
+          }
+        }
+      }
+    },
     "Keyboard": {
       "extractionState": "manual",
       "localizations": {

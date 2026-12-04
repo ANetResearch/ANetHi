@@ -25,6 +25,7 @@ final class StageDriver {
     private var recordingEntryID: String?
     private var lastIdentity = ""
     private var micNoticeShown = false
+    private var micDeniedTick = 0
     private var traceFrozen = false
     private var shownRunID: String?
     private var shownChatID: String?
@@ -62,6 +63,7 @@ final class StageDriver {
             _ = stage.requestedClear
             _ = stage.requestedApprovalFocus
             _ = session.notice
+            _ = session.micDeniedTick
             _ = session.greeting
             _ = session.isPaired
             _ = stage.localDecisions
@@ -397,6 +399,9 @@ final class StageDriver {
                 knownMarks.insert(s.id); denied = true
             }
         }
+        // Every press while the mic is off says so again (round 5): before, the line appeared once per launch and later presses
+        // looked like a dead button.
+        if session.micDeniedTick != micDeniedTick { micDeniedTick = session.micDeniedTick; micNoticeShown = false; denied = denied || micDeniedTick > 0 }
         if denied, !micNoticeShown {
             micNoticeShown = true
             apply(.notice(Self.micNotice))

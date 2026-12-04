@@ -44,8 +44,9 @@ struct SaveToHiIntent: AppIntent {
 }
 
 /// `问 Hi`：问题 → mono 短答 + `在 Hi 里查看`。走 App 内同一条问答管线（本地检索 + 脱敏，原文不外发）。
+/// Round 5: titled "Ask Hi a question" so it does not collide with "Ask Hi" (`ListenIntent`, the Action Button's listening entry).
 struct AskHiIntent: AppIntent {
-    static let title: LocalizedStringResource = "Ask Hi"
+    static let title: LocalizedStringResource = "Ask Hi a question"
     static let description = IntentDescription("Ask a question about your memories. Your raw text never leaves this phone unredacted.")
     static var supportedModes: IntentModes { .background }
 
@@ -109,9 +110,13 @@ struct HiShortcuts: AppShortcutsProvider {
         AppShortcut(intent: StartVoiceCaptureIntent(),
                     phrases: ["Record with \(.applicationName)", "\(.applicationName) record"],
                     shortTitle: "Record with Hi", systemImageName: "waveform")
+        // "Ask Hi / 问 Hi" first: the listening entry (Action Button, Back Tap through Shortcuts, Siri). Round 5.
+        AppShortcut(intent: ListenIntent(),
+                    phrases: ["Ask \(.applicationName)", "Note with \(.applicationName)"],
+                    shortTitle: "Ask Hi", systemImageName: "mic")
         AppShortcut(intent: AskHiIntent(),
-                    phrases: ["Ask \(.applicationName)", "Ask \(.applicationName) a question"],
-                    shortTitle: "Ask Hi", systemImageName: "bubble.left")
+                    phrases: ["Ask \(.applicationName) a question"],
+                    shortTitle: "Ask a question", systemImageName: "bubble.left")
         AppShortcut(intent: SaveToHiIntent(),
                     phrases: ["Save to \(.applicationName)"],
                     shortTitle: "Save to Hi", systemImageName: "tray.and.arrow.down")

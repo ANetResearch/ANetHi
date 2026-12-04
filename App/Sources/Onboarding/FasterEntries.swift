@@ -21,7 +21,7 @@ enum FasterEntry: String, CaseIterable, Identifiable {
         switch self {
         case .controls: L("Control Center, then Add a Control, then ANet Hi")
         case .screenshots: L("Photos access, read-only")
-        case .backTap: L("Settings, Accessibility, Touch, Back Tap, then the Record shortcut")
+        case .backTap: L("In Shortcuts, add Ask Hi. Then Settings > Accessibility > Touch > Back Tap > Double Tap > Ask Hi")
         }
     }
     var checkable: Bool { self != .backTap }

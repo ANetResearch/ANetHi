@@ -109,6 +109,9 @@ final class VoiceRecorder {
         self.vault = vault
         self.entry = entry
         isLocked = locked
+        #if DEBUG
+        if Self.fakeMic { try fakeStart(); return }
+        #endif
 
         let session = AVAudioSession.sharedInstance()
         try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP])
@@ -227,7 +230,10 @@ final class VoiceRecorder {
     func cancel() {
         guard isRecording, let id = currentID else { return }
         #if DEBUG
-        if isFake { teardown(); Task { await endActivity() }; onChange?(); return }
+        if isFake {
+            if Self.fakeMic { try? vault?.delete(id: id) }
+            teardown(); Task { await endActivity() }; onChange?(); return
+        }
         #endif
         let url = fileURL
         stopEngine()
@@ -252,6 +258,9 @@ final class VoiceRecorder {
     }
 
     private func teardown() {
+        #if DEBUG
+        if Self.fakeMic { isFake = false }
+        #endif
         isRecording = false; isLocked = false
         engine = nil; pipeline = nil; fileURL = nil; currentID = nil; startedAt = nil; level = 0
         liveTask?.cancel(); liveTask = nil
@@ -287,10 +296,20 @@ final class VoiceRecorder {
     /// 结束当前段并保存。`.segment`：不拆会话，立刻续开下一段。
     /// 顺序（§11.1）：removeTap -> engine.stop -> 实时收尾（finalize，通常 < 1 s，最多等 3 s）-> 关文件 -> importFile -> 转写。
     private func finish(reason: EndReason) async {
-        guard isRecording, let fileURL, let id = currentID, let vault else { return }
         #if DEBUG
-        if isFake { teardown(); await endActivity(); onChange?(); return }
+        if isFake, isRecording, let id = currentID, let vault {
+            teardown()
+            if Self.fakeMic, var item = try? vault.get(id: id) {
+                // Saved, then "transcribed": the silent fake mic heard nothing (`-HiListenSay` supplies words downstream).
+                onFinished?(item)
+                item.status = .ready
+                try? vault.upsert(item)
+                onFinished?(item)
+            }
+            await endActivity(); onChange?(); return
+        }
         #endif
+        guard isRecording, let fileURL, let id = currentID, let vault else { return }
         let started = startedAt ?? Date()
         let continuing = reason == .segment
         stopEngine()
@@ -477,6 +496,28 @@ extension VoiceRecorder {
         level = 0.55
     }
     func debugFeed(_ t: StableText) { liveText = t }
+
+    /// `-HiFakeMic`: the real permission prompt and the real voice memory, but no audio engine. The CI simulator is driven over
+    /// SSH, where macOS never grants the Simulator the Mac's microphone: `AVAudioEngine.inputNode` then aborts the app inside
+    /// AURemoteIO (RPC timeout), so VoiceUITests use this. Real audio is checked on the phone (round 5 device checks).
+    static var fakeMic: Bool { ProcessInfo.processInfo.arguments.contains("-HiFakeMic") }
+
+    fileprivate func fakeStart() throws {
+        guard let vault else { throw RecError.startFailed }
+        var item = MemoryItem(kind: .voice, capturedAt: Date(), entry: entry, status: .processing)
+        item.title = String(localized: "Voice", bundle: .main.hi, locale: .hi, comment: "Default title of a voice memory while recording")
+        try vault.upsert(item)
+        isFake = true
+        currentID = item.id
+        startedAt = Date()
+        isRecording = true
+        recordingLanguage = SpeechLanguage.current
+        liveText = StableText()
+        liveStatus = .running
+        level = 0
+        log.info("voice recording started (fake mic) entry=\(self.entry.rawValue)")
+        onChange?()
+    }
     func debugSetLevel(_ l: Float) { level = l }
     func debugSetLive(_ s: LiveStatus) { liveStatus = s }
 }

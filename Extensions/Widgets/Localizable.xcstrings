@@ -1700,6 +1700,57 @@
           }
         }
       }
+    },
+    "Ask Hi a question" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ask Hi a question"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "问一下 Hi"
+          }
+        }
+      }
+    },
+    "Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 ANet Hi 直接开始听。再按一次结束；你说完了，Hi 也会自己停。"
+          }
+        }
+      }
+    },
+    "Open ANet Hi and start listening. Press again to finish." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open ANet Hi and start listening. Press again to finish."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开 ANet Hi 直接开始听。再按一次结束。"
+          }
+        }
+      }
     }
   },
   "version" : "1.0"

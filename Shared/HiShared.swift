@@ -52,6 +52,8 @@ final class HiRuntime {
     static let shared = HiRuntime()
     var startVoice: (@MainActor (MemoryEntrySource) async throws -> Void)?
     var stopVoice: (@MainActor () async -> Void)?
+    /// "Ask Hi" (Action Button / Control / Back Tap / Siri): listening starts, or (while listening) ends. Round 5.
+    var listen: (@MainActor () async -> Void)?
     var ingestScreenshots: (@MainActor () async throws -> Int)?
     /// 远程表面（锁屏 / LA）上的审批：`allow == true` 仅「允许一次」，高风险由指令中心拒绝（needsHold）。
     var decideApproval: (@MainActor (_ id: String, _ allow: Bool) async -> Bool)?
@@ -75,6 +77,7 @@ enum HiShared {
     static var defaults: UserDefaults? { UserDefaults(suiteName: HiPaths.appGroup) }
     static let recordKind = "chat.anet.hi.control.record"
     static let lockKind = "chat.anet.hi.control.lock"
+    static let listenKind = "chat.anet.hi.control.listen"
 
     /// 录音开始时间；nil = 未在录。
     static var recordingSince: Date? {

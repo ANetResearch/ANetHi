@@ -186,7 +186,7 @@ struct V3DebugHooks: ViewModifier {
             Color.clear.frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("debug.counts")
-                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1)")
+                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1) listen=\(session.model.listen.activeID == nil ? "off" : "on") end=\(session.model.listen.lastEnd?.rawValue ?? "-")")
                 .allowsHitTesting(false)
         }
         .task {

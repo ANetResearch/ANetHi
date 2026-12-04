@@ -82,19 +82,35 @@ extension NoteSession {
         }
     }
 
-    /// 首次用到麦克风：页内先出权限话轮（`perm.mic`），点 `Allow` 才弹系统框；被拒则留 `Open Settings`（§4.10）。
+    /// Granted: record. Never asked: the system prompt at once (spec 5.7), then a locked recording on Allow. Off (denied, or
+    /// restricted by Screen Time / a profile, which the system reports as denied): the honest line + Open Settings on the Stage,
+    /// on every press (round 5, docs/design/ux-v4/32-round5.md).
     private func startVoiceGated(locked: Bool) {
-        if AVAudioApplication.shared.recordPermission == .granted { startVoice(locked: locked); return }
-        perform(mic.handle(.externalStop))
-        holdTask?.cancel()
-        HiHaptics.impactLight()
-        PermissionCoordinator.shared.gate(.mic) { [weak self] in
-            // 授权后按「轻点锁定」开始录音。
-            guard let self else { return }
-            let t = self.uptime()
-            self.perform(self.mic.handle(.touchDown(at: t)))
-            self.perform(self.mic.handle(.touchUp(at: t + 0.01)))
+        switch AVAudioApplication.shared.recordPermission {
+        case .granted:
+            startVoice(locked: locked)
+        case .denied:
+            holdTask?.cancel()
+            perform(mic.handle(.startFailed))
+            micDenied()
+        default:
+            perform(mic.handle(.externalStop))
+            holdTask?.cancel()
+            HiHaptics.impactLight()
+            PermissionCoordinator.shared.gate(.mic, onDenied: { [weak self] in self?.micDenied() }) { [weak self] in
+                // Allowed: start as a tap (locked); the finger is long gone by the time the prompt is answered.
+                guard let self, !self.model.voice.isRecording else { return }
+                let t = self.uptime()
+                self.perform(self.mic.handle(.touchDown(at: t)))
+                self.perform(self.mic.handle(.touchUp(at: t + 0.01)))
+            }
         }
+    }
+
+    /// The microphone is off for Hi: one honest line and Open Settings on the Stage (StageDriver.micNotice), every time.
+    func micDenied() {
+        micDeniedTick += 1
+        say(.micDenied, seconds: 6)
     }
 
     private func startVoice(locked: Bool) {
@@ -109,7 +125,7 @@ extension NoteSession {
                 self.requestScroll("bottom", anchor: .bottom, animated: true)
             } catch {
                 self.perform(self.mic.handle(.startFailed))
-                if case VoiceRecorder.RecError.micDenied = error { self.say(.micDenied); PermissionCoordinator.shared.gate(.mic) {} }
+                if case VoiceRecorder.RecError.micDenied = error { self.micDenied() }
                 else if case VoiceRecorder.RecError.noSpace = error { self.say(.noSpace) }
                 else { self.say(.voiceStartFailed) }
             }
@@ -143,6 +159,7 @@ extension NoteSession {
         Task { [weak self] in
             guard let self else { return }
             await self.startTask?.value       // 先等启动完成：启动中按丢弃时 id 此刻才有
+            self.model.listen.abandon()       // an "Ask Hi" capture thrown away: nothing is routed
             let id = self.model.voice.currentID
             self.discardedVoiceID = id
             await self.model.voice.stop()
@@ -169,6 +186,8 @@ extension NoteSession {
     /// 采集引擎侧状态变化（来电、路由丢失、Show & Tell 起止）。由 `observeEngine()` 自动调用。
     func engineChanged() {
         if mic.isRecording, !voiceStartPending, !model.voice.isRecording { perform(mic.handle(.interrupted)) }
+        // Started from outside the mic ("Ask Hi" / a Control / a deep link): Home shows it as a locked recording.
+        else if !mic.isRecording, !voiceStartPending, model.voice.isRecording { holdTask?.cancel(); perform(mic.handle(.externalStart)) }
         // AppModel 的非错误提示 / 错误 / 「快速写」入口 -> 会话（v2 在 NoteScreen 里做，v3 由会话自己做）。
         if let n = model.lastNotice { model.lastNotice = nil; say(.text(n)) }
         if let e = model.lastError { model.lastError = nil; say(.text(e)) }

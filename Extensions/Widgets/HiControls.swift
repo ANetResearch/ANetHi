@@ -29,6 +29,20 @@ struct RecordControl: ControlWidget {
     }
 }
 
+/// Ask Hi / 问 Hi (round 5): the Action Button's control (Settings > Action Button > Controls > ANet Hi > Ask Hi), also usable in
+/// Control Center and on the Lock Screen. Opens Hi straight into listening; pressing again ends it.
+struct AskHiControl: ControlWidget {
+    var body: some ControlWidgetConfiguration {
+        StaticControlConfiguration(kind: HiShared.listenKind) {
+            ControlWidgetButton(action: ListenIntent()) {
+                Label(hl("Ask Hi"), image: "hi.mic")
+            }
+        }
+        .displayName("Ask Hi")
+        .description("Open ANet Hi and start listening. Press again to finish.")
+    }
+}
+
 /// 讲给 Hi：打开 Hi 的 Show & Tell。
 struct TellControl: ControlWidget {
     var body: some ControlWidgetConfiguration {

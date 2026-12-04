@@ -188,11 +188,24 @@ struct AppSettingsPage: View {
             SettingsSwitch(label: V4.pages("set.live"), description: V4.pages("set.live.d"), isOn: flag(.liveCaptions))
             ShSeparator()
             SettingsSwitch(label: V4.pages("set.smart"), description: V4.pages("set.smart.d"), isOn: flag(.smartFix))
+            if DeviceTraits.hasActionButton {
+                ShSeparator()
+                actionButtonRow
+            }
             ForEach(FasterEntry.allCases) { e in
                 ShSeparator()
                 fasterRow(e)
             }
         }
+    }
+
+    /// Round 5 (doc 20 section 3): one step to put "Ask Hi" on the Action Button, and whether a press has reached Hi yet
+    /// (the check is honest: it turns on only after the intent really ran on this phone).
+    private var actionButtonRow: some View {
+        SettingsRow(V4.pages("set.action"), description: V4.pages("set.action.d")) {
+            SettingsValue(ListenCapture.hasRun ? V4.pages("set.action.ok") : V4.pages("set.action.untried"))
+        }
+        .accessibilityIdentifier("settings.actionButton")
     }
 
     @ViewBuilder private func fasterRow(_ e: FasterEntry) -> some View {
