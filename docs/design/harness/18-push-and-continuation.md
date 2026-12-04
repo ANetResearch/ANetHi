@@ -369,6 +369,12 @@ Not verified (and why):
   - The script now writes backups there.
 - **Network note.** From the Linux dev box (Ink93), about 40% of HTTPS POSTs to hub.agentnetwork.org.cn time out, to the hub's own endpoints as well as /push/. This is the same path loss that breaks SSH key exchange from that box. Requests from emax itself are instant. This is not a relay fault.
 - **Rollback.** `bash /root/anet-push-deploy/install.sh rollback` (add `--purge` to remove the state and the user).
+- **2026-12-04, lead. Redeployed from harness/resident-node `a53a102`** (p2b/push merged: 512-character Live Activity token, `[wake, alert]` with `content-available`, refusals held).
+  - Built locally: `go test -race ./...` and `scripts/e2e.sh` pass.
+  - `install.sh install /root/anet-push-deploy/anet-push.p2b`: the env file was kept, and the previous binary is at `/opt/anet-push/bin/anet-push.prev`. Deploy files and units are unchanged since the first deploy.
+  - `systemctl restart anet-push-tap anet-push`: both active, log line `anet-push p2b-a53a102 listening`.
+  - `/push/healthz` ok (watcher ok) locally and from outside; hub `/healthz` 200; unsigned register 401.
+  - Rollback: `install -m 0755 /opt/anet-push/bin/anet-push.prev /opt/anet-push/bin/anet-push && systemctl restart anet-push`.
 
 ## 10. iOS client as built (phase 2, branch p2/pushc)
 
@@ -460,4 +466,4 @@ Steps (on Ink93; the Mac does the work):
 5. `scripts/mac.sh run-device`. On the phone: Settings > Network > switch the node on (Release-like builds join the default hub; a DEBUG build needs the hub typed or an invite), Background > "Wake this phone when messages arrive" on. `scripts/mac.sh log-device 60` shows `PUSH push registered token=xxxxxxxx env=sandbox topics=wake`; `curl https://hub.agentnetwork.org.cn/push/healthz` keeps `ok`.
 6. First device proof of the two things the simulator cannot show: from a paired computer send the phone a task with the app in the background: the relay's `sent` count on healthz rises and `log-device` (a DEBUG build's console) shows `PUSH remote notification received wake=true state=2` then `PUSH wake answered newData background=true`. Turn "Remind me" on, background the app, send again: the banner names the computer ("Office computer / Sent you a task"); the extension's own line `notify result opened 1` is in Console.app (device, subsystem `chat.anet.hi`, category `notify`), not in `log-device`, which follows the app process only. Repeat once with the phone locked (after first unlock).
 7. Do not build Release with these development profiles: Release sets `aps-environment production` and the signature fails against a development profile. TestFlight / App Store need four App Store profiles (same entitlements, `aps-environment production`); not covered by `asc_provision.py`. No APNs certificate is needed anywhere: the relay uses the token key 978FU6A8JH for both environments.
-8. Redeploy the relay from this branch (section 7.2 step 2-3) to get items 2 and 3 of 10.3 on production: until then a phone with reminders on gets alerts without `content-available`, and a push-to-start token above 200 characters is dropped by the app's fallback (the wake still registers).
+8. **Done 2026-12-04** (deployment log). Redeploy the relay from this branch (section 7.2 step 2-3) to get items 2 and 3 of 10.3 on production: until then a phone with reminders on gets alerts without `content-available`, and a push-to-start token above 200 characters is dropped by the app's fallback (the wake still registers).

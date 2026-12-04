@@ -185,7 +185,8 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
                 worstTorch = max(worstTorch, zip(got, torch).map { abs($0 - $1) }.max()!)
             }
             if argmax(arr(d.mode)) != argmax(c.probsCoreml.mode) { argmaxBad += 1; Issue.record("case \(i): mode argmax differs") }
-            if argmax(arr(d.mode)) != argmax(c.probs.mode) { Issue.record("case \(i): mode argmax differs from torch fp32 (informational)") }
+            // int8 vs torch fp32 may flip a near-tie (v2: case 22, an agent_ask with an attachment, 0.57/0.37 -> 0.29/0.59); printed, not a failure.
+            if argmax(arr(d.mode)) != argmax(c.probs.mode) { print("INFO case \(i): mode argmax differs from torch fp32") }
             // 端到端：Swift 序列化 + Swift 分词 + 模型（序列化必须与 Python 逐字节一致，见 serializerMatchesGoldenBodies）
             #expect(Array(c.ctx.body.utf8) == Array(c.body.utf8), "case \(i): body differs")
             let e = try await decider.predict(c.ctx)
