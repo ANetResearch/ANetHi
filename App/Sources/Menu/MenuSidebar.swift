@@ -19,7 +19,9 @@ struct MenuSidebar: View {
 
     @ViewBuilder private var content: some View {
         ShSidebarHeader {
-            // 品牌标：只留字（规格 10.3.7「或移除」）。红点在本 App 里只表示「等你处理」，品牌处不再用，免得被读成未读。
+            // 品牌标（round 5, doc 32 motion c）：官方 ANet smiley（28 pt 全标，浅色底用浅脸、深色模式用深脸）+ `Hi`。
+            // 红色只在标里（品牌，不是提醒）；红点在本 App 里只表示「等你处理」，品牌处没有单独的红点。HStack 间距 8 >= 留白 7。
+            AnetSmiley(size: HiStageMark.size, face: .auto, clearSpace: false).accessibilityHidden(true)
             Text(V4.menu("brand")).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground)
             Spacer(minLength: 0)
             ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) { newNote() }
@@ -167,7 +169,9 @@ private struct MenuReveal: ViewModifier {
         content
             .opacity(shown || menu.revealed || reduce ? 1 : 0)
             .offset(y: shown || menu.revealed || reduce ? 0 : Motion.td.d12)
-            .onChange(of: open) { _, o in
+            // `initial: true`: the panel is mounted only once the menu starts to show, and a quick swipe can already be past 0.02 on
+            // the first frame it exists; without it the rows stayed invisible for the whole first open (found by MenuSwipeUITests).
+            .onChange(of: open, initial: true) { _, o in
                 guard o, !menu.revealed else { return }
                 withAnimation(Motion.td.smoothOut(Motion.td.verySlow).delay(Double(index) * Motion.td.stagger)) { shown = true }
                 if index == MenuReveal.last { Task { @MainActor in try? await Task.sleep(for: .seconds(1)); menu.revealed = true } }

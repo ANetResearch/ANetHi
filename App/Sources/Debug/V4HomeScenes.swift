@@ -57,6 +57,7 @@ enum V4HomeScenes {
 
     @MainActor static func register() {
         CardScenes.register()         // watercolor cards (doc 31, 6.2): installs the -HiCards fixture store, registers cards-* scenes
+        MotionScenes.register()       // round 5 motion evidence: timed focus / blur (doc 32)
         DebugScenes.registerGallery(name: "marker-spike") { _ in AnyView(MarkerSpike()) }
         ImeSelfTest.register()
 

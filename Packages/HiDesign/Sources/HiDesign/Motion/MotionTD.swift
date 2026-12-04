@@ -23,6 +23,10 @@ public extension Motion {
         public static func bounceStrong(_ d: Double = medium) -> Animation { .timingCurve(0.34, 3.85, 0.64, 1, duration: d) }
         /// cubic-bezier(0.42, 0, 0.58, 1)（CSS ease-in-out）
         public static func easeInOut(_ d: Double = fast) -> Animation { .timingCurve(0.42, 0, 0.58, 1, duration: d) }
+        /// Native SwiftUI spring for layout that moves on its own (not with the keyboard): the composer growing to two rows when the
+        /// first character or a recording arrives (doc 32, motion). Critically damped, no bounce,
+        /// 350 ms perceived duration: the system `.smooth` spring, so an interrupted move keeps its velocity instead of restarting.
+        public static let layout: Animation = .smooth(duration: 0.35)
         /// Plus-menu morph 20 / Switch 27 用的轻回弹。
         public static func morphOpen(_ d: Double = medium) -> Animation { .timingCurve(0.34, 1.25, 0.64, 1, duration: d) }
     }

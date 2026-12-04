@@ -22,19 +22,24 @@ struct ShInputGroupLayout: Layout {
 
     func placeSubviews(in b: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
         let p = plan(width: b.width, subviews)
+        let s = subviews[0].sizeThatFits(.unspecified), e = subviews[2].sizeThatFits(.unspecified)
         subviews[1].place(at: CGPoint(x: b.minX + p.fieldX, y: b.minY), anchor: .topLeading, proposal: .init(width: p.fieldW, height: p.fieldH))
         let hasMid = subviews.count > 3
         switch align {
         case .inline:
             subviews[0].place(at: CGPoint(x: b.minX, y: b.maxY - inset), anchor: .bottomLeading, proposal: .unspecified)
             subviews[2].place(at: CGPoint(x: b.maxX, y: b.maxY - inset), anchor: .bottomTrailing, proposal: .unspecified)
-            if hasMid { subviews[3].place(at: CGPoint(x: b.minX, y: b.maxY - inset), anchor: .bottomLeading, proposal: .init(width: 0, height: 0)) }
+            // Hidden here (opacity 0), but placed where the block-end row would put it, at its real size: when the group expands the
+            // mode word fades in on that row instead of sliding in from a zero-width, one-letter-per-line frame.
+            if hasMid {
+                subviews[3].place(at: CGPoint(x: b.minX + s.width, y: b.maxY - addonRow / 2 - 2), anchor: .leading,
+                                  proposal: .init(width: max(0, b.width - s.width - e.width), height: nil))
+            }
         case .blockEnd:
             let cy = b.maxY - addonRow / 2 - 2
             subviews[0].place(at: CGPoint(x: b.minX, y: cy), anchor: .leading, proposal: .unspecified)
             subviews[2].place(at: CGPoint(x: b.maxX, y: cy), anchor: .trailing, proposal: .unspecified)
             if hasMid {
-                let s = subviews[0].sizeThatFits(.unspecified), e = subviews[2].sizeThatFits(.unspecified)
                 subviews[3].place(at: CGPoint(x: b.minX + s.width, y: cy), anchor: .leading, proposal: .init(width: max(0, b.width - s.width - e.width), height: nil))
             }
         }
@@ -90,10 +95,16 @@ public struct ShInputGroup<Start: View, Middle: View, Field: View, End: View>: V
         }
         .padding(.horizontal, 4)
         .background { shape.fill(scheme == .dark ? Color.sh.input.opacity(0.3) : Color.sh.background).shShadow(.xs) }
-        .overlay(shape.strokeBorder(focused ? Color.sh.ring : Color.sh.input, lineWidth: 1))
-        .overlay { if focused { shape.inset(by: -1.5).strokeBorder(Color.sh.ring.opacity(0.5), lineWidth: 3).transition(.opacity) } }
-        .motion(Motion.td.smoothOut(Motion.td.quick), value: focused)
-        .motion(Motion.td.smoothOut(Motion.td.fast), value: addon == .blockEnd)
+        .overlay {
+            // The focus ring switches with focus, without an animation of its own: focus comes right before the keyboard moves the
+            // group, and a layer under a SwiftUI animation is not carried by the keyboard's: the ring (and with the old subtree
+            // focus-keyed `.motion` the whole box) was drawn at its end position, 300 pt ahead of the field (doc 32, motion a).
+            shape.strokeBorder(Color.sh.input, lineWidth: 1)
+            shape.strokeBorder(Color.sh.ring, lineWidth: 1).opacity(focused ? 1 : 0)
+            shape.inset(by: -1.5).strokeBorder(Color.sh.ring.opacity(0.5), lineWidth: 3).opacity(focused ? 1 : 0)
+        }
+        // No animation of its own for inline <-> blockEnd: the caller owns it (Home grows with a native spring when the first character
+        // arrives, never inside the keyboard's move; a 250 ms curve here put the expansion on a second clock).
     }
 }
 
@@ -162,6 +173,9 @@ public struct ShTextarea: View {
                     .padding(.horizontal, ShTextView.hInset + 5).padding(.vertical, ShTextView.vInset)
                     .frame(minHeight: ShTextView.lineHeight + 2 * ShTextView.vInset, alignment: .leading)
                     .allowsHitTesting(false).accessibilityHidden(true)
+                    // Gone with the first character, back when the field empties: never cross-faded with typed text (the composer's
+                    // own grow animation used to fade it out over 350 ms under the first letter).
+                    .transition(.identity)
             }
             ShTextView(text: $text, lines: lines, label: placeholder, returnSends: returnSends, onSubmit: onSubmit,
                        isFocused: focus?.wrappedValue ?? false,

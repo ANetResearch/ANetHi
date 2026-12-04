@@ -10,6 +10,9 @@ import UIKit
 struct HomeComposer: View {
     let session: NoteSession
     let driver: StageDriver
+    /// The software keyboard is up, derived by `HomeStage` from its geometry inside the keyboard's own animation (doc 32, motion a).
+    /// The 8 pt gap reads this, never `focused`, so it moves with the keyboard.
+    var keyboardUp = false
     @State private var focused = false
     @State private var ghost: String?
     @State private var down = false
@@ -31,8 +34,11 @@ struct HomeComposer: View {
         if case .answer(let a) = stage.occupant { switch a.phase { case .thinking, .streaming: return true; default: return false } }
         return false
     }
-    /// 展开（两行）：有焦点、有草稿或在录音；收起 = 一行药丸 `[plus][placeholder][mic]`（规格 10.1 项 5）。
-    private var expanded: Bool { focused || !session.draft.isEmpty || recording }
+    /// 展开（两行）：有草稿或在录音；收起 = 一行药丸 `[plus][placeholder][mic]`（规格 10.1 项 5，round 5 修订）。
+    /// Round 5 (doc 32, motion a), one thing at a time: focus only MOVES the pill up with the keyboard; it grows to two rows with the
+    /// first character (the mode word says what Send will do, and there is nothing to send before that). Growing in the keyboard's
+    /// transaction drew the group's box at its end state at once; growing on focus ran on a second clock and the Stage jumped.
+    private var expanded: Bool { !session.draft.isEmpty || recording }
     private var micDenied: Bool { AVAudioApplication.shared.recordPermission == .denied }
 
     private var glyph: Glyph {
@@ -77,9 +83,11 @@ struct HomeComposer: View {
             .shDropdownMenu(isPresented: Bindable(stage).modeMenuOpen, anchor: .trigger, align: .start, alignOffset: HomeMetrics.plusWidth) { modeMenu(modeShown) }
             .shDropdownMenu(isPresented: Bindable(stage).sendMenuOpen, anchor: .trigger, align: .end) { modeMenu(modeShown, sends: true) }
         }
+        // The expansion never coincides with a keyboard move (above), so its own native spring cannot fight the keyboard's animation.
+        .motion(Motion.td.layout, value: expanded)
         .menuPanExclusion()
         .padding(.horizontal, HomeMetrics.chromeInset)
-        .padding(.bottom, focused ? 8 : HomeMetrics.chromeInset)
+        .padding(.bottom, keyboardUp ? HomeMetrics.composerKeyboardGap : HomeMetrics.chromeInset)
         .attachPickers(session)
         .onAppear {
             session.warmUpHandler = { [weak session] in session?.model.voice.warmUp() }

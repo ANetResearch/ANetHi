@@ -1,5 +1,6 @@
 import HiCore
 import HiDesign
+import OSLog
 import SwiftUI
 import UIKit
 
@@ -92,20 +93,21 @@ struct MenuPanInstaller: UIViewRepresentable {
                 composerFocused: session.isComposerFocused,
                 keyboardVisible: keyboardVisible,
                 textSelecting: Self.isSelectingText(in: window),
+                composing: session.isComposing,
                 recording: session.isPagerLocked,
                 holdingApprove: session.menu.holdingApprove || session.stage.isHolding,
                 overlayPresented: ShOverlayRegistry.shared.isAnyPresented || Self.hasPresentation(window.rootViewController))
         }
 
-        /// 首页的 Stage 区与 Trace 行：顶栏之下、输入区之上；Stage 空闲 / 问候 / 回答 / 提示时才算（录音与审批占用 Stage 时只剩边缘）。
+        /// 首页上可以右滑开菜单的区域：整个窗口（round 5, owner: "swipe right anywhere on Home"，含顶栏、Stage、卡片、Trace 行）；
+        /// 录音与审批占用 Stage 时只剩边缘。输入区自己登记 `.menuPanExclusion()`（真实 frame，随多行 / 大字号变化），横向滚动的子视图由
+        /// `startsInHorizontalScroller` 排除。
         private func stageZone(in w: UIWindow) -> CGRect? {
             switch session.stage.occupant {
             case .recording, .approval: return nil
             default: break
             }
-            // 下界不再猜输入区高度：输入区自己登记 `.menuPanExclusion()`（真实 frame，随多行 / 大字号变化）。
-            let top = w.safeAreaInsets.top + HomeMetrics.topBarHeight
-            return CGRect(x: 0, y: top, width: w.bounds.width, height: max(0, w.bounds.height - top))
+            return w.bounds
         }
 
         func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
@@ -122,10 +124,18 @@ struct MenuPanInstaller: UIViewRepresentable {
             let start = CGPoint(x: loc.x - t.x, y: loc.y - t.y)
             if Self.touchIsInEditingText(at: start, in: w) { return false }
             let zone = stageZone(in: w)
+            #if DEBUG
+            defer {
+                let c = conditions(in: w)
+                MenuPanLog.log("shouldBegin start=\(Int(start.x)),\(Int(start.y)) t=\(Int(t.x)),\(Int(t.y)) open=\(menu.isOpen) cond=\(c) excl=\(MenuPanExclusions.shared.contains(start))")
+            }
+            #endif
+            // A child that scrolls sideways (a wide table, a shelf that overflows) claims a sideways drag first; the edge still opens.
+            let excluded = MenuPanExclusions.shared.contains(start) || (!menu.isOpen && Self.startsInHorizontalScroller(at: start, in: w))
             return MenuPanTargets.shouldBegin(
                 startX: start.x, translation: CGSize(width: t.x, height: t.y), isOpen: menu.isOpen,
                 onHome: menu.destination == .home, inStageZone: zone?.contains(start) ?? false,
-                inExclusion: MenuPanExclusions.shared.contains(start), conditions: conditions(in: w))
+                inExclusion: excluded, conditions: conditions(in: w))
         }
 
         func gestureRecognizer(_ a: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith b: UIGestureRecognizer) -> Bool { true }
@@ -138,10 +148,14 @@ struct MenuPanInstaller: UIViewRepresentable {
             let tx = g.translation(in: v).x
             switch g.state {
             case .began:
+                #if DEBUG
+                MenuPanLog.log("began open=\(menu.isOpen)")
+                #endif
                 openAtStart = menu.isOpen
                 lastProgress = menu.progress
                 tick.prepare()
                 Self.resignKeyboard()
+                Self.cancelTouchTargets(under: g, in: v)
             case .changed:
                 let vis = MenuPanTargets.visibleWidth(translation: tx, isOpen: openAtStart)
                 let p = vis / MenuPanTargets.panelWidth
@@ -192,6 +206,38 @@ struct MenuPanInstaller: UIViewRepresentable {
             return false
         }
 
+        /// Once the menu drag has begun, the finger belongs to the menu: cancel whatever else was tracking it (a SwiftUI button under
+        /// the start point would otherwise still fire on lift, because this recognizer runs simultaneously with everything: a left swipe
+        /// that began and ended on a menu row closed the menu AND opened that page; a right swipe along the Trace row opened its Peek).
+        /// Scroll views keep their pan (and pinch). Toggling `isEnabled` is UIKit's way to cancel a recognizer in flight; the one that
+        /// matters in a scroll view is its delayed-touches recognizer, which still delivered the row's touch (measured with a log).
+        static func cancelTouchTargets(under pan: UIPanGestureRecognizer, in view: UIView) {
+            let loc = pan.location(in: view), t = pan.translation(in: view)
+            let start = CGPoint(x: loc.x - t.x, y: loc.y - t.y)
+            var cur: UIView? = view.hitTest(start, with: nil)
+            // Stop below the window: its own recognizers are system gates (home affordance, system gestures), never ours to reset.
+            while let c = cur, !(c is UIWindow) {
+                let sv = c as? UIScrollView
+                for r in c.gestureRecognizers ?? [] where r !== pan && r !== sv?.panGestureRecognizer && r !== sv?.pinchGestureRecognizer
+                    && r.isEnabled && (r.state == .possible || r.state == .began || r.state == .changed) {
+                    r.isEnabled = false
+                    r.isEnabled = true
+                }
+                cur = c.superview
+            }
+        }
+
+        /// The touch starts inside a scroll view that can scroll horizontally (content wider than its bounds).
+        static func startsInHorizontalScroller(at point: CGPoint, in view: UIView) -> Bool {
+            var cur: UIView? = view.hitTest(point, with: nil)
+            while let c = cur {
+                if let sv = c as? UIScrollView, sv.isScrollEnabled,
+                   sv.contentSize.width + sv.adjustedContentInset.left + sv.adjustedContentInset.right > sv.bounds.width + 1 { return true }
+                cur = c.superview
+            }
+            return false
+        }
+
         /// 有文字被选中（选区长度 > 0 或选择菜单在场）。
         static func isSelectingText(in root: UIView) -> Bool {
             for s in root.subviews {
@@ -203,6 +249,14 @@ struct MenuPanInstaller: UIViewRepresentable {
         }
     }
 }
+
+#if DEBUG
+/// Debug log of every begin decision (`log stream --predicate 'category == "menupan"'`): why a swipe did or did not open the menu.
+enum MenuPanLog {
+    static let logger = Logger(subsystem: "chat.anet.hi", category: "menupan")
+    static func log(_ m: String) { logger.notice("\(m, privacy: .public)") }
+}
+#endif
 
 private extension CGSize {
     var asPoint: CGPoint { CGPoint(x: width, y: height) }
