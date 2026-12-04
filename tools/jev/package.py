@@ -47,7 +47,8 @@ def main():
     ap.add_argument("--no-repo-goldens", action="store_true")
     a = ap.parse_args()
     out = Path(a.out)
-    R = f"/data60T/anethi-jev/runs/{a.run}/export"
+    # small files: cmax by default; JEV_SRC_DIR (+ JEV_CMAX_SSH="ssh mac") reads them from the Mac's export copy when cmax is unreachable
+    R = os.environ.get("JEV_SRC_DIR", f"/data60T/anethi-jev/runs/{a.run}/export")
     if out.exists():
         shutil.rmtree(out)
     out.mkdir(parents=True)
