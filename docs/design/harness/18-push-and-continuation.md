@@ -467,3 +467,14 @@ Steps (on Ink93; the Mac does the work):
 6. First device proof of the two things the simulator cannot show: from a paired computer send the phone a task with the app in the background: the relay's `sent` count on healthz rises and `log-device` (a DEBUG build's console) shows `PUSH remote notification received wake=true state=2` then `PUSH wake answered newData background=true`. Turn "Remind me" on, background the app, send again: the banner names the computer ("Office computer / Sent you a task"); the extension's own line `notify result opened 1` is in Console.app (device, subsystem `chat.anet.hi`, category `notify`), not in `log-device`, which follows the app process only. Repeat once with the phone locked (after first unlock).
 7. Do not build Release with these development profiles: Release sets `aps-environment production` and the signature fails against a development profile. TestFlight / App Store need four App Store profiles (same entitlements, `aps-environment production`); not covered by `asc_provision.py`. No APNs certificate is needed anywhere: the relay uses the token key 978FU6A8JH for both environments.
 8. **Done 2026-12-04** (deployment log). Redeploy the relay from this branch (section 7.2 step 2-3) to get items 2 and 3 of 10.3 on production: until then a phone with reminders on gets alerts without `content-available`, and a push-to-start token above 200 characters is dropped by the app's fallback (the wake still registers).
+
+## Owner decision 2026-12-04: join the default hub on first launch
+
+- The node switch is on by default, and the first launch configures the default hub (`HubDefaults.productionURL`) in the background when no hub is set. This applies to every phone, Debug builds included.
+- Simulators with the production default, and test or fixture launches (XCTest environment, `-HiFixture`, `-HiScene`, `-HiHarness*`), stay off. They never register an identity at the production hub.
+- A stored owner choice (switch turned off) always wins.
+- Code:
+  - `HubDefaults.configuresOnEnable` / `nodeOnByDefault`
+  - `HarnessSettings.defaultEnabled`
+  - `HarnessHost.joinDefaultHubIfNeeded`, called from `enable` and from `attach(hub:)` at launch
+- Tests: `HubDefaultsTests.firstLaunchJoinsOnADeviceOnly`.

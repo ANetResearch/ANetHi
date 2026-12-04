@@ -150,21 +150,24 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         NodeModel.shared.enabled = true
         guard let rt = runtime(), let parts else { return }
         Task { await rt.start() }
-        // The default hub (HubDefaults) when none is set: a Release build only, or a DEBUG build with a rig override (never the
-        // production hub from a test run).
-        if HubDefaults.configuresOnEnable() {
-            let node = parts.node
-            Task {
-                guard await node.status().hubURL == nil else { return }
-                try? await node.configureHub(HubDefaults.url(), expectedHubAID: nil)
-                await NodeModel.shared.refresh()
-            }
-        }
+        joinDefaultHubIfNeeded(parts: parts)
         if let hub {
             hub.setClient(makeClient())
             attach(hub: hub)
         } else { attachModel(parts: parts, runtime: rt) }
         HarnessLifecycle.shared.appLaunched()
+    }
+
+    /// The default hub (HubDefaults) when none is set, in the background: on the first launch and whenever the node is switched on
+    /// (owner decision 2026-12-04). Never from a simulator with the production default or a test launch (`configuresOnEnable`).
+    @MainActor func joinDefaultHubIfNeeded(parts: HarnessParts) {
+        guard HubDefaults.configuresOnEnable() else { return }
+        let node = parts.node
+        Task {
+            guard await node.status().hubURL == nil else { return }
+            try? await node.configureHub(HubDefaults.url(), expectedHubAID: nil)
+            await NodeModel.shared.refresh()
+        }
     }
 
     @MainActor func disable(hub: CommandHub?) {
@@ -191,7 +194,10 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         var engines: [any HarnessEngine] = [kernelEngine]
         if let e = parts?.engine, (e as AnyObject) !== kernelEngine { engines.append(e) }
         hub.setApprovalObserver(EngineApprovalObserver(engines: engines))
-        if settings.enabled, let parts, let rt = runtime() { attachModel(parts: parts, runtime: rt) }
+        if settings.enabled, let parts, let rt = runtime() {
+            attachModel(parts: parts, runtime: rt)
+            joinDefaultHubIfNeeded(parts: parts)       // first launch: node on by default, join the default hub in the background
+        }
         Task { await mirror.attach(hub) }
     }
 

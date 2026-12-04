@@ -25,9 +25,36 @@ public enum HubDefaults {
         url(arguments: arguments, environment: environment, debugBuild: debugBuild) != productionURL
     }
 
-    /// Release: switching the node on configures the default hub when none is set. DEBUG: only with an override.
+    /// True on the iOS simulator. Simulators never join the production hub by themselves (tests and screenshots run there).
+    public static var isSimulator: Bool {
+        #if targetEnvironment(simulator)
+        true
+        #else
+        false
+        #endif
+    }
+
+    /// A test or a Debug fixture/scene launch: never registers an identity at the production hub.
+    public static func isTestLaunch(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
+        environment["XCTestConfigurationFilePath"] != nil || environment["XCTestSessionIdentifier"] != nil
+            || arguments.contains { ["-HiFixture", "-HiScene", "-HiHarness", "-HiHarnessFake", "-HiHarnessFaux", "-HiHarnessScript"].contains($0) }
+    }
+
+    /// Owner decision 2026-12-04: the first launch on a phone joins the default hub in the background (node on by default).
+    /// Release: always. DEBUG: on a real device that is not running tests or fixtures, or with a rig override. Never on a simulator
+    /// with the production default, never under tests.
     public static func configuresOnEnable(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment,
-                                          debugBuild: Bool = HubURLPolicy.debugBuild) -> Bool {
-        !debugBuild || isOverridden(arguments: arguments, environment: environment, debugBuild: debugBuild)
+                                          debugBuild: Bool = HubURLPolicy.debugBuild, simulator: Bool = HubDefaults.isSimulator) -> Bool {
+        if !debugBuild { return true }
+        if isOverridden(arguments: arguments, environment: environment, debugBuild: debugBuild) { return true }
+        return !simulator && !isTestLaunch(arguments: arguments, environment: environment)
+    }
+
+    /// Whether the node switch starts on when the owner never touched it: same rule as `configuresOnEnable`, minus the rig
+    /// override (a rig run says `-HiHarness 1` itself).
+    public static func nodeOnByDefault(arguments: [String] = ProcessInfo.processInfo.arguments, environment: [String: String] = ProcessInfo.processInfo.environment,
+                                       debugBuild: Bool = HubURLPolicy.debugBuild, simulator: Bool = HubDefaults.isSimulator) -> Bool {
+        if isTestLaunch(arguments: arguments, environment: environment) { return false }
+        return !debugBuild || !simulator
     }
 }

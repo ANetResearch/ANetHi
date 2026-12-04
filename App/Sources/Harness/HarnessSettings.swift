@@ -1,4 +1,5 @@
 import Foundation
+import HiCore
 
 /// WP-C (spec 4.1, 8.4): the switches of the resident runtime. Plain UserDefaults, no Keychain (nothing secret).
 /// `harness.enabled` is false by default in every build; a Release build with the default shows the app exactly as before:
@@ -20,8 +21,9 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         static let pushWake = "harness.pushWake"
     }
 
-    /// The Release default. Not a build-setting: the only way to turn it on is the owner's switch (C2, Settings > Network).
-    static let defaultEnabled = false
+    /// Default when the owner never touched the switch. Owner decision 2026-12-04: on, and the first launch joins the default hub in
+    /// the background (`HubDefaults.nodeOnByDefault`): every phone, Debug builds included; never a simulator or a test launch.
+    static var defaultEnabled: Bool { HubDefaults.nodeOnByDefault() }
 
     /// Master switch. DEBUG builds also accept `-HiHarness 1|0` on the command line (and `-HiSimulateWake`, which implies 1).
     var enabled: Bool {

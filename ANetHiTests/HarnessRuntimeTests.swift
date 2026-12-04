@@ -359,7 +359,8 @@ private struct Rig {
         catch { #expect(error as? ANetError == .notPaired) }
     }
 
-    @Test func releaseDefaultIsOff() {
+    @Test func defaultIsOffUnderTestsAndOnTheSimulator() {
+        // Owner decision 2026-12-04: on by default on a phone (HubDefaultsTests covers the device rule); a test launch is never on.
         let s = HarnessSettings(defaults: UserDefaults(suiteName: "harness.test.\(UUID().uuidString)")!)
         #expect(HarnessSettings.defaultEnabled == false)
         #expect(s.remind == false)

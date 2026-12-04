@@ -17,9 +17,22 @@ import Testing
         // an override that the policy refuses falls back to production; plain http to the internet is refused even in DEBUG
         #expect(HubDefaults.url(arguments: ["-HiDefaultHub", "http://example.com"], environment: [:], debugBuild: true) == HubDefaults.productionURL)
         #expect(HubDefaults.url(arguments: ["-HiDefaultHub"], environment: [:], debugBuild: true) == HubDefaults.productionURL)
-        // DEBUG with the production default does not configure on its own; with an override it does
-        #expect(!HubDefaults.configuresOnEnable(arguments: [], environment: [:], debugBuild: true))
-        #expect(HubDefaults.configuresOnEnable(arguments: ["-HiDefaultHub", "http://127.0.0.1:18288"], environment: [:], debugBuild: true))
+        // DEBUG simulator with the production default does not configure on its own; with an override it does
+        #expect(!HubDefaults.configuresOnEnable(arguments: [], environment: [:], debugBuild: true, simulator: true))
+        #expect(HubDefaults.configuresOnEnable(arguments: ["-HiDefaultHub", "http://127.0.0.1:18288"], environment: [:], debugBuild: true, simulator: true))
+    }
+
+    /// Owner decision 2026-12-04: a phone joins the default hub on first launch; simulators and tests never do.
+    @Test func firstLaunchJoinsOnADeviceOnly() {
+        #expect(HubDefaults.configuresOnEnable(arguments: [], environment: [:], debugBuild: true, simulator: false))
+        #expect(HubDefaults.nodeOnByDefault(arguments: [], environment: [:], debugBuild: true, simulator: false))
+        #expect(HubDefaults.nodeOnByDefault(arguments: [], environment: [:], debugBuild: false, simulator: false))
+        #expect(!HubDefaults.nodeOnByDefault(arguments: [], environment: [:], debugBuild: true, simulator: true))
+        let test = ["XCTestConfigurationFilePath": "/x.xctestconfiguration"]
+        #expect(!HubDefaults.configuresOnEnable(arguments: [], environment: test, debugBuild: true, simulator: false))
+        #expect(!HubDefaults.nodeOnByDefault(arguments: [], environment: test, debugBuild: false, simulator: false))
+        #expect(!HubDefaults.configuresOnEnable(arguments: ["-HiScene", "intent"], environment: [:], debugBuild: true, simulator: false))
+        #expect(!HubDefaults.nodeOnByDefault(arguments: ["-HiFixture", "empty"], environment: [:], debugBuild: true, simulator: false))
     }
 
     @Test func productionPassesThePolicy() throws {
