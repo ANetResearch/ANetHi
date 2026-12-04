@@ -60,6 +60,7 @@ struct V4Root: View {
         .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
         .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
         .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in session.menu.select(.settings, reduceMotion: reduce) }
+        .onReceive(NotificationCenter.default.publisher(for: IntentEngine.stateDidChange)) { _ in Task { @MainActor in session.intentEngineChanged() } }
         .onKeyPress(.escape) { if session.menu.isOpen { session.menu.close(); return .handled }; return .ignored }
         .task(id: refreshKey) { await refreshCounts() }
         .task {
@@ -161,6 +162,9 @@ struct V4Root: View {
     private func applyLaunchState() {
         let l = DebugScenes.launch
         let menu = session.menu
+        // `-HiE2EDraft <text>` (presence E2E, round 5): the composer starts with this text on the REAL Home (no fixture), so a UI test can
+        // send a Chinese request without typing it through the simulator keyboard.
+        if let d = DebugScenes.arg("-HiE2EDraft"), session.draft.isEmpty { session.draft = d; session.refreshModeWord() }
         if let d = l.page { menu.destination = d }
         if let f = DebugScenes.pauseFraction("menu-open") { menu.progress = CGFloat(f) }
         else if l.menuOpen { menu.isOpen = true }

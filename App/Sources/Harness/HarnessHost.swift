@@ -131,6 +131,17 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         return c
     }
 
+    /// The local agent's web tools (round 5): Gravitex `web_search` over the shared key, `web_fetch` over `NoStoreSession`.
+    /// DEBUG: `-HiHarnessScript research` answers both from fixtures (no network); the debug network switch cuts them like the model.
+    static var webTools: WebToolsConfig {
+        #if DEBUG
+        if HarnessSettings.launchArgument("-HiHarnessScript") == "research" { return ScriptedWeb.config() }
+        return GravitexKey.webTools(transport: DebugNetFault.wrapWeb(WebHTTP.urlSessionTransport()))
+        #else
+        return GravitexKey.webTools(transport: WebHTTP.urlSessionTransport())
+        #endif
+    }
+
     static var modelTransport: HTTPTransport {
         #if DEBUG
         if HarnessSettings.launchArgument("-HiHarnessFaux") != nil { return FauxModelTransport.make() }

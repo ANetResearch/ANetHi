@@ -258,7 +258,7 @@ public final class IntentRouter {
         var choices: [ModeChoice] = []
         let taskPlace: TaskPlace = {
             switch resolved.route {
-            case .phone: .phone
+            case .phone, .phoneUnpaired: .phone
             case .computer, .queuedForPairing: .computer
             case .unavailable, nil: ctx.agents == .computer ? .computer : (decision.place.top == .computer && ctx.agents.computerCapable ? .computer : .phone)
             }
@@ -266,7 +266,8 @@ public final class IntentRouter {
         for m in menuOrder {
             if m == .reply, ctx.stage == .empty { continue }
             if m == .task {
-                if ctx.agents == .both {
+                // 两个去向都列：两边都能用；或者模型想去电脑、没配对而改在本机做（Change 仍可选 Task · computer，它会排队等配对）。
+                if ctx.agents == .both || resolved.route == .phoneUnpaired {
                     choices.append(ModeChoice(mode: .task, place: .phone))
                     choices.append(ModeChoice(mode: .task, place: .computer))
                 } else {
@@ -400,7 +401,7 @@ public final class IntentRouter {
             let route = resolved.route ?? .unavailable
             let place: TaskPlace
             switch route {
-            case .phone: place = .phone
+            case .phone, .phoneUnpaired: place = .phone
             case .computer, .queuedForPairing: place = .computer
             case .unavailable:
                 return finish(input, resolved, ctx, .failed(.noAgent), noteID: nil, undo: nil, persists: false)

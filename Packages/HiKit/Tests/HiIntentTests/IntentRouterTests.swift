@@ -14,6 +14,19 @@ private struct FixedDecider: IntentDecider {
     }
 }
 
+/// The app's `AdaptiveDecider` in miniature: the rules until Jev has loaded, Jev after (the owner's research request as Jev reads it).
+private final class LoadingDecider: IntentDecider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _ready = false
+    var ready: Bool { get { lock.withLock { _ready } } set { lock.withLock { _ready = newValue } } }
+    let rules = RulesDecider()
+    func decide(_ ctx: DecisionContext) async -> IntentDecision {
+        guard ready else { return await rules.decide(ctx) }
+        return IntentDecision(mode: HeadResult(probabilities: [.task: 0.999, .chat: 0.001]), place: HeadResult(probabilities: [.phone: 0.003, .computer: 0.997]),
+                              affirm: HeadResult(probabilities: [.yes: 0.1, .no: 0.1, .other: 0.8]), source: .jev)
+    }
+}
+
 @MainActor
 private final class FakeEnv: IntentEnvironment {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -174,9 +187,12 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         let (r, env, _) = make([.task: 0.95, .note: 0.05], place: [.phone: 0.1, .computer: 0.9])
         let o = await r.send(input("在我电脑上跑一下测试", env: env, phone: true, computer: true))
         #expect(o.kind == .task(.computer) && env.taskCalls.last?.1 == .computer)
-        // 没配对：想去电脑，本机能做且 p(phone) >= 0.2? 这里 0.1 < 0.2 -> 排队，仍交给电脑草稿（诚实的 queued 文案由 startTask 负责）
+        // 没配对：想去电脑，本机能做 -> 本机立刻做（round 5；以前 p(phone) < 0.2 时排队，什么都没跑）。
         let o2 = await r.send(input("在我电脑上跑一下测试", env: env, phone: true, computer: false))
-        #expect(o2.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
+        #expect(o2.kind == .task(.phoneUnpaired) && o2.place == .phone && env.taskCalls.last?.1 == .phone)
+        // 本机也做不了：仍交给电脑草稿，排队等配对（诚实的 queued 文案由 startTask 负责）。
+        let o3 = await r.send(input("在我电脑上跑一下测试", env: env, phone: false, computer: false))
+        #expect(o3.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
     }
 
     @Test func taskWithNoAgentFailsAndStartsNothing() async {
@@ -472,9 +488,48 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.shown?.mode == .task && r.shown?.place == .computer)
         let tasks = r.shown?.choices.filter { $0.mode == .task }
         #expect(tasks?.map(\.place) == [.phone, .computer])
-        // 只有手机：只有一行
+        // 只有手机、模型却想去电脑（round 5）：本机做，模式词说 phone；Change 菜单仍列 Task · computer（选了就排队等配对）。
+        await r.refresh(input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false).context)
+        #expect(r.shown?.mode == .task && r.shown?.place == .phone && r.shown?.route == .phoneUnpaired)
+        #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone, .computer])
+        // 只有手机、模型也想用手机：只有一行
+        r.decider = FixedDecider(mode: [.task: 0.9, .note: 0.1], place: [.phone: 0.9, .computer: 0.1])
         await r.refresh(input("帮我整理周报", env: env, phone: true, computer: false).context)
         #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone])
+    }
+
+    /// Round 5, second root cause: text typed while Jev was loading kept the rules' decision (Keep) after Jev was ready. The app drops the
+    /// cached decision when the engine changes state (`NoteSession.intentEngineChanged` on `IntentEngine.stateDidChange` -> `invalidate`).
+    @Test func aDecisionCachedFromTheRulesIsDroppedWhenJevBecomesReady() async {
+        let d = LoadingDecider()
+        let env = FakeEnv()
+        let r = IntentRouter(decider: d, log: tmpLog(), changeWindow: 5, debounce: 0.01)
+        r.env = env
+        let text = "帮我调研一下康冠科技，形成一份报告"
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .rules && r.shown?.mode != .task, "the rules alone do not start this task (below the threshold)")
+        d.ready = true
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .rules, "same text: the cached rules decision is still used (the bug, without the invalidation)")
+        r.invalidate()
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .jev && r.shown?.mode == .task && r.shown?.place == .phone && r.shown?.route == .phoneUnpaired)
+        let o = await r.send(input(text, env: env, phone: true, computer: false))
+        #expect(o.kind == .task(.phoneUnpaired) && env.taskCalls.count == 1 && env.calls.allSatisfy { !$0.hasPrefix("keep:") })
+    }
+
+    @Test func researchWithNoComputerRunsOnThePhoneAndChangeCanStillQueueIt() async {
+        // The owner's case (2026-12-04): Jev says task p 0.999, where = computer; no computer is paired.
+        let (r, env, _) = make([.task: 0.999, .chat: 0.001], place: [.phone: 0.01, .computer: 0.99])
+        let inp = input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false)
+        let o = await r.send(inp)
+        #expect(o.mode == .task && o.kind == .task(.phoneUnpaired) && o.place == .phone)
+        #expect(env.taskCalls.count == 1 && env.taskCalls[0].1 == .phone)
+        // Manual Task · computer from the menu: honoured, queued for pairing, never silently run here.
+        let again = input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false)
+        r.choose(ModeChoice(mode: .task, place: .computer), for: again.context)
+        let q = await r.send(again)
+        #expect(q.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
     }
 
     @Test func sendUsesTheDisplayedDecisionForTheSameContextAndAsksAgainForANewOne() async {

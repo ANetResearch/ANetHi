@@ -141,6 +141,7 @@ targets:
         HiGravitexKey: $(GRAVITEX_API_KEY)
         HiGravitexURL: $(GRAVITEX_URL)
         HiGravitexModel: $(GRAVITEX_IMAGE_MODEL)
+        HiGravitexSearchModel: $(GRAVITEX_SEARCH_MODEL)   # the local agent's web_search (round 5); empty = gpt-5.4-mini
         HiKeychainGroup: $(AppIdentifierPrefix)chat.anet.hi.shared      # ANetNotify.NotifyShared.accessGroup()
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi

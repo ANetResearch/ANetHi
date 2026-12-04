@@ -51,6 +51,10 @@ final class LocalAgent {
         var startedAt: Date
         var endedAt: Date?
         var keptID: String?
+        /// 运行自己存下的最后一条笔记（`capture_note`，调研报告）：Stage 上的 Open 打开它（round 5）。
+        var noteID: String?
+        /// 完成后还在查它有没有存笔记（`savedNote`）：查完之前卡上既不给 Open 也不给 Keep。
+        var noteLookupPending = false
         /// 这次运行是否还占着（或排队等着占）Stage 的 run 卡。
         var onStage = true
         /// 已经要求暂停、但正在执行的工具调用还没结束（内核 `RunStatus.stopping`）：卡上说「正在暂停」，不说「已停在安全的位置」。
@@ -73,7 +77,8 @@ final class LocalAgent {
             }
             let step: V4Sentence? = phase == .paused ? .home(pausing ? "presence.step.pausing" : "presence.step.paused")
                 : isActive ? RunStepNames.sentence(tool: tool) : nil
-            return StageRun(id: id, task: text, step: step, phase: p, result: result, kept: keptID != nil)
+            return StageRun(id: id, task: text, step: step, phase: p, result: result, kept: keptID != nil, noteID: phase == .done ? noteID : nil,
+                            noteLookupPending: phase == .done && noteLookupPending)
         }
     }
 
@@ -94,6 +99,8 @@ final class LocalAgent {
         var steer: (HarnessRunID, String, String) async -> ControlResult = { _, _, _ in .notFound }
         var backgroundTime: (() -> (any BackgroundTimeProviding)?)?
         var now: () -> Date
+        /// The last note this run saved with `capture_note` that still exists (a research run's report), nil when none.
+        var savedNote: (HarnessRunID) async -> String? = { _ in nil }
 
         static let unconfigured = Environment(engine: { nil }, isConfigured: { false }, trustCap: { 1 }, history: { [] },
                                               answer: { _, _ in false }, backgroundTime: nil, now: { Date() })
@@ -265,6 +272,11 @@ final class LocalAgent {
         if runs[i].runID == nil { runs[i].runID = s.run }
         if s.presence == .paused { runs[i].phase = .paused; runs[i].tool = nil; runs[i].pausing = s.stopping }
         else if runs[i].phase == .paused, !s.isFinished { runs[i].phase = .working; runs[i].pausing = false }
+        // "Writing the report" is a step only the status knows (the model is writing a `capture_note` call after web research; no tool runs yet).
+        if runs[i].phase == .working {
+            if case .tool(let name) = s.step, name == RunStepNames.writingReport { runs[i].tool = name }
+            else if runs[i].tool == RunStepNames.writingReport { runs[i].tool = nil }
+        }
     }
 
     // MARK: 内核事件
@@ -317,8 +329,21 @@ final class LocalAgent {
         case .parked:
             runs[i].phase = .waiting
         }
+        // The note a finished run saved (its report) decides between Open and Keep: neither is offered until it is known.
+        if case .done = o, let rid = runs[i].runID { runs[i].noteLookupPending = true; lookUpNote(rid) }
         endBackgroundTimeIfIdle()
         if !runs[i].isActive { onRunFinished?(runs[i]) }
+    }
+
+    /// The note a finished run saved (its report): the Stage's Open (round 5). Always ends the pending state, note or not.
+    private func lookUpNote(_ rid: HarnessRunID) {
+        Task { [weak self] in
+            guard let self else { return }
+            let note = await self.env.savedNote(rid)
+            guard let j = self.index(run: rid) else { return }
+            self.runs[j].noteID = note
+            self.runs[j].noteLookupPending = false
+        }
     }
 
     private func index(run rid: HarnessRunID) -> Int? { runs.firstIndex { $0.runID == rid } }
@@ -348,6 +373,7 @@ final class LocalAgent {
             }
             // 只有仍然活着的运行回到 Stage；已结束的留在 Tasks 页。
             r.onStage = r.isActive
+            if r.phase == .done { r.noteID = await env.savedNote(HarnessRunID(raw: rec.id)) }
             runs.append(r)
         }
         runs.sort { $0.startedAt > $1.startedAt }
@@ -409,6 +435,7 @@ extension LocalAgent {
             statuses: { await host.kernelEngine.activeStatuses() },
             steer: { rid, text, req in await host.kernelEngine.steer(rid, text: text, requestID: req) },
             backgroundTime: { time },
-            now: { Date() })
+            now: { Date() },
+            savedNote: { rid in await host.kernelEngine.savedNote(rid) })
     }
 }

@@ -16,7 +16,9 @@ extension HarnessKernel {
         if !changed { return .duplicate }
         setPausedMirror(r.id, true)
         // A model request in flight is cancelled and discarded (it commits nothing; resume repeats it). A tool call in flight is NOT cancelled:
-        // it finishes and commits its result, and the drive stops before the next call or request (the safe point).
+        // it finishes and commits its result, and the drive stops before the next call or request (the safe point). Exception: the
+        // interruptible tools (`config.interruptibleTools`, the web tools) notice the flag within 150 ms, cancel, commit nothing, and are
+        // repeated on resume (`DurableTool.pausedNow`).
         if let a = activeRun(r.id), let f = a.flags, liveRun(r.id)?.inRequest == true {
             f.pauseAbort = true
             await a.agent?.abort()

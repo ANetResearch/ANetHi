@@ -1973,6 +1973,23 @@
         }
       }
     },
+    "intent.out.task.unpaired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On this phone · no computer paired"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "在本机做 · 没有配对的电脑"
+          }
+        }
+      }
+    },
     "intent.out.todo" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3146,6 +3163,23 @@
         }
       }
     },
+    "run.open" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开"
+          }
+        }
+      }
+    },
     "run.pause" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3316,6 +3350,23 @@
         }
       }
     },
+    "run.step.fetch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading a page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读一个网页"
+          }
+        }
+      }
+    },
     "run.step.read" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3329,6 +3380,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在读一条笔记"
+          }
+        }
+      }
+    },
+    "run.step.report" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Writing the report"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在写报告"
           }
         }
       }
@@ -3431,6 +3499,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "正在设置提醒"
+          }
+        }
+      }
+    },
+    "run.step.web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Searching the web"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在网上搜索"
           }
         }
       }

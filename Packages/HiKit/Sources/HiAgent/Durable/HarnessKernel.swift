@@ -50,6 +50,8 @@ public struct HarnessKernelConfig: Sendable {
     public var transientRetryCap: TimeInterval = 900
     /// Tools whose execution is a hand-over to another ANet agent (presence `delegating` while they run).
     public var delegatingTools: Set<String> = ["send_task"]
+    /// Read-only, replay-safe and slow (20-40 s): a pause cancels a call of these at once instead of waiting for it (round 5).
+    public var interruptibleTools: Set<String> = ["web_search", "web_fetch"]
     public var maxTokens: Int? = 4096
     public init(model: ModelInfo) { self.model = model }
 }
@@ -92,6 +94,13 @@ public final class HarnessKernel: HarnessEngine, HarnessControl, @unchecked Send
         var agent: Agent? { get { lock.withLock { _agent } } set { lock.withLock { _agent = newValue } } }
         var cancel: (@Sendable () -> Void)? { get { lock.withLock { _cancel } } set { lock.withLock { _cancel = newValue } } }
         var flags: DriveFlags? { get { lock.withLock { _flags } } set { lock.withLock { _flags = newValue } } }
+        /// Tool calls a pause cut short in this drive (an interruptible call cancelled, or a call refused between two calls of a batch). Their
+        /// pause-marker result is never committed, whatever the pause flag says by the time the listener sees it: a quick Resume must not turn
+        /// the marker into a real error result (the call would never be repeated).
+        private var _cut: Set<String> = []
+        func markCut(_ callID: String) { lock.withLock { _ = _cut.insert(callID) } }
+        /// True (once) when `callID` was cut by a pause.
+        func takeCut(_ callID: String) -> Bool { lock.withLock { _cut.remove(callID) != nil } }
     }
 
     public init(database: HarnessDatabase, services: KernelServices, config: HarnessKernelConfig, clock: @escaping @Sendable () -> Date = { Date() }, crashHook: CrashHook? = nil) {

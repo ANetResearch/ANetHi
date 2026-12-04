@@ -151,7 +151,7 @@ Targets: package ≤ 130 MB (int8, ANE friendly) or ≤ 80 MB (int4, GPU/CPU); g
 ### 8.2 Policy (`IntentPolicy`, pure, unit-tested)
 
 1. Personal bias (8.5) is added to the `mode` logits before softmax.
-2. Hard context constraints: `reply` is impossible when stage = none (renormalise). `where = computer` is impossible when no computer is paired: the task goes to the phone if the phone can do it, else it is queued for pairing (existing "queued, will send once paired" copy).
+2. Hard context constraints: `reply` is impossible when stage = none (renormalise). `where = computer` is impossible when no computer is paired (or the pairing is not active, `CommandHub.isPaired` false): the task runs on the phone **at once** whenever the local agent can run (route `phoneUnpaired`; no threshold on the `where` head, round 5), else it is queued for pairing (existing "queued, will send once paired" copy). A manual Task · computer is honoured and queued, never re-routed. Round 5 (owner, 2026-12-04): "帮我调研一下康冠科技，形成一份报告" came out task p 0.999, where = computer p 0.99; the old rule (phone only when p(phone) >= 0.2) queued it and nothing ran, so nothing appeared on the Stage or in the Dynamic Island.
 3. If p(top) ≥ threshold(top) act on top. Otherwise act on the **safer** of the top two by the order `recall, chat, note, remind, reply, app, task` (nothing irreversible on a guess). A `task` is never started below its threshold.
 4. Manual choice always wins (the mode word, section 9).
 
@@ -163,13 +163,13 @@ Targets: package ≤ 130 MB (int8, ANE friendly) or ≤ 80 MB (int4, GPU/CPU); g
 | remind | Keep as to-do; if a time is found (`NSDataDetector` date + the existing range parser) schedule a local notification; the stage line says when. |
 | recall | `session.ask` (memory retrieval + citations). With attachments: OCR text + scene go in as text context, never the raw image. |
 | chat | New conversational answer path: same model client and privacy redaction, no memory retrieval unless the model asks, recent chat turns as context, **no note written**. The answer offers a quiet Keep. |
-| task | `where = phone` -> submit to the local pi kernel (`HarnessInput(origin: .user, …)`) and show the run on the Stage; `where = computer` -> existing ANet hand-over (`handToAgent`). |
+| task | `where = phone` (route `phone` or `phoneUnpaired`) -> submit to the local pi kernel (`HarnessInput(origin: .user, …)`) and show the run on the Stage; `where = computer` with a paired computer -> existing ANet hand-over (`handToAgent`); no computer and no local agent -> draft queued for pairing. When the route is `phoneUnpaired` the mode menu lists both Task · phone and Task · computer. |
 | reply | approval -> bring the approval to focus with Approve or Deny pre-selected from `affirm`; the user still taps (Face ID rules unchanged). agent_ask -> send the text as the answer to that run. answer/chat -> follow-up in the same thread. note -> amend the note just kept (edit text, keep the id). |
 | app | Command parser for: language zh/en, open page (memory, tasks, approvals, agents, settings, insights, calendar), undo last, delete last kept, search <q>. No match -> chat with the hint. |
 
 ### 8.4 After the send
 
-The Trace/Stage shows what happened in words ("Kept", "Reminder at 8:00", "Asking your notes", "Working on it on this phone", "Sent to <computer>") and, for 5 seconds, a small `Change` button (same pattern as today's voice Undo) that opens the mode menu and re-routes: undo the previous action when reversible (delete the kept note, cancel the answer stream, cancel a task that has not taken an effect) then run the chosen mode.
+The Trace/Stage shows what happened in words ("Kept", "Reminder at 8:00", "Asking your notes", "Working on it on this phone", "On this phone · no computer paired" for `phoneUnpaired`, "Sent to <computer>") and, for 5 seconds, a small `Change` button (same pattern as today's voice Undo) that opens the mode menu and re-routes: undo the previous action when reversible (delete the kept note, cancel the answer stream, cancel a task that has not taken an effect) then run the chosen mode.
 
 ### 8.5 Corrections and personal bias
 

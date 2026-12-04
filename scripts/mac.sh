@@ -53,6 +53,7 @@ secrets() {
       local url="${GRAVITEX_URL:-}"
       printf 'GRAVITEX_URL = %s\n' "${url//\/\//\/\$()\/}"
       printf 'GRAVITEX_IMAGE_MODEL = %s\n' "${GRAVITEX_IMAGE_MODEL:-}"
+      printf 'GRAVITEX_SEARCH_MODEL = %s\n' "${GRAVITEX_SEARCH_MODEL:-}"
     } > "$ROOT/Config/Secrets.xcconfig"
   else
     : > "$ROOT/Config/Secrets.xcconfig"
@@ -88,7 +89,7 @@ case "${1:-}" in
     sync
     mode="${2:-all}"; rc=0
     if [[ "$mode" == ui ]]; then
-      remote "xcodegen generate --quiet && TEST_RUNNER_KB_LANG='${KB_LANG:-en}' TEST_RUNNER_KB_TAG='${KB_TAG:-after}' xcodebuild test -project ANetHi.xcodeproj -scheme $SCHEME -only-testing:ANetHiUITests${KB_ONLY:+/$KB_ONLY} -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath build/DDui 2>&1 | grep -E 'Test Case .* (passed|failed)|error:|\\*\\* TEST|failed|XCTAssert' | tail -80"
+      remote "xcodegen generate --quiet && TEST_RUNNER_KB_LANG='${KB_LANG:-en}' TEST_RUNNER_KB_TAG='${KB_TAG:-after}' TEST_RUNNER_HI_LIVE='${HI_LIVE:-0}' xcodebuild test -project ANetHi.xcodeproj -scheme $SCHEME -only-testing:ANetHiUITests${KB_ONLY:+/$KB_ONLY} -destination 'platform=iOS Simulator,name=$SIM_NAME' -derivedDataPath build/DDui 2>&1 | grep -E 'Test Case .* (passed|failed)|error:|\\*\\* TEST|failed|XCTAssert' | tail -80"
       exit 0
     fi
     if [[ "$mode" == all || "$mode" == kit ]]; then

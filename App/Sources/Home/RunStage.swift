@@ -3,7 +3,7 @@ import HiDesign
 import SwiftUI
 
 /// 本机 agent 的 run 卡（意图规格 11）：Stage 上一次只有这一件事。
-/// 用户的原话 · 一行实时步骤（工具名已说成人话）· 结果（Keep / Copy）· Stop。审批不在这张卡里：它是 `approval` 占用者，来了就占 Stage，批完回到这里。
+/// 用户的原话 · 一行实时步骤（工具名已说成人话）· 结果（Keep / Copy；运行自己存了笔记时是 Open / Copy）· Stop。审批不在这张卡里：它是 `approval` 占用者，来了就占 Stage，批完回到这里。
 struct RunStage: View {
     let session: NoteSession
     let run: StageRun
@@ -113,13 +113,26 @@ struct RunStage: View {
                 .textSelection(.enabled)
         }
         HStack(spacing: 12) {
-            if run.kept {
-                ShButton(V4.home("run.kept"), variant: .ghost, size: .sm) {}.disabled(true)
-            } else {
-                ShButton(V4.home("run.keep"), variant: .default, size: .sm) { session.keepRun(run.id) }
+            Group {
+                if run.noteLookupPending {
+                    // Still finding out whether the run saved a note (milliseconds): neither Open nor Keep, so Keep cannot save a duplicate.
+                    // An invisible stand-in holds the place, so Copy does not move when the real button fades in.
+                    ShButton(V4.home("run.keep"), variant: .default, size: .sm) {}
+                        .disabled(true).opacity(0).accessibilityHidden(true)
+                } else if let note = run.noteID {
+                    // The run saved its own note (a research report, round 5): Open reads it; there is nothing left to Keep.
+                    ShButton(V4.home("run.open"), variant: .default, size: .sm) { session.openRunNote(note) }
+                        .accessibilityIdentifier("run.open")
+                } else if run.kept {
+                    ShButton(V4.home("run.kept"), variant: .ghost, size: .sm) {}.disabled(true)
+                } else {
+                    ShButton(V4.home("run.keep"), variant: .default, size: .sm) { session.keepRun(run.id) }
+                }
             }
+            .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: 0))
             ShButton(V4.home("run.copy"), variant: .outline, size: .sm) { session.copyRun(run.id) }
         }
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: run.noteLookupPending)
     }
 
     // MARK: 失败

@@ -157,11 +157,12 @@ private let policy = IntentPolicy()
         // 模型想去电脑（phone 概率 0.1）
         #expect(route(.both, phone: 0.1) == .computer)
         #expect(route(.computer, phone: 0.1) == .computer)
-        #expect(route(.phone, phone: 0.1) == .queuedForPairing)   // 本机能做的概率太低：排队
-        #expect(route(.unavailable, phone: 0.1) == .queuedForPairing)
-        // 模型想去电脑但本机也有 30% 可以做：没有电脑时走本机
-        #expect(route(.phone, phone: 0.3) == .phone)
-        #expect(route(.unavailable, phone: 0.3) == .queuedForPairing) // 本机也不可用
+        // round 5：没有已配对的电脑就不等，本机立刻做（不看 phone 头的概率），Trace 诚实地说没有电脑。
+        #expect(route(.phone, phone: 0.1) == .phoneUnpaired)
+        #expect(route(.phone, phone: 0.001) == .phoneUnpaired)
+        #expect(route(.unavailable, phone: 0.1) == .queuedForPairing) // 本机也不可用：排队等配对
+        #expect(route(.phone, phone: 0.3) == .phoneUnpaired)
+        #expect(route(.unavailable, phone: 0.3) == .queuedForPairing)
         // 模型想用本机
         #expect(route(.both, phone: 0.9) == .phone)
         #expect(route(.phone, phone: 0.9) == .phone)

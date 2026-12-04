@@ -8,6 +8,8 @@ struct LiveRun {
     var tool: String?
     /// Calls of the last assistant message that have no result yet.
     var remaining = 0
+    /// The tool call the model is writing in the request in flight (`toolcallStart`), nil otherwise.
+    var composing: String?
 }
 
 /// Per-run presence, progress and the status stream (doc 17 s6). Everything durable (state, pause flag, settled calls, turns, parks, queued
@@ -40,6 +42,7 @@ extension HarnessKernel {
         guard let run = try? journal.run(id: id) else { return nil }
         let l = liveRun(id)
         let active = isActive(id), pausedNow = isPaused(id)
+        let calls = (try? journal.toolCalls(run: id)) ?? []
         let step: RunStep
         switch run.state {
         case .done: step = .finished(.done)
@@ -51,10 +54,12 @@ extension HarnessKernel {
             if pausedNow { step = .paused }
             else if run.state == .parked { step = parkedStep(run) }
             else if let t = l?.tool { step = config.delegatingTools.contains(t) ? .delegate(name: t) : .tool(name: t) }
+            else if active, l?.composing == "capture_note", calls.contains(where: { config.interruptibleTools.contains($0.name) }) {
+                step = .tool(name: RunStepNames.writingReport)          // "Writing the report": after web research, the note is the report
+            }
             else if active { step = .model }
             else { step = .queued }
         }
-        let calls = (try? journal.toolCalls(run: id)) ?? []
         let settled = calls.filter { $0.phase == .settled && $0.toolCallID != "retry" }.count
         let done = settled + ((try? journal.turns(run: id)) ?? 0)
         let remaining = l?.remaining ?? calls.filter { $0.phase != .settled && $0.toolCallID != "retry" }.count
@@ -113,5 +118,15 @@ extension HarnessKernel {
     func emitProgress(_ id: String) {
         guard let s = computeStatus(id).map(normalized) else { return }
         emit(.progress(HarnessRunID(raw: id), done: s.progress.done, planned: s.progress.planned))
+    }
+}
+
+extension HarnessKernel {
+    /// Memory ids of the notes this run saved with `capture_note` (settled calls, oldest first). The ids are derived the way the tool derives
+    /// them (`mem_` + the call's idempotency key), so this survives a relaunch. A research run's last one is its report (round 5: the Stage's Open).
+    public func savedNotes(run: HarnessRunID) -> [String] {
+        guard let r = try? journal.run(id: run.raw) else { return [] }
+        let rows = ((try? journal.toolCalls(run: run.raw)) ?? []).filter { $0.name == "capture_note" && $0.phase == .settled }
+        return rows.map { "mem_" + HiToolSet.suffix(Journal.idempotencyKey(session: r.sessionID, toolCallID: $0.toolCallID)) }
     }
 }

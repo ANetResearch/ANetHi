@@ -27,7 +27,15 @@ extension HarnessKernel {
 
         let trust = await services.effectiveTrust(ctx)
         let visible = services.tools(ctx).filter { $0.minTrust <= trust }
-        let tools: [any AgentTool] = visible.map { DurableTool(inner: $0, journal: journal, runID: run.id, crash: crashHook) }
+        let runKey = run.id
+        let tools: [any AgentTool] = visible.map { t in
+            var d = DurableTool(inner: t, journal: journal, runID: runKey, crash: crashHook)
+            if config.interruptibleTools.contains(t.name) {
+                d.pausedNow = { [weak self] in self?.isPaused(runKey) ?? false }
+                d.cutByPause = { active.markCut($0) }
+            }
+            return d
+        }
         let sessionID = run.sessionID
         let idem: @Sendable (String) -> String = { Journal.idempotencyKey(session: sessionID, toolCallID: $0) }
         let gate = services.gate(ctx)
@@ -81,9 +89,14 @@ extension HarnessKernel {
                     var first = true
                     for await e in s {
                         if first { first = false; if case .start = e { do { try await crash?(.midRequest) } catch { cont.finish(); return } } }
+                        // Which call the model is writing (the long part of a research task is writing the report into `capture_note`).
+                        if case .toolcallStart(let i, let m) = e, i < m.content.count, case .toolCall(let c) = m.content[i], !c.name.isEmpty,
+                           self.withLive(runID, { l in let changed = l.composing != c.name; l.composing = c.name; return changed }) {
+                            self.publishStatus(runID)
+                        }
                         cont.yield(e)
                     }
-                    self.withLive(runID) { $0.inRequest = false }
+                    self.withLive(runID) { $0.inRequest = false; $0.composing = nil }
                     cont.finish()
                 }
                 cont.onTermination = { _ in t.cancel() }
@@ -95,7 +108,7 @@ extension HarnessKernel {
         // Pause between two calls of one assistant message: refuse the rest of the batch with a marker the listener does not commit
         // (the calls keep no row, so resume gates and runs them normally).
         opts.beforeToolCall = { call in
-            if kernel.isPaused(runID) { return .block(reason: HarnessKernel.pausedMarker, terminate: true) }
+            if kernel.isPaused(runID) { active.markCut(call.toolCall.id); return .block(reason: HarnessKernel.pausedMarker, terminate: true) }
             return await gate?(call) ?? .allow
         }
         opts.idempotencyKey = idem
@@ -104,6 +117,9 @@ extension HarnessKernel {
             flags.turns += 1
             if flags.turns >= maxTurns && (turn.message.toolCalls.count > 0) { flags.turnLimit = true; return .end }
             if kernel.shortOnTime(reason, deadline) || kernel.isQuiescing() { flags.deadlineStop = true; return .end }
+            // A result of this turn was cut by a pause and not committed: never send the next request without it (the owner may have resumed
+            // already; the next drive repeats the call first).
+            if flags.quiesced { flags.deadlineStop = true; return .end }
             // Pause: stop before the next request, but let a turn without tool calls conclude (the final answer is already here).
             if kernel.isPaused(runID), !turn.message.toolCalls.isEmpty { flags.deadlineStop = true; return .end }
             return nil
@@ -201,7 +217,8 @@ extension HarnessKernel {
                 if a.stopReason == .aborted, isStopping(run.id) || flags.deadlineStop || flags.pauseAbort { flags.quiesced = true; return }          // not a failure: we stopped
                 if a.stopReason == .error, Recovery.isTransient(a.errorMessage) { flags.transient = a.errorMessage; return }
             }
-            if case .llm(.toolResult(let r)) = m, r.isError, isQuiescing() || flags.pauseAbort || (isPaused(run.id) && r.content.joinedText == Self.pausedMarker) {
+            // A result cut by a pause is recognised by its tag (`ActiveRun.takeCut`), never by the live flag: a Resume in between must not commit it.
+            if case .llm(.toolResult(let r)) = m, r.isError, isQuiescing() || flags.pauseAbort || (activeRun(run.id)?.takeCut(r.toolCallId) ?? false) {
                 flags.quiesced = true; return                                                                              // cancelled by quiesce or pause: leave the intent for replay
             }
             let rowID: String? = { switch m { case .llm(.user), .custom: return steer.claim(m) ?? follow.claim(m); default: return nil } }()
@@ -271,6 +288,8 @@ extension HarnessKernel {
             }
             // A call cancelled by quiesce keeps its intent (no result is recorded), so the next attempt replays it under the same key.
             if isQuiescing(), Task.isCancelled, case .finished(_, let isErr, _) = outcome!, isErr { return .quiesced }
+            // Same for an interruptible call cut by a pause (`DurableTool.pausedNow`), by its tag, whatever the pause flag says now.
+            if case .finished(_, true, _) = outcome!, activeRun(run.id)?.takeCut(call.id) ?? false { return .quiesced }
             switch outcome! {
             case .parked(let p):
                 withLive(run.id) { $0.tool = nil }

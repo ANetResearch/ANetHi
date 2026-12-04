@@ -65,7 +65,7 @@ extension NoteSession {
 
     /// `Keep`：把运行结果记进记忆。agent 写的字是数据：进 `contentText`，不进 `userText`；同一次运行只记一次（id 固定）。
     func keepRun(_ id: String) {
-        guard let r = localAgent.run(id), r.phase == .done, r.keptID == nil, !r.result.isEmpty else { return }
+        guard let r = localAgent.run(id), r.phase == .done, r.keptID == nil, r.noteID == nil, !r.noteLookupPending, !r.result.isEmpty else { return }
         let mid = "mem_" + id
         if ((try? store.vault.get(id: mid)) ?? nil) == nil {
             let m = MemoryItem(id: mid, kind: .agentResult, capturedAt: now, entry: .agent, title: String(r.text.prefix(30)), contentText: r.result,
@@ -76,6 +76,12 @@ extension NoteSession {
         store.refresh(days: [now])
         HiHaptics.success()
         model.toaster.show(V4.home("toast.kept"))
+    }
+
+    /// `Open` on a finished run that saved its own note (a research report): the note's Peek, like a Trace row.
+    func openRunNote(_ memoryID: String) {
+        HiHaptics.selection()
+        stage.open(.peek(entryID: memoryID))
     }
 
     func copyRun(_ id: String) {
