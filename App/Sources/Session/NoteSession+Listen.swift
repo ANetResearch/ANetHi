@@ -25,15 +25,14 @@ extension NoteSession {
         var ctx = contextInput(via: .voice)
         ctx.text = t
         ctx.attachments = []
-        router.clearManual()       // a mode picked by hand for a typed draft is not a choice about what was just said
-        let r = await router.resolve(ctx)
+        // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
+        let r = await router.resolveSaid(ctx)
         if r.resolved.mode == .note {
             AccessibilityNotification.Announcement(nL("Saved")).post()
             return nil
         }
         stage.interacted = true
-        let o = await router.send(SendInput(context: ctx, attachments: []), manual: nil)
-        refreshModeWord()          // the router clears its mode word on send; a draft being typed gets its own back
+        let o = await router.sendSaid(SendInput(context: ctx, attachments: []))
         if o.failed {
             if case .failed(let reason) = o.kind {
                 switch reason {

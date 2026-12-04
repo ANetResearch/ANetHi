@@ -219,7 +219,10 @@ extension NoteSession {
         case .tell: model.showTell.start(vault: store.vault)
         case .camera:
             if UIImagePickerController.isSourceTypeAvailable(.camera) {
-                PermissionCoordinator.shared.gate(.camera) { [weak self] in self?.pickerRequest = .camera }
+                // Off (now, or "Don't Allow" just now): the honest line + Open Settings, not a dead row (round 5 review).
+                PermissionCoordinator.shared.gate(.camera, onDenied: { [weak self] in self?.say(.cameraDenied, seconds: 6) }) { [weak self] in
+                    self?.pickerRequest = .camera
+                }
             } else { say(.cameraUnavailable) }
         case .paste: if paste() == .nothing { say(.nothingToPaste) }
         case .link:

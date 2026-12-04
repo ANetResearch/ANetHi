@@ -488,7 +488,7 @@ struct NoticeStage: View {
 
     private var heavy: Bool { notice.kind == .taskDraft }
     private var muted: Bool {
-        switch notice.kind { case .micDenied, .askOffline, .taskQueued: true; default: false }
+        switch notice.kind { case .micDenied, .cameraDenied, .askOffline, .taskQueued: true; default: false }
     }
 
     var body: some View {

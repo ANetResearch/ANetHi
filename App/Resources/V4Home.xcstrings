@@ -511,6 +511,40 @@
         }
       }
     },
+    "camera.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Camera is off."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "相机已关闭。"
+          }
+        }
+      }
+    },
+    "camera.off.sub" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "It is off for Hi."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "对 Hi 已关闭。"
+          }
+        }
+      }
+    },
     "card.a11y.failed" : {
       "extractionState" : "manual",
       "localizations" : {

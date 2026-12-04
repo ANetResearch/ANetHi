@@ -52,7 +52,10 @@ final class FasterEntries {
 
     /// 截屏自动入库：先预热相册权限，授权后立即补扫一次。
     func enableScreenshots(model: AppModel?) {
-        PermissionCoordinator.shared.gate(.photos) { [weak model] in
+        // Off: say so with Open Settings instead of a switch that silently does nothing (round 5 review).
+        PermissionCoordinator.shared.gate(.photos, onDenied: { [weak model] in
+            model?.toaster.show(HiPermission.photos.offLine, action: (V4.home("openSettings"), { PermissionCoordinator.shared.openSettings() }))
+        }) { [weak model] in
             guard let model else { return }
             Task {
                 _ = try? await model.screenshots.ingestNew(prompt: false)

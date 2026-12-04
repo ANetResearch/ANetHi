@@ -30,12 +30,13 @@ struct RecordControl: ControlWidget {
 }
 
 /// Ask Hi / 问 Hi (round 5): the Action Button's control (Settings > Action Button > Controls > ANet Hi > Ask Hi), also usable in
-/// Control Center and on the Lock Screen. Opens Hi straight into listening; pressing again ends it.
+/// Control Center and on the Lock Screen. Opens Hi straight into listening; pressing again ends it. Its glyph is Lucide
+/// audio-lines, not the mic of "Record" (`RecordControl`), so the two Hi controls are told apart in the picker (round 5 review).
 struct AskHiControl: ControlWidget {
     var body: some ControlWidgetConfiguration {
         StaticControlConfiguration(kind: HiShared.listenKind) {
-            ControlWidgetButton(action: ListenIntent()) {
-                Label(hl("Ask Hi"), image: "hi.mic")
+            ControlWidgetButton(action: AskHiControlIntent()) {
+                Label(hl("Ask Hi"), image: "hi.audio-lines")
             }
         }
         .displayName("Ask Hi")

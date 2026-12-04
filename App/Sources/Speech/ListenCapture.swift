@@ -27,8 +27,11 @@ final class ListenCapture {
     @ObservationIgnored var deliver: (@MainActor (_ text: String, _ voiceID: String) async -> Void)? {
         didSet { flushPending() }
     }
-    /// The microphone is off: Home shows its line + Open Settings.
-    @ObservationIgnored var onDenied: (@MainActor () -> Void)?
+    /// The microphone is off: Home shows its line + Open Settings. Not installed yet (a cold launch: the intent runs before any
+    /// Home session exists): the denial waits in `pendingDenied` and is shown when it is (round 5 review).
+    @ObservationIgnored var onDenied: (@MainActor () -> Void)? {
+        didSet { if pendingDenied, let onDenied { pendingDenied = false; onDenied() } }
+    }
     /// Where the voice memory goes: the Home session's store (the same vault as its mic and router), else the app's vault.
     @ObservationIgnored var vault: (@MainActor () -> Vault?)?
 
@@ -37,19 +40,26 @@ final class ListenCapture {
     @ObservationIgnored private var routing: Set<String> = []
     @ObservationIgnored private var pending: [(String, String)] = []
     @ObservationIgnored private var busy = false
+    @ObservationIgnored private var pendingDenied = false
+    /// The capture `end` is stopping (round 5 review): presses and the end-of-speech monitor leave it alone until the stop is done.
+    @ObservationIgnored private var stoppingID: String?
 
-    init(model: AppModel) { self.model = model }
+    init(model: AppModel?) { self.model = model }
 
-    /// Settings' Action Button row: "Works" once a press (or any Ask Hi run) has started listening on this phone.
-    static var hasRun: Bool {
-        get { UserDefaults.standard.bool(forKey: "hi.listen.hasRun") }
-        set { UserDefaults.standard.set(newValue, forKey: "hi.listen.hasRun") }
-    }
+    /// Where a press came from. Only `.control` (the Ask Hi control: the Action Button's Controls entry, also Control Center) marks
+    /// Settings' Action Button row; Siri, Back Tap shortcuts and the debug deep link do not (round 5 review: the row was honest only
+    /// about "Ask Hi ran somehow").
+    enum Source: Equatable { case control, intent, link }
 
-    /// One press of the Action Button (or the Control, Back Tap, Siri, `anethi://listen`). Recording -> end it (the second press
-    /// always wins, also over a recording started from the mic). Otherwise start listening.
-    func press(entry: MemoryItem.Entry = .actionButton) async {
+    /// `@AppStorage` key for Settings' Action Button row: the Ask Hi control has started listening on this phone.
+    static let controlRanKey = "hi.listen.controlRan"
+
+    /// One press of the Action Button (or the Control, Back Tap, Siri, the debug `anethi://listen`). Recording -> end it (the
+    /// second press always wins, also over a recording started from the mic). Otherwise start listening.
+    func press(entry: MemoryItem.Entry = .actionButton, from source: Source = .intent) async {
         guard let model, !busy else { return }
+        // A stop is already running (the end of speech, Stop on Home, the previous press): this press has nothing left to end.
+        if stoppingID != nil || model.voice.isFinishing { log.info("ask hi: press ignored, already stopping"); return }
         if model.voice.isRecording {
             if activeID == nil { await model.voice.stop(); HiHaptics.success(); return }       // a mic / Control recording: save it
             await end(.secondPress)
@@ -65,14 +75,14 @@ final class ListenCapture {
         case .denied:
             lastEnd = .denied
             HiHaptics.error()
-            onDenied?()
+            denied()
             return
         default:
             // First use: the system prompt now (the app is in front; the intent opened it).
             guard await AVAudioApplication.requestRecordPermission() else {
                 lastEnd = .denied
                 await PermissionCoordinator.shared.refresh()
-                onDenied?()
+                denied()
                 return
             }
             await PermissionCoordinator.shared.refresh()
@@ -93,18 +103,23 @@ final class ListenCapture {
             HiHaptics.error()
             log.error("ask hi: could not start listening: \(error)")
             switch error {
-            case VoiceRecorder.RecError.micDenied: onDenied?()
+            case VoiceRecorder.RecError.micDenied: denied()
             case VoiceRecorder.RecError.noSpace: model.lastError = V3.thread("err.nospace")
             default: model.lastError = V3.thread("err.voice")
             }
             return
         }
         HiHaptics.rigid()
-        Self.hasRun = true
+        if source == .control { UserDefaults.standard.set(true, forKey: Self.controlRanKey) }
         activeID = model.voice.currentID
         lastEnd = nil
         log.info("ask hi: listening id=\(self.activeID ?? "-")")
         watch()
+    }
+
+    /// "Microphone is off" on Home, now or as soon as a Home session installs `onDenied`.
+    func denied() {
+        if let onDenied { onDenied() } else { pendingDenied = true }
     }
 
     /// The person discarded it on Home (`x`): nothing is routed.
@@ -124,10 +139,11 @@ final class ListenCapture {
             var ep = SpeechEndpointer(startedAt: started)
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard let self, let model, !Task.isCancelled else { return }
-                guard model.voice.isRecording, model.voice.currentID == self.activeID else {
+                guard let self, let model, !Task.isCancelled, self.stoppingID == nil else { return }
+                guard model.voice.isRecording, !model.voice.isFinishing, model.voice.currentID == self.activeID else {
                     // Ended elsewhere (Stop / Done on Home, the Live Activity, a call): the transcript still gets routed.
                     if self.lastEnd == nil { self.lastEnd = .stopped }
+                    await self.settle(self.activeID)
                     return
                 }
                 #if DEBUG
@@ -145,8 +161,12 @@ final class ListenCapture {
 
     private func stopWatching() { monitor?.cancel(); monitor = nil }
 
+    /// Ends the capture once: marked as stopping before the first await, so a press or the monitor arriving while the live
+    /// transcript finalizes (up to 3 s) does not stop it a second time (round 5 review).
     private func end(_ why: End) async {
-        guard let model, activeID != nil else { return }
+        guard let model, let id = activeID, stoppingID == nil, !model.voice.isFinishing else { return }
+        stoppingID = id
+        defer { stoppingID = nil }
         lastEnd = why
         stopWatching()
         log.info("ask hi: end \(why.rawValue)")
@@ -159,6 +179,25 @@ final class ListenCapture {
         }
         HiHaptics.success()
         await model.voice.stop()
+        // `stop` reports the saved file (`voiceFinished`) before it returns; still active = it was not saved.
+        if activeID == id { saveFailed(id) }
+    }
+
+    /// The recorder stopped elsewhere: wait for its stop to finish (finalize + save, a few seconds at most), then, if the file never
+    /// reached `voiceFinished`, let go of the capture instead of showing it as running forever.
+    private func settle(_ id: String?) async {
+        guard let id, let model else { return }
+        for _ in 0..<80 where model.voice.isFinishing { try? await Task.sleep(for: .milliseconds(100)) }
+        if activeID == id, !model.voice.isRecording || model.voice.currentID != id { saveFailed(id) }
+    }
+
+    /// `VoiceRecorder.onSaveFailed`, or a stop that produced no saved file: nothing to route; the capture is over.
+    func saveFailed(_ id: String) {
+        guard activeID == id else { return }
+        log.error("ask hi: the recording was not saved id=\(id)")
+        activeID = nil
+        stopWatching()
+        lastEnd = .failed
     }
 
     // MARK: the transcript -> the router

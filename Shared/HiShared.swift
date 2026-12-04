@@ -53,7 +53,8 @@ final class HiRuntime {
     var startVoice: (@MainActor (MemoryEntrySource) async throws -> Void)?
     var stopVoice: (@MainActor () async -> Void)?
     /// "Ask Hi" (Action Button / Control / Back Tap / Siri): listening starts, or (while listening) ends. Round 5.
-    var listen: (@MainActor () async -> Void)?
+    /// `fromControl`: the Ask Hi control ran it (the Action Button's Controls entry, or Control Center), not Siri or a shortcut.
+    var listen: (@MainActor (_ fromControl: Bool) async -> Void)?
     var ingestScreenshots: (@MainActor () async throws -> Int)?
     /// 远程表面（锁屏 / LA）上的审批：`allow == true` 仅「允许一次」，高风险由指令中心拒绝（needsHold）。
     var decideApproval: (@MainActor (_ id: String, _ allow: Bool) async -> Bool)?

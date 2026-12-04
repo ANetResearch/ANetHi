@@ -22,6 +22,10 @@ final class VoiceRecorder {
     private(set) var level: Float = 0
     /// 当前正在录的那条记忆 id（流里的 LIVE 条）。
     private(set) var currentID: String?
+    /// A stop is running (round 5 review): `isRecording` stays true while the live transcript finalizes (up to 3 s), so a second
+    /// stop / cancel in that window must not end it again. `finish` and `cancel` ignore calls while this is set.
+    private(set) var isFinishing = false
+    @ObservationIgnored private var stopAfterFinish = false
     /// 用户可见的结束原因（驱动批注）。
     enum EndReason { case user, interrupted, segment }
 
@@ -35,6 +39,8 @@ final class VoiceRecorder {
 
     /// 一条语音落盘后调用（含转写完成后的更新）。
     var onFinished: ((MemoryItem) -> Void)?
+    /// The recording `id` stopped but could not be saved (no `onFinished` comes for it).
+    var onSaveFailed: ((String) -> Void)?
     /// 需要给某条写批注：(memoryID, 文本)。
     var onAnnotate: ((String, String) -> Void)?
     /// 开录 / 取消 / 结束都会让流变化：UI 刷新用。
@@ -228,7 +234,7 @@ final class VoiceRecorder {
 
     /// 丢弃音频和占位记忆，什么都不留。
     func cancel() {
-        guard isRecording, let id = currentID else { return }
+        guard isRecording, !isFinishing, let id = currentID else { return }
         #if DEBUG
         if isFake {
             if Self.fakeMic { try? vault?.delete(id: id) }
@@ -293,11 +299,32 @@ final class VoiceRecorder {
         func resume(_ v: T?) { c?.resume(returning: v); c = nil }
     }
 
+    /// Once at a time (round 5 review): a second stop while one is finalizing (Home's Stop and the end of speech together, two
+    /// Action Button presses) returns at once instead of ending the live transcript, closing the file and importing it twice.
+    /// A user / interruption stop that arrives during a 60-minute segment roll is kept and runs after it, so the recording still ends.
+    private func finish(reason: EndReason) async {
+        if isFinishing {
+            if reason != .segment { stopAfterFinish = true }
+            log.info("voice stop ignored: already finishing")
+            return
+        }
+        isFinishing = true
+        await finishOnce(reason: reason)
+        isFinishing = false
+        if stopAfterFinish {
+            stopAfterFinish = false
+            if isRecording { await finish(reason: .user) }
+        }
+    }
+
     /// 结束当前段并保存。`.segment`：不拆会话，立刻续开下一段。
     /// 顺序（§11.1）：removeTap -> engine.stop -> 实时收尾（finalize，通常 < 1 s，最多等 3 s）-> 关文件 -> importFile -> 转写。
-    private func finish(reason: EndReason) async {
+    private func finishOnce(reason: EndReason) async {
         #if DEBUG
         if isFake, isRecording, let id = currentID, let vault {
+            // `-HiFakeFinalize <s>`: the real recorder keeps `isRecording` while the live transcript finalizes; the fake one waits
+            // as long, so UI tests can press again inside that window.
+            if let d = Self.fakeFinalize { try? await Task.sleep(for: .seconds(d)) }
             teardown()
             if Self.fakeMic, var item = try? vault.get(id: id) {
                 // Saved, then "transcribed": the silent fake mic heard nothing (`-HiListenSay` supplies words downstream).
@@ -356,6 +383,7 @@ final class VoiceRecorder {
         } catch {
             log.error("save voice failed: \(error)")
             if continuing { teardown() }
+            onSaveFailed?(id)
             onChange?()
         }
     }
@@ -500,7 +528,23 @@ extension VoiceRecorder {
     /// `-HiFakeMic`: the real permission prompt and the real voice memory, but no audio engine. The CI simulator is driven over
     /// SSH, where macOS never grants the Simulator the Mac's microphone: `AVAudioEngine.inputNode` then aborts the app inside
     /// AURemoteIO (RPC timeout), so VoiceUITests use this. Real audio is checked on the phone (round 5 device checks).
-    static var fakeMic: Bool { ProcessInfo.processInfo.arguments.contains("-HiFakeMic") }
+    static var fakeMic: Bool { fakeMicOverride ?? ProcessInfo.processInfo.arguments.contains("-HiFakeMic") }
+    /// Unit tests turn the fake mic on without launch arguments.
+    nonisolated(unsafe) static var fakeMicOverride: Bool?
+    /// `-HiFakeFinalize <seconds>` (or unit tests): how long the fake stop keeps recording while it "finalizes".
+    nonisolated(unsafe) static var fakeFinalizeOverride: Double?
+    static var fakeFinalize: Double? {
+        if let o = fakeFinalizeOverride { return o }
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "-HiFakeFinalize"), i + 1 < a.count else { return nil }
+        return Double(a[i + 1])
+    }
+    /// Unit tests: a fake recording without the permission prompt.
+    func debugStartFake(entry: MemoryItem.Entry, vault: Vault) throws {
+        guard !isRecording else { return }
+        self.vault = vault; self.entry = entry; isLocked = true
+        try fakeStart()
+    }
 
     fileprivate func fakeStart() throws {
         guard let vault else { throw RecError.startFailed }

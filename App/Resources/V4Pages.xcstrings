@@ -2387,13 +2387,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Works"
+            "value" : "Control reached Hi"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已可用"
+            "value" : "控件已接通"
           }
         }
       }
@@ -2404,13 +2404,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not tried yet"
+            "value" : "Press it now to test"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没试过"
+            "value" : "现在按一下试试"
           }
         }
       }

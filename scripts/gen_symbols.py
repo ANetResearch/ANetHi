@@ -12,7 +12,7 @@ import json, math, os, re
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 OUT = os.path.join(ROOT, "Extensions/Widgets/Symbols.xcassets")
 SRC = [os.path.join(ROOT, "Assets/icons/lucide"), os.path.join(ROOT, "Extensions/Widgets/SymbolSources")]
-SYMBOLS = {"hi.mic": "mic", "hi.stop": "square", "hi.monitor-play": "monitor-play", "hi.pen-line": "pen-line", "hi.lock": "lock", "hi.lock-open": "lock-open"}
+SYMBOLS = {"hi.mic": "mic", "hi.stop": "square", "hi.monitor-play": "monitor-play", "hi.pen-line": "pen-line", "hi.lock": "lock", "hi.lock-open": "lock-open", "hi.audio-lines": "audio-lines"}
 
 def find(name):
     for d in SRC:

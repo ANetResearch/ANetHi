@@ -63,7 +63,23 @@ struct ListenIntent: AppIntent {
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        if let listen = HiRuntime.shared.listen { await listen() } else { HiRuntime.shared.pendingRoute = "listen" }
+        if let listen = HiRuntime.shared.listen { await listen(false) } else { HiRuntime.shared.pendingRoute = "listen" }
+        return .result()
+    }
+}
+
+/// The same "Ask Hi", run by the Ask Hi control (`AskHiControl`: Settings > Action Button > Controls, or Control Center). Its own
+/// type only so that Hi knows the press came from the control: Settings' Action Button row turns to "Control reached Hi" only
+/// then, not after a Siri or Back Tap run (round 5 review). Not listed in Shortcuts (`ListenIntent` is the one to use there).
+struct AskHiControlIntent: AppIntent {
+    static let title: LocalizedStringResource = "Ask Hi"
+    static let description = IntentDescription("Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking.")
+    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var isDiscoverable: Bool { false }
+
+    @MainActor
+    func perform() async throws -> some IntentResult {
+        if let listen = HiRuntime.shared.listen { await listen(true) } else { HiRuntime.shared.pendingRoute = "listen.control" }
         return .result()
     }
 }

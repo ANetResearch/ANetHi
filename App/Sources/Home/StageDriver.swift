@@ -406,6 +406,10 @@ final class StageDriver {
             micNoticeShown = true
             apply(.notice(Self.micNotice))
         }
+        if session.notice == .cameraDenied {
+            session.notice = nil
+            apply(.notice(Self.cameraNotice))
+        }
         if session.notice == .saveFailed {
             apply(.notice(StageNotice(kind: .saveFailed, title: .home("save.fail"), actions: [.init(title: .home("retry"), id: "retrySave")])))
         } else if let n = session.notice {
@@ -419,6 +423,7 @@ final class StageDriver {
         }
     }
 
+    static let cameraNotice = StageNotice(kind: .cameraDenied, title: .home("camera.off"), detail: .home("camera.off.sub"), actions: [.init(title: .home("openSettings"), id: "openSettings")])
     static let micNotice = StageNotice(kind: .micDenied, title: .home("mic.off"), detail: .home("mic.off.sub"), actions: [.init(title: .home("openSettings"), id: "openSettings")])
 
     // MARK: 问候
