@@ -49,6 +49,15 @@ nonisolated final class IntentEngine: @unchecked Sendable {
         return IntentPolicy(config: .fromJev(thresholds: c.thresholds))
     }
 
+    /// Before a send: while the model is still loading (cold launch, the Action Button's first sentence), wait for it, at most
+    /// `timeout`. Returns at once when it is ready, failed, unavailable or not started. Compile + load measured 1.0 s on the Mac.
+    func settle(timeout: TimeInterval = 2.5) async {
+        let deadline = Date().addingTimeInterval(timeout)
+        while state == .loading, Date() < deadline {
+            try? await Task.sleep(for: .milliseconds(50))
+        }
+    }
+
     private func setState(_ s: State) {
         lock.withLock { _state = s }
         NotificationCenter.default.post(name: Self.stateDidChange, object: nil)

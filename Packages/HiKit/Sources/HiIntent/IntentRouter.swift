@@ -344,6 +344,18 @@ public final class IntentRouter {
 
     // MARK: 发送
 
+    /// Waits, at most briefly, for a model that is still loading before a send (cold launch, Action Button: the first sentence
+    /// must be judged by Jev, not by the rules). nil = no waiting. Set by the app (`IntentEngine.settle`).
+    @ObservationIgnored public var settleBeforeSend: (@Sendable () async -> Void)?
+
+    /// Before a send: let the model finish loading, then forget a decision the rules made meanwhile so the send decides again.
+    private func settleForSend() async {
+        guard let settle = settleBeforeSend else { return }
+        await settle()
+        if cached?.decision.source == .rules { cached = nil }
+    }
+
+
     /// Something said, not the draft ("Ask Hi", round 5): judged with no hand-picked mode, because a mode picked for the draft being
     /// typed is not a choice about what was just said. The draft's own choice (`manual`) and mode word (`shown`) are left as they are.
     public func resolveSaid(_ input: ContextInput) async -> Resolution {
@@ -353,6 +365,7 @@ public final class IntentRouter {
     /// Sends something said (see `resolveSaid`) without touching the draft's hand-picked mode or its mode word.
     @discardableResult
     public func sendSaid(_ input: SendInput) async -> IntentOutcome {
+        await settleForSend()
         let r = await resolve(input.context, manual: nil)
         changeChoices = r.shown.choices
         return await execute(input, r.resolved, r.context)
@@ -361,6 +374,7 @@ public final class IntentRouter {
     /// 按（已显示的）模式词发送：同一上下文已有判定就直接用（所见即所得），否则当场判别。手选永远赢。
     @discardableResult
     public func send(_ input: SendInput, manual forced: ManualIntent? = nil) async -> IntentOutcome {
+        await settleForSend()
         let r = await resolve(input.context, manual: forced ?? manual)
         changeChoices = r.shown.choices
         refreshTask?.cancel()

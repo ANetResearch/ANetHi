@@ -512,6 +512,21 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone])
     }
 
+    /// Cold launch (Action Button, first sentence): a send while Jev is still loading waits for it (`settleBeforeSend`) and drops the
+    /// rules decision cached meanwhile, so the research request starts as a task instead of being kept as a note.
+    @Test func aSendWhileJevLoadsWaitsForItAndDecidesAgain() async {
+        let d = LoadingDecider()
+        let env = FakeEnv()
+        let r = IntentRouter(decider: d, log: tmpLog(), changeWindow: 5, debounce: 0.01)
+        r.env = env
+        let text = "帮我调研一下康冠科技，形成一份报告"
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .rules)
+        r.settleBeforeSend = { d.ready = true }          // the model finishes loading during the wait
+        let o = await r.send(input(text, env: env, phone: true, computer: false))
+        #expect(o.kind == .task(.phoneUnpaired) && env.taskCalls.count == 1 && env.calls.allSatisfy { !$0.hasPrefix("keep:") })
+    }
+
     /// Round 5, second root cause: text typed while Jev was loading kept the rules' decision (Keep) after Jev was ready. The app drops the
     /// cached decision when the engine changes state (`NoteSession.intentEngineChanged` on `IntentEngine.stateDidChange` -> `invalidate`).
     @Test func aDecisionCachedFromTheRulesIsDroppedWhenJevBecomesReady() async {

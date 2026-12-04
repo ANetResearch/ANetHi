@@ -64,6 +64,7 @@ final class NoteSession {
         let env = SessionIntentEnvironment(session: self)
         intentEnv = env
         router.env = env
+        router.settleBeforeSend = { await IntentEngine.shared.settle() }   // cold launch: the first send waits for Jev
         stage.clock = { [weak self] in self?.now ?? Date() }
     }
 
