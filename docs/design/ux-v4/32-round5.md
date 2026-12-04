@@ -52,6 +52,8 @@ Each stream adds its own section below. Keep edits inside your own section.
 - **Live on the Mac, opt-in** (`HI_LIVE_WEB=1` with the keys from the environment, never printed): `ResearchLiveTests`.
   - One real search took 6.3 s and cited cninfo PDFs. Reading that PDF took 0.6 s and gave 8,097 characters.
   - The whole task on the real kernel (DeepSeek + Gravitex) took 56-85 s, in this order: search, fetch, more searches and fetches, "write_report", `capture_note`. The saved report was 2.5-3.9 k characters with numbered sources.
+- **Regression.** `scripts/mac.sh test app` passes. `IntentUITests` passes in en and zh-Hans (`testAppCommandLineShowsApp` failed once in zh-Hans and passed on the rerun; it also passes on the base branch). The original presence E2E `testPauseKillRelaunchResumeFinishesWithoutRepeatingAStep` passes.
+- **KeyboardUITests: three Pinyin cases fail on this simulator.** The cases are `testPinyinComposing`, `testPlusWhileComposingKeepsTextAndOpensMenuAbove` and `testTapBlankWhileComposingCommitsAndDismisses`; the error is "pinyin keyboard was not selected". The same failure happens on the unchanged base branch on the same simulator, so it is the simulator setup and not this change. The other KeyboardUITests pass. This stream does not touch the composer.
 - **Screenshots and traces** are in `artifacts/r5/research/` (en, zh-Hans, background, live).
 
 ### Open
