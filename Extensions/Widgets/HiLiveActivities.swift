@@ -49,11 +49,11 @@ struct AgentLiveActivity: Widget {
                     Text(ctx.state.text).font(.sh(.sm)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
-                Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 14)
+                Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 12)
             } compactTrailing: {
                 Text(ctx.state.phase == .approve ? "!" : "…").font(.shMono(.xs))
             } minimal: {
-                Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 14)
+                Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 12)
             }
         }
     }

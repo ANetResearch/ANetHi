@@ -98,7 +98,7 @@ struct IslandLabel: View {
     let icon: LucideIcon
     var body: some View {
         HStack(spacing: 6) {
-            Icon(icon, size: 14)
+            Icon(icon, size: 12)   // 14 is forbidden by ICON-STD v1; its DEBUG assert crashed the island (device 2026-12-05)
             Text(verbatim: hiL(text)).font(.shMono(.xs)).tracking(1)
         }
     }

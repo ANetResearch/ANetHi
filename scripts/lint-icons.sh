@@ -17,7 +17,7 @@ set -uo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
-DIRS=(App/Sources Packages/HiDesign/Sources)
+DIRS=(App/Sources Packages/HiDesign/Sources Shared Extensions)   # Shared + Extensions: the island crashed on a 14 pt icon the lint never saw
 ICON_DEFS=(Packages/HiDesign/Sources/HiDesign/Icons)
 PLANT="${LINT_ICONS_PLANT:-}"          # self-test 用：额外扫描的文件
 

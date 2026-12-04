@@ -161,7 +161,8 @@ final class ContinuedRunController {
         guard state == .idle || isTerminal else { return false }
         let id = Self.identifier(for: runID)
         // Registering one identifier twice raises: a paused run that is started again reuses the handler it registered the first time.
-        let ok = Self.registeredIDs.claim(id) ? BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { [weak self] t in
+        let ok = Self.registeredIDs.claim(id) ? BGTaskScheduler.shared.register(forTaskWithIdentifier: id, using: nil) { @Sendable [weak self] t in
+            // @Sendable: the system calls this on its own queue; an inferred @MainActor closure trapped there (device crash 2026-12-05).
             guard let t = t as? BGContinuedProcessingTask else { return }
             let h = SystemContinuedHandle(t)
             Task { @MainActor in self?.begin(runID: runID, handle: h, title: title, subtitle: subtitle) }
