@@ -1,5 +1,6 @@
 import HiCore
 import HiDesign
+import HiIntent
 import SwiftUI
 
 /// Tap and long-press routing for a watercolor card (doc 31, 1.5). Home's shelf and the Moments page share it; existing APIs only.

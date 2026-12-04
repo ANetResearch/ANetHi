@@ -183,7 +183,8 @@ private func collect(_ s: AssistantMessageEventStream) async -> [AssistantMessag
     @Test func onlyTheProviderTouchesTheNetwork() throws {
         let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent().appendingPathComponent("Sources")
         let fm = FileManager.default
-        let allowed = ["HiAgent/Provider/", "HiLLM/ChatClient.swift"]
+        // NoStoreSession only builds the no-cache session the provider and ChatClient use; it sends nothing itself.
+        let allowed = ["HiAgent/Provider/", "HiLLM/ChatClient.swift", "HiCore/Net/NoStoreSession.swift"]
         var offenders: [String] = []
         for case let f as String in fm.enumerator(atPath: root.path)! where f.hasSuffix(".swift") {
             if allowed.contains(where: { f.hasPrefix($0) || f == $0 }) { continue }
