@@ -32,6 +32,23 @@ nonisolated enum HomeMetrics {
     static let holdSeconds: Double = 1.2
     /// 审批通过后的 Stage 停留（对勾可见）。
     static let approvedLinger: Double = 0.6
+
+    // MARK: Card shelf (doc 31, 1.2)
+
+    /// Below the Stage zone top.
+    static let cardsTop: CGFloat = 12
+    static let cardGap: CGFloat = 12
+    static let cardMax: CGFloat = 112
+    static let cardTitleGap: CGFloat = 6
+    /// Geist 13/18 at the default size; scaled with `@ScaledMetric(relativeTo: .footnote)` where used.
+    static let cardTitleHeight: CGFloat = 18
+    /// Minimum paper between the shelf and the Stage content.
+    static let cardsToContent: CGFloat = 24
+    /// Slack the content must leave before a hidden shelf comes back for the same occupant (fit-rule hysteresis, 1.1).
+    static let cardsHysteresis: CGFloat = 24
+    /// Privacy line: 8 pt under the shelf (1.6.1).
+    static let cardsNoteGap: CGFloat = 8
+    static func cardSide(width: CGFloat) -> CGFloat { min(cardMax, floor((width - 2 * contentInset - 2 * cardGap) / 3)) }
 }
 
 extension StageSize {

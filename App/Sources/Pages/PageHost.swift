@@ -25,6 +25,7 @@ struct PageHost: View {
         switch destination {
         case .home: HomeStage(session: session)
         case .memory: MemoryPage(session: session)
+        case .moments: MomentsPage(session: session)
         case .insights: InsightsPage(session: session)
         case .tasks: TasksPage(session: session)
         case .approvals: ApprovalsPage(session: session)

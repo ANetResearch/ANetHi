@@ -59,3 +59,9 @@ under its own heading and works against the stub. Format: `- [open|done] <date> 
 - [open] A real pairing handshake does not exist (`UnpairedANetClient` is the only client). `PairDrawer` therefore says `Pairing isn't open yet` in Release; DEBUG accepts the code `123456` (demo client) and shows the invalid + shake path for any other code. Replace `PairDrawer.submit()` when the handshake lands.
 - [open] `AgentTrust` (App/Sources/Strip/AgentsTab.swift) is still read by `NoteSession.handToAgent`; WP4 must keep it (move it out of `Strip/`) when deleting `Strip/**`. WP3 stores T3 scope and expiry next to it (`agent.t3scope.<name>`, `agent.t3exp.<name>`, HiSharedDefaults).
 - [open] `IndexStats`, `ConnectionTest`, `SettingsLedger`, `FasterEntries`, `PermissionCoordinator` (outside `Strip/`) are used by `AppSettingsPage`; keep them at cleanup.
+
+## Cards (doc 31)
+
+### From cards-home to the lead
+- [open] `Packages/HiKit/Tests/HiCoreTests/V4ContractTests.swift` `menuDestinationOrder()` pins the WP0 menu order (7 cases, `settings.index == 6`). Doc 31 1.7 adds `MenuDestination.moments` after `memory`, so on the merged branch the test must read `["home", "tasks", "approvals", "memory", "moments", "insights", "agents", "settings"]` and `MenuDestination.settings.index == 7`. The file is in no stream's ownership list, so cards-home did not edit it; `MenuPanTargetsTests` (owned) already pins the new order. Until the lead applies this two-line change, `scripts/mac.sh test kit` reports these 2 issues and nothing else.
+- [open] `Motion.td` has no `pulse` / `pulseMin` tokens (doc 31 1.4 names them). cards-home keeps the values next to the wash (`WashTokens.pulse = 1.0`, `WashTokens.pulseMin = 0.5`, the `ShSkeleton` pulse); move them into `Motion/MotionTD.swift` if the Motion owner wants them catalogued.
