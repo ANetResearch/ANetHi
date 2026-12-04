@@ -110,9 +110,13 @@ Directory `Models/HiIntent/` (gitignored, fetched by `scripts/fetch-models.sh`, 
   ],
   "thresholds": {"note": 0.6, "remind": 0.6, "recall": 0.6, "chat": 0.5, "task": 0.8, "reply": 0.6, "app": 0.75},
   "metrics": {"val_macro_f1": 0, "gold_macro_f1": 0, "ece_after": 0},
-  "sha256": {"HiIntent.mlpackage": "…", "tokenizer.json": "…"}
+  "sha256": {"HiIntent.mlpackage": "…", "tokenizer.json": "…"},
+  "functions": {"64": "L64", "128": "L128", "256": "L256"}
 }
 ```
+
+- `functions` is optional. When present the package is multi-function (one static-shape function per entry of `shapes`, weights shared) and `JevDecider` loads one `MLModel` per function via `MLModelConfiguration.functionName`. It removes the GPU shape-switch penalty but costs about +120 MB resident per function on CPU, so the app ships the single enumerated-shape package without `functions` (MODEL-V2 report section 0.1).
+- Shipped (2026-12-04): c10 retrained, int8, 91.3 MB; Core ML CPU on Mac: val 0.987, gold 0.929, gold-B 0.959 macro-F1, about 5 ms; RSS +212 MB over the bare process; CPU and ANE give the same decisions. Previous c6 kept as `anet-ios-models/HiIntent-gemma3-c6`.
 
 Targets: package ≤ 130 MB (int8, ANE friendly) or ≤ 80 MB (int4, GPU/CPU); gold macro-F1 ≥ 0.90 on `mode`; ECE ≤ 0.05 after calibration; Mac p50 ≤ 15 ms at L=128; iPhone 13 Pro Max (A15) p50 ≤ 60 ms measured on the device (section 10).
 
@@ -246,7 +250,7 @@ The spec text left these points open. They are now fixed and encoded in `Package
 3. **Tokenizer parsing.** `tokenizer.json` is read with a small byte-exact JSON reader (`MiniJSON`), not `JSONSerialization` or `[String: _]` dictionaries: Swift `String` equality is canonical equivalence and would merge vocabulary entries such as U+F900 / U+8C48 or `e` + U+0301 / U+00E9. Vocabulary keys are UTF-8 byte arrays.
 4. **Compute units.** Default `cpuOnly` (Mac: p50 7 ms with mixed shapes; `cpuAndGPU` measured 85 ms p50 with the enumerated shapes on the same Mac, `cpuAndNeuralEngine` has a 12 s first compile and was the slowest in the TRAIN report). The device choice is made from the `-HiFixture jev-bench` screen on the phone, not guessed.
 5. **Compile once.** `HiIntent.mlpackage` is copied verbatim into the bundle (folder reference `HiIntent/`), compiled on first launch to `Caches/HiIntent/<sha16>-<os>.mlmodelc` (excluded from backup), older entries deleted; a cache entry that fails to load is rebuilt once.
-6. **OPEN, needs a lead decision: the Python and Swift serializers disagree on edge cases.** The model was trained on `tools/jev/serialize.py` (DATA entry above: only U+0020 is collapsed / trimmed, NBSP and U+3000 are kept, leading / trailing newlines become `/ `, att items are not merged); `DecisionSerializer` (DECISION-CORE entry) folds NBSP and U+3000 to spaces, trims them and newlines, and merges / drops att items. Measured: on the 50 cases of `serialize-golden.jsonl` the Python function differs on 5 (and raises on one: an unknown stage value); on the 64 `golden-logits.jsonl` bodies Swift differs on 1 (a U+3000 inside the text). Either the Swift serializer is changed to follow `serialize.py` (no retraining) or the fixture decides and the training data is regenerated; the test `serializerMatchesGoldenBodies` carries a `withKnownIssue` marker that will start failing ("passed unexpectedly") when the two agree.
+6. **Serializers: resolved by MODEL-V2 (2026-12-03).** `tools/jev/serialize.py` now follows `DecisionSerializer` byte for byte (`tests/test_serialize.py::test_matches_swift_golden`, 65 cases), the shipped c10 was retrained on rows re-serialised that way, and `serializerMatchesGoldenBodies` has no known-issue marker. Report: `tools/jev/runs/final-v2/report.md`.
 
 ### 12.1 2026-12-03 · GOLD-REVIEW · labelling guideline clarifications
 
