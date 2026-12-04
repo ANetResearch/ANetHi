@@ -1,5 +1,6 @@
 import Foundation
 import Testing
+import Observation
 import HiCore      // deliberately NOT @testable: only the public surface pinned by spec section 1.4 is visible
 
 // WP0 acceptance 8.1 item 4. Every protocol requirement and public member of the frozen contract is assigned to a typed
@@ -141,5 +142,69 @@ private func pinObserver<T: ApprovalDecisionObserver>(_: T.Type) {
         // Raw values frozen where they are persisted or logged.
         #expect(PeerRole.owner.rawValue == "owner" && InboundPolicyMode.approve.rawValue == "approve" && PairingState.awaitingTrust.rawValue == "awaitingTrust")
         #expect(DrainReason.intent.rawValue == "intent" && WakeReason.notification.rawValue == "notification" && HarnessPhase.suspended.rawValue == "suspended")
+    }
+}
+
+// Doc 31 section 7.2 (revision 2): the cards contract shared by cards-core and cards-home. Pinned the same way.
+@MainActor private func pinCardStore<T: CardStore>(_: T.Type) {
+    let _: KeyPath<T, [HiCard]> = \T.today
+    let _: KeyPath<T, [CardDay]> = \T.days
+    let _: KeyPath<T, Int> = \T.attemptsToday
+    let _: KeyPath<T, Int> = \T.dailyCap
+    let _: KeyPath<T, CardAvailability> = \T.availability
+    let _: KeyPath<T, Bool> = \T.needsPrivacyNote
+    let _: KeyPath<T, Bool> = \T.canPaint
+    let _: (T) -> (String) -> Void = T.paintAgain
+    let _: (T) -> (String) -> Void = T.remove
+    let _: (T) -> (String) -> Void = T.restore
+    let _: (T) -> () -> Void = T.privacyNoteShown
+}
+
+@MainActor @Observable private final class PinCardStore: CardStore {
+    var today: [HiCard] = []
+    var days: [CardDay] = []
+    var attemptsToday = 0
+    var dailyCap = 6
+    var availability: CardAvailability = .ready
+    var needsPrivacyNote = false
+    func paintAgain(_ id: String) {}
+    func remove(_ id: String) {}
+    func restore(_ id: String) {}
+    func privacyNoteShown() {}
+}
+
+@Suite struct CardContractFreezeTests {
+    @MainActor @Test func cardContractsArePinned() {
+        pinCardStore(PinCardStore.self)
+        func kind(_ k: CardKind) -> Int { switch k { case .remind: 0; case .talk: 1; case .idea: 2; case .note: 3 } }
+        func palette(_ p: CardPalette) -> Int { switch p { case .dawn: 0; case .honey: 1; case .sage: 2; case .harbor: 3; case .dusk: 4; case .rose: 5; case .ink: 6; case .autumn: 7 } }
+        func state(_ s: CardState) -> Int { switch s { case .painting: 0; case .ready: 1; case .failed: 2 } }
+        func availability(_ a: CardAvailability) -> Int {
+            switch a { case .ready: 0; case .off: 1; case .needsCloud: 2; case .noKey: 3; case .keyRejected: 4; case .locked: 5; case .cap: 6 }
+        }
+        func target(_ t: CardTarget) -> String { switch t { case .entry(let s): s; case .chat(let s): s; case .run(let s): s } }
+        _ = (kind, palette, state, availability, target)
+        #expect(CardKind.allCases.map(\.rawValue) == ["remind", "talk", "idea", "note"])
+        #expect(CardPalette.allCases.map(\.rawValue) == ["dawn", "honey", "sage", "harbor", "dusk", "rose", "ink", "autumn"])
+        #expect([CardState.painting, .ready, .failed].map(\.rawValue) == ["painting", "ready", "failed"])
+        #expect(CardAvailability.allCases.map(\.rawValue) == ["ready", "off", "needsCloud", "noKey", "keyRejected", "locked", "cap"])
+
+        let now = Date(timeIntervalSince1970: 0)
+        let card = HiCard(id: "card_0", itemID: "chat_1", title: "Afternoon tea", kind: .talk, palette: .rose, state: .ready, imageURL: nil, createdAt: now)
+        let _: [PartialKeyPath<HiCard>] = [\HiCard.id as KeyPath<HiCard, String>, \HiCard.itemID as KeyPath<HiCard, String>,
+            \HiCard.title as KeyPath<HiCard, String>, \HiCard.kind as KeyPath<HiCard, CardKind>, \HiCard.palette as KeyPath<HiCard, CardPalette>,
+            \HiCard.state as KeyPath<HiCard, CardState>, \HiCard.imageURL as KeyPath<HiCard, URL?>, \HiCard.createdAt as KeyPath<HiCard, Date>,
+            \HiCard.target as KeyPath<HiCard, CardTarget>]
+        #expect(card.target == .chat("chat_1"))
+        #expect(HiCard(id: "c", itemID: "loc_1", title: "t", kind: .talk, palette: .ink, state: .painting, imageURL: nil, createdAt: now).target == .run("loc_1"))
+        #expect(HiCard(id: "c", itemID: "mem_chat_1", title: "t", kind: .talk, palette: .ink, state: .failed, imageURL: nil, createdAt: now).target == .entry("mem_chat_1"))
+        let day = CardDay(id: "1970-01-01", date: now, cards: [card])
+        let _: [PartialKeyPath<CardDay>] = [\CardDay.id as KeyPath<CardDay, String>, \CardDay.date as KeyPath<CardDay, Date>, \CardDay.cards as KeyPath<CardDay, [HiCard]>]
+        #expect(day.cards.count == 1)
+
+        let holder: CardStores = CardStores.shared
+        let _: ReferenceWritableKeyPath<CardStores, (any CardStore)?> = \CardStores.current
+        _ = (holder, CardStores())
+        #expect(PinCardStore().canPaint)
     }
 }
