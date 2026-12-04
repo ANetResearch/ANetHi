@@ -219,10 +219,14 @@ struct PresenceLockView: View {
     let state: AgentPresenceAttributes.ContentState
     var isStale = false
 
+    /// 28 keeps the full mark; light appearance = light face (doc 31 4.3). Pinned by PresenceTests.
+    static let smileySize: CGFloat = 28
+    static let smileyFace: AnetSmiley.Face = .auto
+
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(alignment: .top, spacing: 12) {
-                AnetSmiley(size: 24, clearSpace: false)
+                AnetSmiley(size: Self.smileySize, face: Self.smileyFace, clearSpace: false)
                 VStack(alignment: .leading, spacing: 2) {
                     Text(verbatim: state.taskTitle).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).lineLimit(1)
                     if !state.stepLine.isEmpty {
@@ -249,9 +253,13 @@ struct PresenceCompactTrailing: View {
     var body: some View { PresenceGlyph(state: state).presenceIsland() }
 }
 
-/// Compact leading and minimal: the smiley alone, 24 pt (the brand minimum; the island pill is 37 pt high, so the vertical clear space is 6.5 pt).
+/// Compact leading and minimal: the smiley alone, 24 pt, which draws the simplified small mark (doc 31 4.3; the island pill is 37 pt high,
+/// so the vertical clear space is 6.5 pt). The face is passed as `.dark` explicitly: the island is always black, whatever the environment says.
 struct PresenceMark: View {
-    var body: some View { AnetSmiley(size: 24, clearSpace: false) }
+    /// Pinned by PresenceTests (placement table, doc 31 4.3).
+    static let size: CGFloat = 24
+    static let face: AnetSmiley.Face = .dark
+    var body: some View { AnetSmiley(size: Self.size, face: Self.face, clearSpace: false) }
 }
 
 /// Expanded bottom region: ONE line (the step; the title when there is no step), progress, then place and controls on one line.

@@ -6,13 +6,14 @@ import SwiftUI
 
 /// DEBUG only. `-HiFixture gallery-island` (or `-HiScene gallery-island`) renders every presence state in every presentation
 /// (lock screen, Dynamic Island compact / minimal / expanded) with the same views the Widgets extension ships.
-///   `-HiGalleryPage island|lock`   (default island)
+///   `-HiGalleryPage island|lock|smiley`   (default island; smiley = small-size marks on black and both faces on paper, doc 31 4)
 ///   `-HiGalleryPart n`             which slice of the 8 states (island: 3 per part, lock: 2 per part)
 ///   `-HiGalleryState working`      one state only
 ///   `-HiAppearance light|dark`     page appearance (the island is always black; lock cards are drawn light AND dark in the same shot)
 ///   `-HiGalleryTask` / `-HiGalleryArmed`  the opt-in task line on the cards / Stop armed on every card
 ///   `-HiPresenceLive thinking|working|…|script`  also start a REAL Live Activity (system island / lock screen) with that state;
-///                                `script` walks through the states every 4 s (screen-record the transitions)
+///                                `script` walks through the states every 4 s (screen-record the transitions);
+///                                `working+second` adds a competing activity (thinking) so the island shows compact AND minimal
 struct PresenceGallery: View {
     static var requested: Bool { DebugScenes.arg("-HiFixture") == "gallery-island" || DebugScenes.arg("-HiScene") == "gallery-island" }
 
@@ -31,6 +32,7 @@ struct PresenceGallery: View {
             VStack(alignment: .leading, spacing: 20) {
                 switch page {
                 case "lock": lock
+                case "smiley": SmileySizes()
                 case "live": Text(verbatim: "Live Activity running: leave the app (home or lock) to see the island").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
                 default: island
                 }
@@ -85,6 +87,75 @@ struct PresenceGallery: View {
     }
 }
 
+/// `-HiGalleryPage smiley` (doc 31 4.1 / 6.3): the small marks side by side at 16, 20 and 24 pt on black (the island): the simplified small
+/// mark that ships, the pixel16 draft (Debug PNG, nearest neighbour) and the full mark it replaces; then the full mark's light and dark faces at
+/// 28, 32 and 48 pt on `Color.sh.background` in light and dark, with the face `.auto` picks marked "ships".
+private struct SmileySizes: View {
+    private static let sizes: [CGFloat] = [16, 20, 24]
+    private static let large: [CGFloat] = [28, 32, 48]
+    private static let pixel16: UIImage? = Bundle.main.url(forResource: "smiley-pixel16", withExtension: "png").flatMap { UIImage(contentsOfFile: $0.path) }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 14) {
+                row("small simplified (ships)") { s in AnetSmiley(size: s, face: .dark, clearSpace: false) }
+                row("pixel16 draft") { s in
+                    if let img = Self.pixel16 {
+                        Image(uiImage: img).resizable().interpolation(.none).aspectRatio(contentMode: .fit).frame(width: s, height: s)
+                    } else {
+                        Text(verbatim: "missing").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    }
+                }
+                row("full mark") { s in AnetSmiley.galleryFullMark(.dark, size: s) }
+            }
+            .padding(16)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(Color.black, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+            .environment(\.colorScheme, .dark)
+            faces(.light)
+            faces(.dark)
+        }
+    }
+
+    private func tag(_ s: String) -> some View { Text(verbatim: s).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground) }
+
+    private func row<M: View>(_ title: String, @ViewBuilder mark: @escaping (CGFloat) -> M) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            tag(title)
+            HStack(alignment: .bottom, spacing: 20) {
+                ForEach(Self.sizes, id: \.self) { s in
+                    VStack(spacing: 4) { mark(s); tag("\(Int(s))") }
+                }
+            }
+        }
+    }
+
+    private func faces(_ scheme: ColorScheme) -> some View {
+        let ships = AnetSmiley.assetName(size: 28, face: .auto, colorScheme: scheme)
+        return VStack(alignment: .leading, spacing: 14) {
+            tag("Color.sh.background · \(scheme == .light ? "light" : "dark")")
+            HStack(alignment: .bottom, spacing: 24) {
+                ForEach([AnetSmiley.Face.light, .dark], id: \.self) { f in
+                    let name = AnetSmiley.assetName(size: 28, face: f, colorScheme: scheme)
+                    VStack(alignment: .leading, spacing: 6) {
+                        tag("\(f == .light ? "light" : "dark")\(name == ships ? " (ships)" : "")")
+                        HStack(alignment: .bottom, spacing: 12) {
+                            ForEach(Self.large, id: \.self) { s in
+                                VStack(spacing: 4) { AnetSmiley(size: s, face: f, clearSpace: false); tag("\(Int(s))") }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color.sh.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .overlay { RoundedRectangle(cornerRadius: 24, style: .continuous).strokeBorder(Color.sh.border, lineWidth: 1) }
+        .environment(\.colorScheme, scheme)
+    }
+}
+
 /// The black pill (37 pt high, fully rounded). Keyline = what `DynamicIsland.keylineTint` draws for Needs attention.
 private struct IslandPill<C: View>: View {
     let width: CGFloat
@@ -103,7 +174,7 @@ private struct IslandExpanded: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center) {
-                AnetSmiley(size: 28, clearSpace: false)
+                AnetSmiley(size: 28, face: .dark, clearSpace: false)
                 Spacer(minLength: 126)
                 PresenceStateBadge(state: state.state).presenceIsland()
             }
@@ -152,6 +223,7 @@ enum PresenceSamples {
 @MainActor
 enum PresenceDemo {
     private static var activity: Activity<AgentPresenceAttributes>?
+    private static var second: Activity<AgentPresenceAttributes>?
     private static var started = false
 
     static func startIfRequested() {
@@ -166,13 +238,22 @@ enum PresenceDemo {
         }
     }
 
-    private static func run(_ arg: String) {
+    private static func run(_ raw: String) {
+        let parts = raw.split(separator: "+").map(String.init)
+        let arg = parts.first ?? "working"
         let order: [PresenceState] = arg == "script" ? [.thinking, .working, .delegating, .waiting, .needsAttention, .paused, .working, .completed] : [PresenceState(rawValue: arg) ?? .working]
         do {
             let first = PresenceSamples.state(order[0])
             activity = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: first, staleDate: Date().addingTimeInterval(1800)))
             print("PRESENCE started \(order[0].rawValue) id=\(activity?.id ?? "-")")
         } catch { print("PRESENCE request failed: \(error)"); return }
+        // `+second`: a competing activity, so the system draws one in compact and the other in minimal (doc 31 6.3 screenshot).
+        if parts.contains("second") {
+            do {
+                second = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: PresenceSamples.state(.thinking), staleDate: Date().addingTimeInterval(1800)))
+                print("PRESENCE started second thinking id=\(second?.id ?? "-")")
+            } catch { print("PRESENCE second request failed: \(error)") }
+        }
         guard order.count > 1, let started = activity else { return }
         nonisolated(unsafe) let act = started
         Task {
