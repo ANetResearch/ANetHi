@@ -134,12 +134,14 @@ import Testing
         #expect(MenuPanTargets.pageDirection(from: .memory, to: .agents) == 1)        // 新页从右进
         #expect(MenuPanTargets.pageDirection(from: .settings, to: .home) == -1)
         #expect(MenuPanTargets.pageDirection(from: .tasks, to: .tasks) == 0)
+        #expect(MenuPanTargets.pageDirection(from: .memory, to: .moments) == 1)      // Moments sits right after Memory
+        #expect(MenuPanTargets.pageDirection(from: .moments, to: .home) == -1)
     }
 }
 
 @Suite struct MenuDestinationTests {
     @Test func orderAndIndex() {
-        #expect(MenuDestination.allCases == [.home, .tasks, .approvals, .memory, .insights, .agents, .settings])
+        #expect(MenuDestination.allCases == [.home, .tasks, .approvals, .memory, .moments, .insights, .agents, .settings])
         for (i, d) in MenuDestination.allCases.enumerated() { #expect(d.index == i) }
     }
 
@@ -149,6 +151,6 @@ import Testing
     }
 
     @Test func titleKeysMatchMenuTable() {
-        #expect(MenuDestination.allCases.map(\.titleKey) == ["home", "tasks", "approvals", "memory", "insights", "agents", "settings"])
+        #expect(MenuDestination.allCases.map(\.titleKey) == ["home", "tasks", "approvals", "memory", "moments", "insights", "agents", "settings"])
     }
 }

@@ -16,6 +16,7 @@ import SwiftUI
 /// | `search-ask-instead` | `-HiFixture six-months`（查询 `what did Mia decide`，Ask 行在底部） |
 /// | `search-empty` | `-HiFixture six-months`（查询 `zzqx`） |
 /// | `page-insights` | `-HiFixture insights-full` |
+/// | `page-moments` | `-HiFixture typical-day -HiCards fixture`（无 `-HiCards`：空状态） |
 /// | `page-tasks` / `task-drawer` | `-HiFixture tasks-mixed`（场景自带 paired） |
 /// | `page-tasks-unpaired` | `-HiFixture tasks-unpaired` |
 /// | `page-approvals` | `-HiFixture approvals-history -HiPaired 1` |
@@ -42,6 +43,7 @@ enum V4PageScenes {
         page("search-empty", .memory) { $0.menu.drawer = .search("zzqx") }
 
         page("page-insights", .insights)
+        page("page-moments", .moments)          // -HiCards fixture (or none: the "No cards yet" empty state)
 
         page("page-tasks", .tasks, paired: true)
         page("page-tasks-unpaired", .tasks, paired: false)

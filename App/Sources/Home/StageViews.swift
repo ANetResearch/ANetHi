@@ -32,6 +32,11 @@ struct StageZone: View {
     var dimsAnswer: Bool? = nil
 
     @State private var contentHeight: CGFloat = 0
+    /// The occupant's own frame (global), before it is stretched to the zone, with the identity it was measured for: what the card
+    /// shelf's fit rule measures (doc 31, 1.1). Right after the occupant changes the key is still the old one until the new content is laid out.
+    @State private var occupantFrame = OccupantFrame()
+    /// The Stage zone's frame (global).
+    @State private var zoneFrame: CGRect = .zero
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     private var stage: StageState { session.stage }
@@ -55,6 +60,7 @@ struct StageZone: View {
                     .id(identity)
                     .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
                     .padding(.horizontal, HomeMetrics.contentInset)
+                    .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
                     .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
                     .keyboardDismissArea(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -65,7 +71,10 @@ struct StageZone: View {
             .scrollBounceBehavior(.basedOnSize)
             .modifier(HiTopFade(active: contentHeight > g.size.height + 1))
             .motion(Motion.td.smoothOut(Motion.td.verySlow), value: identity)
+            // Today's cards rest on the paper above the Stage content; the content stays bottom-anchored and does not move (doc 31, 1.1).
+            .overlay(alignment: .topLeading) { CardShelf(session: session, zone: zoneFrame, content: occupantFrame) }
         }
+        .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { zoneFrame = $0 }
     }
 
     @ViewBuilder private var occupantView: some View {
@@ -546,4 +555,10 @@ extension StageDriver {
         vc.popoverPresentationController?.sourceView = top.view
         top.present(vc, animated: true)
     }
+}
+
+/// The Stage occupant's frame (global) and the occupant identity it belongs to (`StageOccupant.identityKey`).
+nonisolated struct OccupantFrame: Equatable, Sendable {
+    var key: String = ""
+    var rect: CGRect = .zero
 }

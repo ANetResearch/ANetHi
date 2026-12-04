@@ -290,6 +290,23 @@
         }
       }
     },
+    "moments" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Moments"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "小画"
+          }
+        }
+      }
+    },
     "new" : {
       "extractionState" : "manual",
       "localizations" : {

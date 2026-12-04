@@ -56,6 +56,7 @@ enum V4HomeScenes {
     @MainActor static func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
 
     @MainActor static func register() {
+        CardScenes.register()         // watercolor cards (doc 31, 6.2): installs the -HiCards fixture store, registers cards-* scenes
         DebugScenes.registerGallery(name: "marker-spike") { _ in AnyView(MarkerSpike()) }
         ImeSelfTest.register()
 

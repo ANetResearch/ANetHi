@@ -57,16 +57,17 @@ struct MenuSidebar: View {
                 ShSidebarGroupLabel(V4.menu("group.memory")).reveal(5, on: menu.progress > 0.02, once: menu)
                 ShSidebarMenu {
                     item(.memory, .bookOpenText, index: 6)
+                    item(.moments, .image, index: 7)             // watercolor cards (doc 31, 1.7): always present
                     ShSidebarMenuItem {
                         ShSidebarMenuButton(icon: .calendarDays, title: V4.menu("calendar")) { calendar() }
                     }
-                    .reveal(7, on: menu.progress > 0.02, once: menu)
-                    item(.insights, .chartNoAxesColumn, index: 8)
+                    .reveal(8, on: menu.progress > 0.02, once: menu)
+                    item(.insights, .chartNoAxesColumn, index: 9)
                 }
             }
             ShSidebarGroup {
-                ShSidebarGroupLabel(V4.menu("group.network")).reveal(9, on: menu.progress > 0.02, once: menu)
-                ShSidebarMenu { item(.agents, .bot, index: 10) }
+                ShSidebarGroupLabel(V4.menu("group.network")).reveal(10, on: menu.progress > 0.02, once: menu)
+                ShSidebarMenu { item(.agents, .bot, index: 11) }
             }
         }
         ShSidebarFooter {
@@ -84,6 +85,7 @@ struct MenuSidebar: View {
     private func item(_ d: MenuDestination, _ icon: LucideIcon, index: Int) -> some View {
         ShSidebarMenuItem {
             ShSidebarMenuButton(icon: icon, title: V4.menu(d.titleKey), isActive: menu.destination == d) { menu.select(d, reduceMotion: reduce) }
+                .accessibilityIdentifier("menu." + d.rawValue)
         }
         .reveal(index, on: menu.progress > 0.02, once: menu)
     }
@@ -153,6 +155,8 @@ private extension View {
 }
 
 private struct MenuReveal: ViewModifier {
+    /// The last revealed row (Agents).
+    static let last = 11
     let index: Int
     let open: Bool
     let menu: MenuState
@@ -166,7 +170,7 @@ private struct MenuReveal: ViewModifier {
             .onChange(of: open) { _, o in
                 guard o, !menu.revealed else { return }
                 withAnimation(Motion.td.smoothOut(Motion.td.verySlow).delay(Double(index) * Motion.td.stagger)) { shown = true }
-                if index == 10 { Task { @MainActor in try? await Task.sleep(for: .seconds(1)); menu.revealed = true } }
+                if index == MenuReveal.last { Task { @MainActor in try? await Task.sleep(for: .seconds(1)); menu.revealed = true } }
             }
     }
 }
