@@ -23,15 +23,29 @@ struct HomeStage: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        VStack(spacing: 0) {
-            topBar
-            StageZone(session: session, driver: driver, typing: typing, dimsAnswer: !session.trimmedDraft.isEmpty)
-                .padding(.top, 9)
-            traceRow.padding(.bottom, 4)
-                .keyboardDismissArea(session: session)
-            HomeComposer(session: session, driver: driver)
+        // Keyboard-synchronised layout (doc 32, motion a). SwiftUI's own keyboard avoidance moves Home: it shrinks this reader inside
+        // the keyboard's UIKit animation, and the render server moves the existing layers on the keyboard's exact curve (measured at
+        // 60 fps: Stage text to keyboard top constant to 1-3 pt every frame, no lag). Three rules keep every part on that one curve:
+        // 1. Nothing the keyboard moves may change SHAPE in that transaction: the composer grows on the first character instead.
+        // 2. Nothing it moves may run a SwiftUI animation of its own at focus time: such layers are not carried by the keyboard's
+        //    animation and are drawn at their end position at once (the composer box and its focus ring flew 300 pt ahead of the
+        //    field in the recordings; the old 150 ms ring fade and the 250 ms expansion did that).
+        // 3. The one keyboard-driven change, the 8 pt gap, is derived here from the reader's geometry, inside that transaction; from
+        //    the focus flag it landed one transaction early and the Stage jumped (15 pt on focus, 40 pt on blur, measured).
+        // A SwiftUI-driven alternative (inset by keyboard notifications in a spring fitted to the keyboard) was tried and measured:
+        // coherent, but it starts 1-3 app frames after the keyboard and fell up to 100 pt behind on a loaded simulator.
+        GeometryReader { g in
+            let keyboardUp = HomeMetrics.keyboardUp(overlap: ShWindow.bounds.height - g.frame(in: .global).maxY)
+            VStack(spacing: 0) {
+                topBar
+                StageZone(session: session, driver: driver, typing: typing, dimsAnswer: !session.trimmedDraft.isEmpty)
+                    .padding(.top, 9)
+                traceRow.padding(.bottom, 4)
+                    .keyboardDismissArea(session: session)
+                HomeComposer(session: session, driver: driver, keyboardUp: keyboardUp)
+            }
+            .frame(width: g.size.width, height: g.size.height)
         }
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.sh.background)
         .previewCard(session: session)
         .shDrawer(isPresented: drawerPresented, detents: .mediumLarge) { drawerHost }
@@ -69,6 +83,9 @@ struct HomeStage: View {
     @ViewBuilder private var traceRow: some View {
         let outcome = outcomeTrace
         ZStack(alignment: .leading) {
+            // The row keeps its 44 pt when there is nothing to say: an empty ZStack collapsed to 0, and clearing the trace on blur
+            // (`router.inputCleared`) dropped the whole Stage 40 pt one frame before the keyboard started down (measured, doc 32).
+            Color.clear.frame(height: HomeMetrics.traceHeight)
             if let t = outcome ?? stage.trace {
                 let showsChange = outcome != nil && session.router.changeOpen
                 HStack(spacing: 0) {

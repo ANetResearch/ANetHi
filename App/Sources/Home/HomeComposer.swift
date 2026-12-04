@@ -10,6 +10,9 @@ import UIKit
 struct HomeComposer: View {
     let session: NoteSession
     let driver: StageDriver
+    /// The software keyboard is up, derived by `HomeStage` from its geometry inside the keyboard's own animation (doc 32, motion a).
+    /// The 8 pt gap reads this, never `focused`, so it moves with the keyboard.
+    var keyboardUp = false
     @State private var focused = false
     @State private var ghost: String?
     @State private var down = false
@@ -20,6 +23,8 @@ struct HomeComposer: View {
     @State private var refocusAfterMenu = false
     @State private var menuChoseItem = false
     @State private var plusPending = false
+    /// A send that puts the keyboard away keeps the composer's two-row shape until the keyboard has landed (doc 32, motion a, rule 7).
+    @State private var holdsShape = false
     @GestureState private var touching = false
 
     enum Glyph: Equatable { case mic, micOff, send, stop }
@@ -31,8 +36,26 @@ struct HomeComposer: View {
         if case .answer(let a) = stage.occupant { switch a.phase { case .thinking, .streaming: return true; default: return false } }
         return false
     }
-    /// 展开（两行）：有焦点、有草稿或在录音；收起 = 一行药丸 `[plus][placeholder][mic]`（规格 10.1 项 5）。
-    private var expanded: Bool { focused || !session.draft.isEmpty || recording }
+    /// 展开（两行）：有东西可发（草稿、拼音组合中的字、附件）或在录音；收起 = 一行药丸 `[plus][placeholder][mic]`
+    /// （harness 规格 10.1 项 5，round 5 修订见 doc 32 motion a）。
+    /// Round 5 (doc 32, motion a), one thing at a time: focus only MOVES the pill up with the keyboard; it grows to two rows with the
+    /// first character, marked (pinyin) or committed, or when an attachment makes Send available (the mode word says what Send will do).
+    /// Growing in the keyboard's transaction drew the group's box at its end state at once; growing on focus ran on a second clock and
+    /// the Stage jumped. The same rule holds for the way back: the shape never changes while the keyboard moves. A send that puts the
+    /// keyboard away holds the shape until it has landed (`holdsShape`); a recording started with the keyboard up grows once it has
+    /// landed (`ShKeyboard.isVisible` turns false on `didHide`), then with the composer's own spring.
+    private var expanded: Bool {
+        Self.expands(draft: session.draft, composing: session.isComposing, hasAttachments: !session.attachments.isEmpty,
+                     recording: recording, keyboardVisible: ShKeyboard.shared.isVisible, holdsShape: holdsShape)
+    }
+
+    /// The rule above as a pure function (`HomeMotionTests`). Focus is deliberately not an input.
+    static func expands(draft: String, composing: Bool, hasAttachments: Bool, recording: Bool, keyboardVisible: Bool,
+                        holdsShape: Bool) -> Bool {
+        if holdsShape { return true }
+        if recording { return !keyboardVisible }
+        return !draft.isEmpty || composing || hasAttachments
+    }
     private var micDenied: Bool { AVAudioApplication.shared.recordPermission == .denied }
 
     private var glyph: Glyph {
@@ -77,9 +100,13 @@ struct HomeComposer: View {
             .shDropdownMenu(isPresented: Bindable(stage).modeMenuOpen, anchor: .trigger, align: .start, alignOffset: HomeMetrics.plusWidth) { modeMenu(modeShown) }
             .shDropdownMenu(isPresented: Bindable(stage).sendMenuOpen, anchor: .trigger, align: .end) { modeMenu(modeShown, sends: true) }
         }
+        // The expansion never coincides with a keyboard move (above), so its own native spring cannot fight the keyboard's animation.
+        // Collapsing after a send that dismissed the keyboard, and growing for a recording started from the keyboard, run here too,
+        // after the keyboard has landed.
+        .motion(Motion.td.layout, value: expanded)
         .menuPanExclusion()
         .padding(.horizontal, HomeMetrics.chromeInset)
-        .padding(.bottom, focused ? 8 : HomeMetrics.chromeInset)
+        .padding(.bottom, keyboardUp ? HomeMetrics.composerKeyboardGap : HomeMetrics.chromeInset)
         .attachPickers(session)
         .onAppear {
             session.warmUpHandler = { [weak session] in session?.model.voice.warmUp() }
@@ -88,6 +115,12 @@ struct HomeComposer: View {
         .onChange(of: focused) { _, f in session.isComposerFocused = f }
         .onChange(of: session.focusRequest) { _, _ in focused = true }
         .onChange(of: session.blurRequest) { _, _ in dismissKeyboard() }
+        #if DEBUG
+        // `MotionScenes` sends through the real path (doc 32 motion a, rule 7 evidence): a mode id ("note", "chat", ...).
+        .onReceive(NotificationCenter.default.publisher(for: MotionScenes.send)) { n in
+            if let id = n.object as? String, let m = IntentMode(rawValue: id) { send(ModeChoice(mode: m)) }
+        }
+        #endif
         .onChange(of: session.isAttachMenuOpen) { _, open in
             guard !open, refocusAfterMenu else { return }
             refocusAfterMenu = false
@@ -151,8 +184,11 @@ struct HomeComposer: View {
         .accessibilityIdentifier("home.mode")
         .accessibilityLabel(label)
         .accessibilityHint(V4.home("a11y.mode.hint"))
-        .opacity(recording ? 0 : 1)
-        .allowsHitTesting(!recording)
+        // Hidden while a send holds the shape: the draft is already gone, so the word would name the empty field's mode (measured:
+        // "Remind" became "Chat" under the moving keyboard). It stays hidden through the collapse that follows (`!expanded`): turning it
+        // back on there faded the empty field's mode in while the pill faded the row out.
+        .opacity(recording || holdsShape || (!expanded && !Self.debugNoHold) ? 0 : 1)
+        .allowsHitTesting(!recording && !holdsShape)
     }
 
     private func modeTapped() {
@@ -303,8 +339,30 @@ struct HomeComposer: View {
         if !p.text.isEmpty { ghost = p.text }
         driver.userSent()
         // 对话继续（对话 / 回忆 / 回复）且发送前有焦点 = 键盘保持；记下 / 提醒 / 任务 / 操作 = 收起（规格 10 项 4）；回复审批 = 收起（下一步是点按）。
-        focused = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused, stage: p.input.context.stage.kind) == .keepKeyboard
+        let keeps = SendFocusPolicy.afterSend(mode: p.mode, wasFocused: focused, stage: p.input.context.stage.kind) == .keepKeyboard
+        // The keyboard goes down and `perform` clears the draft one turn later: without the hold the composer collapsed on its own
+        // spring while the keyboard moved (a second clock, the "ghost box" of doc 32). Hold the shape; collapse once it has landed.
+        if !keeps, focused, expanded, !Self.debugNoHold { holdShapeUntilKeyboardHides() }
+        focused = keeps
         Task { await session.perform(p) }
+    }
+
+    private func holdShapeUntilKeyboardHides() {
+        holdsShape = true
+        Task { @MainActor in
+            _ = await ShKeyboard.shared.waitUntilHidden()
+            holdsShape = false
+        }
+    }
+
+    /// `-HiMotionNoHold 1` (Debug only): the behaviour before the round 5 review (no hold, mode word visible while collapsing), for the
+    /// before/after recordings of doc 32 (motion a, rule 7).
+    private static var debugNoHold: Bool {
+        #if DEBUG
+        DebugScenes.arg("-HiMotionNoHold") == "1"
+        #else
+        false
+        #endif
     }
 }
 

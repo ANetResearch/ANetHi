@@ -17,6 +17,18 @@ nonisolated enum HomeMetrics {
     static let composerMaxLines = 5
     /// Stage 底边到输入区顶的间距。
     static let stageToComposer: CGFloat = 32
+    /// Gap between the composer and the keyboard (the resting gap above the home indicator is `chromeInset`).
+    static let composerKeyboardGap: CGFloat = 8
+    /// The software keyboard (or its candidate bar) covers more than this much of the window bottom: the home indicator inset is 0-34 pt,
+    /// a hardware keyboard's shortcut bar about 55 pt, the smallest iPhone keyboard about 216 pt.
+    static let keyboardThreshold: CGFloat = 100
+    /// Whether the software keyboard is up: `overlap` is how much of the window bottom lies below Home's reader, which SwiftUI's
+    /// keyboard avoidance ends at the keyboard top (the home indicator alone is 0-34 pt). Pure, unit-tested.
+    static func keyboardUp(overlap: CGFloat) -> Bool { overlap > keyboardThreshold }
+    /// A Stage element that fades IN when the keyboard goes down (the greeting, Hi's mark) waits this long, until the keyboard's
+    /// move has settled: the Stage's scroll view is still growing in the render server then, and its clip cut the top off the fading
+    /// text (seen at 375 pt). Fading out on focus starts at once.
+    static let keyboardSettle: Double = 0.3
     /// 主圆按钮 40，命中 44；`plus` 同。
     static let primarySize: CGFloat = 40
     /// 输入组左缘到模式词左缘：组内边距 4 + `plus` 命中 44。模式词菜单从这里开始（与模式词左对齐）。

@@ -56,9 +56,16 @@ struct StageZone: View {
     var body: some View {
         GeometryReader { g in
             ScrollView {
-                occupantView
-                    .id(identity)
-                    .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
+                // Hi's mark (doc 32, motion c) sits above whatever Hi is saying. It is outside the occupant's identity, so it never takes
+                // part in the occupant swap (no blur, no offset on the brand): it only moves with the layout and fades as a container.
+                // While your own voice (recording) or a decision (approval) holds the Stage the mark is not in the layout at all: an
+                // invisible 44 pt block there pushed an approval into scrolling and hid the cards sooner (round 5 review).
+                VStack(alignment: .leading, spacing: HiStageMark.gap) {
+                    if markOccupies { HiStageMark(shown: markShown).transition(.opacity) }
+                    occupantView
+                        .id(identity)
+                        .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
+                }
                     .padding(.horizontal, HomeMetrics.contentInset)
                     .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
                     .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
@@ -77,12 +84,33 @@ struct StageZone: View {
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { zoneFrame = $0 }
     }
 
+    /// The mark takes layout space (and counts for the card shelf's fit rule, doc 31 1.1, which keeps clear space above it) only where
+    /// it can show: not over a recording or an approval.
+    private var markOccupies: Bool {
+        switch stage.occupant {
+        case .recording, .approval: return false
+        default: return true
+        }
+    }
+
+    /// The mark shows while Hi is the one speaking on the Stage (greeting, empty Home, an answer from thinking to done, a notice, a run).
+    /// Not over your own voice (recording) or a decision (approval); it steps back as soon as you write (the greeting fades on focus,
+    /// everything else on the first character), so there is one thing at a time.
+    private var markShown: Bool {
+        switch stage.occupant {
+        case .recording, .approval: return false
+        case .none, .greeting: return !typing
+        default: return !(dimsAnswer ?? typing)
+        }
+    }
+
     @ViewBuilder private var occupantView: some View {
         switch stage.occupant {
         case .none:
             Color.clear.frame(height: 0)
         case .greeting(let g):
-            GreetingStage(sentence: g, showsIntentLine: !session.hasSentBefore).opacity(typing ? 0 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: typing)
+            GreetingStage(sentence: g, showsIntentLine: !session.hasSentBefore).opacity(typing ? 0 : 1)
+                .motion(typing ? Motion.td.easeInOut(Motion.td.quick) : Motion.td.easeInOut(Motion.td.quick).delay(HomeMetrics.keyboardSettle), value: typing)
         case .notice(let n):
             NoticeStage(session: session, driver: driver, notice: n)
         case .answer(let a):

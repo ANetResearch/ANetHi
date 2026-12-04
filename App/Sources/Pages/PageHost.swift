@@ -19,6 +19,16 @@ struct PageHost: View {
         }
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .background(Color.sh.background)
+        #if DEBUG
+        // UI tests read which page is showing (MenuSwipeUITests: a swipe along a menu row must not navigate).
+        .overlay(alignment: .topLeading) {
+            Color.clear.frame(width: 1, height: 1)
+                .accessibilityElement(children: .ignore)
+                .accessibilityIdentifier("page.destination")
+                .accessibilityValue(destination.rawValue)
+                .allowsHitTesting(false)
+        }
+        #endif
     }
 
     @ViewBuilder private var page: some View {

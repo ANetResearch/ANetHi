@@ -10,20 +10,49 @@ import Testing
         MenuPanTargets.shouldBegin(startX: startX, translation: CGSize(width: dx, height: dy), isOpen: open, onHome: home, inStageZone: stage, inExclusion: excluded, conditions: c)
     }
 
-    // MARK: 起手规则（slop 10、1.5 倍、方向）
+    // MARK: 起手规则（UIKit 已过滞后；这里只读方向：x >= 1、1.5 倍、方向）
 
     @Test func beginRule() {
         #expect(begin(dx: 12, dy: 5))
-        #expect(!begin(dx: 9, dy: 0))                    // 不到 10 pt
+        #expect(!begin(dx: 0.5, dy: 0))                  // no direction yet
+        #expect(begin(dx: 2, dy: 0))                     // measured: UIKit asked at 2 pt on the Trace row
         #expect(!begin(dx: 20, dy: 14))                  // 20 < 1.5 × 14
         #expect(begin(dx: 22, dy: 14))
         #expect(!begin(dx: -40, dy: 0))                  // 关着时向左拖不开始
+        #expect(!begin(dx: 0, dy: 30))                   // vertical drag never opens
+        #expect(!begin(startX: 200, dx: 6, dy: 20, stage: true))
+    }
+
+    /// Round 5: UIKit asks once, when its own hysteresis has passed; a slow swipe reports under 10 pt in x then. It used to fail.
+    @Test func slowOrSlightlyDiagonalSwipeBegins() {
+        #expect(begin(dx: 9, dy: 0))
+        #expect(begin(dx: 8, dy: 4))
+        #expect(begin(startX: 200, dx: 7, dy: 3, stage: true))
+    }
+
+    /// Round 5 review: the begin check reads a ~2 pt sample, so a begun drag commits only after `slop` of travel, by the whole travel.
+    @Test func commitmentWaitsForSlopThenDecidesByTheWholeTravel() {
+        func c(_ dx: CGFloat, _ dy: CGFloat, open: Bool = false) -> MenuPanTargets.Commitment {
+            MenuPanTargets.commitment(translation: CGSize(width: dx, height: dy), isOpen: open)
+        }
+        #expect(begin(startX: 200, dx: 2, dy: 1, stage: true))   // the drift sample that begins the recognizer...
+        #expect(c(2, 1) == .undecided)                            // ...does nothing yet
+        #expect(c(6, 7) == .undecided)
+        #expect(c(4, 12) == .reject)                              // a vertical scroll that started with a 3-4 pt rightward drift
+        #expect(c(3, -40) == .reject)
+        #expect(c(10, 0) == .commit)
+        #expect(c(9, 5) == .commit)                               // slow, slightly diagonal swipe still opens
+        #expect(c(8, 6) == .reject)                               // 8 < 1.5 × 6
+        #expect(c(-12, 0) == .reject)                             // closed: a left drag never opens
+        #expect(c(-12, 2, open: true) == .commit)
+        #expect(c(12, 0, open: true) == .reject)                  // open: rightward is not a close
+        #expect(c(-3, 30, open: true) == .reject)                 // vertical scroll of the open menu's list does not start the close
     }
 
     @Test func openedPanelClosesWithLeftDragAnywhere() {
         #expect(begin(startX: 200, dx: -12, dy: 2, open: true, home: false))
         #expect(!begin(startX: 200, dx: 40, dy: 0, open: true))        // 打开时右拖只是橡皮筋
-        #expect(!begin(startX: 200, dx: -9, open: true))
+        #expect(!begin(startX: 200, dx: -0.5, open: true))
         #expect(!begin(startX: 200, dx: -30, dy: 25, open: true))      // 竖向占优
     }
 
@@ -56,7 +85,7 @@ import Testing
 
     @Test func everyDisableConditionBlocksOpening() {
         let all: [MenuPanTargets.Conditions] = [
-            .init(composerFocused: true), .init(keyboardVisible: true), .init(textSelecting: true),
+            .init(textSelecting: true), .init(composing: true),
             .init(recording: true), .init(holdingApprove: true), .init(overlayPresented: true),
         ]
         for c in all {
@@ -64,6 +93,17 @@ import Testing
             #expect(!begin(startX: 200, dx: 40, stage: true, c), "stage must be blocked: \(c)")
         }
         #expect(begin(startX: 10, dx: 40, .none))
+    }
+
+    /// Round 5 (owner): swipe right anywhere on Home also while writing; the menu takes it and the keyboard goes down.
+    @Test func keyboardUpNoLongerBlocksOpening() {
+        let writing = MenuPanTargets.Conditions(composerFocused: true, keyboardVisible: true)
+        #expect(!writing.blocksOpening)
+        #expect(begin(startX: 200, dx: 40, stage: true, writing))
+        #expect(begin(startX: 10, dx: 40, writing))
+        #expect(!begin(startX: 200, dx: 40, stage: true, excluded: true, writing))   // still not from the composer itself
+        #expect(!begin(startX: 200, dx: 40, stage: true, .init(composerFocused: true, keyboardVisible: true, composing: true)))
+        #expect(!begin(startX: 200, dx: 40, stage: true, .init(composerFocused: true, keyboardVisible: true, textSelecting: true)))
     }
 
     @Test func overlayAlsoBlocksClosing() {

@@ -7,6 +7,11 @@ public enum MenuPanTargets {
     public static let panelWidth: CGFloat = 288
     public static let edgeZone: CGFloat = 28
     public static let slop: CGFloat = 10
+    /// The begin check runs when UIKit's own pan hysteresis has already passed (measured: it asks after as little as 2 pt); this is only
+    /// enough movement to read a direction.
+    /// (Requiring `slop` on the x axis there failed every slow or slightly diagonal swipe whose first reported step was under 10 pt in x:
+    /// UIKit asks once, and a "no" fails the recognizer for the whole touch. Round 5, owner: "hard to swipe".)
+    public static let beginMinimum: CGFloat = 1
     /// 水平主导：`|dx| > angleRatio * |dy|`（夹角 < 约 34°）。
     public static let angleRatio: CGFloat = 1.5
     public static let commitProgress: CGFloat = 0.35
@@ -20,21 +25,29 @@ public enum MenuPanTargets {
     // MARK: 起手
 
     /// 当前不允许菜单拖动的状态（规格 7.3）。每一项都是「这时手指属于别的东西」。
+    /// Round 5 (owner: swipe right anywhere on Home): the keyboard being up or the composer having focus no longer blocks opening; the
+    /// menu takes the swipe and the keyboard goes down. What still blocks is a finger that belongs to the text: a selection, IME
+    /// composition (resigning would commit raw pinyin letters), or a drag that starts inside the text being edited (installer check).
     public struct Conditions: Equatable, Sendable {
+        /// Informational since round 5; does not block.
         public var composerFocused = false
+        /// Informational since round 5; does not block.
         public var keyboardVisible = false
         public var textSelecting = false
+        /// IME marked text (pinyin candidates) in the composer.
+        public var composing = false
         /// 按住录音 / 锁定录音 / Show & Tell 录制（`session.isPagerLocked`）。
         public var recording = false
         public var holdingApprove = false
         /// 任一 Drawer / AlertDialog / DropdownMenu / HoverCard / 按下的 Toast 动作（`ShOverlayRegistry`）。
         public var overlayPresented = false
-        public init(composerFocused: Bool = false, keyboardVisible: Bool = false, textSelecting: Bool = false,
+        public init(composerFocused: Bool = false, keyboardVisible: Bool = false, textSelecting: Bool = false, composing: Bool = false,
                     recording: Bool = false, holdingApprove: Bool = false, overlayPresented: Bool = false) {
             self.composerFocused = composerFocused; self.keyboardVisible = keyboardVisible; self.textSelecting = textSelecting
+            self.composing = composing
             self.recording = recording; self.holdingApprove = holdingApprove; self.overlayPresented = overlayPresented
         }
-        public var blocksOpening: Bool { composerFocused || keyboardVisible || textSelecting || recording || holdingApprove || overlayPresented }
+        public var blocksOpening: Bool { textSelecting || composing || recording || holdingApprove || overlayPresented }
         public static let none = Conditions()
     }
 
@@ -53,9 +66,9 @@ public enum MenuPanTargets {
         return onHome && inStageZone ? .stage : .other
     }
 
-    /// 水平主导。
+    /// 水平主导：x 至少 `beginMinimum`（1 pt）、且 `|dx| > 1.5 |dy|`（竖向拖动永远不开始）。
     public static func isHorizontal(dx: CGFloat, dy: CGFloat) -> Bool {
-        abs(dx) >= slop && abs(dx) > angleRatio * abs(dy)
+        abs(dx) >= beginMinimum && abs(dx) > angleRatio * abs(dy)
     }
 
     /// 手势能否开始（`gestureRecognizerShouldBegin` 唯一调用的函数）。
@@ -64,7 +77,7 @@ public enum MenuPanTargets {
     ///   - translation: 已拖动距离。
     ///   - isOpen: 面板当前是否打开。
     ///   - onHome / inStageZone: 起点是否在首页的 Stage 区（含 Trace 行）。
-    ///   - inExclusion: 起点是否在 `.menuPanExclusion()` 区域里（边缘 x ≤ 28 不受排除）。
+    ///   - inExclusion: 起点是否在 `.menuPanExclusion()` 区域里，或在一个能横向滚动的子滚动视图里（边缘 x ≤ 28 不受排除）。
     public static func shouldBegin(startX: CGFloat, translation: CGSize, isOpen: Bool, onHome: Bool, inStageZone: Bool,
                                    inExclusion: Bool = false, conditions: Conditions = .none) -> Bool {
         let dx = translation.width, dy = translation.height
@@ -80,6 +93,20 @@ public enum MenuPanTargets {
         case .stage: return !inExclusion
         case .other: return false
         }
+    }
+
+    /// What a begun drag is, decided only once the finger has travelled `slop` (round 5 review). `shouldBegin` reads a direction from
+    /// UIKit's first sample (as little as 2 pt), where finger jitter can decide; so nothing happens on `.began`: no progress, no keyboard
+    /// resign, no cancelling of touch targets. At `slop` the whole travel so far decides: horizontal-dominant in the opening (closed:
+    /// right) or closing (open: left) direction commits; anything else (a vertical scroll that started with a small sideways drift)
+    /// rejects and the recognizer is cancelled with no side effects.
+    public enum Commitment: Equatable, Sendable { case undecided, commit, reject }
+
+    public static func commitment(translation: CGSize, isOpen: Bool) -> Commitment {
+        let dx = translation.width, dy = translation.height
+        guard (dx * dx + dy * dy).squareRoot() >= slop else { return .undecided }
+        guard isHorizontal(dx: dx, dy: dy) else { return .reject }
+        return (isOpen ? dx < 0 : dx > 0) ? .commit : .reject
     }
 
     /// 旧签名（WP0 占位）：保留给调用方，等价于首页 Stage 区、无排除、无禁用状态。
