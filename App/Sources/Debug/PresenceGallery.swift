@@ -12,7 +12,8 @@ import SwiftUI
 ///   `-HiAppearance light|dark`     page appearance (the island is always black; lock cards are drawn light AND dark in the same shot)
 ///   `-HiGalleryTask` / `-HiGalleryArmed`  the opt-in task line on the cards / Stop armed on every card
 ///   `-HiPresenceLive thinking|working|…|script`  also start a REAL Live Activity (system island / lock screen) with that state;
-///                                `script` walks through the states every 4 s (screen-record the transitions)
+///                                `script` walks through the states every 4 s (screen-record the transitions);
+///                                `working+second` adds a competing activity (thinking) so the island shows compact AND minimal
 struct PresenceGallery: View {
     static var requested: Bool { DebugScenes.arg("-HiFixture") == "gallery-island" || DebugScenes.arg("-HiScene") == "gallery-island" }
 
@@ -105,7 +106,7 @@ private struct SmileySizes: View {
                         Text(verbatim: "missing").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
                     }
                 }
-                row("full mark") { s in AnetSmiley.galleryMark(AnetSmiley.darkAsset, size: s) }
+                row("full mark") { s in AnetSmiley.galleryFullMark(.dark, size: s) }
             }
             .padding(16)
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -222,6 +223,7 @@ enum PresenceSamples {
 @MainActor
 enum PresenceDemo {
     private static var activity: Activity<AgentPresenceAttributes>?
+    private static var second: Activity<AgentPresenceAttributes>?
     private static var started = false
 
     static func startIfRequested() {
@@ -236,13 +238,22 @@ enum PresenceDemo {
         }
     }
 
-    private static func run(_ arg: String) {
+    private static func run(_ raw: String) {
+        let parts = raw.split(separator: "+").map(String.init)
+        let arg = parts.first ?? "working"
         let order: [PresenceState] = arg == "script" ? [.thinking, .working, .delegating, .waiting, .needsAttention, .paused, .working, .completed] : [PresenceState(rawValue: arg) ?? .working]
         do {
             let first = PresenceSamples.state(order[0])
             activity = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: first, staleDate: Date().addingTimeInterval(1800)))
             print("PRESENCE started \(order[0].rawValue) id=\(activity?.id ?? "-")")
         } catch { print("PRESENCE request failed: \(error)"); return }
+        // `+second`: a competing activity, so the system draws one in compact and the other in minimal (doc 31 6.3 screenshot).
+        if parts.contains("second") {
+            do {
+                second = try Activity.request(attributes: PresenceSamples.attrs, content: .init(state: PresenceSamples.state(.thinking), staleDate: Date().addingTimeInterval(1800)))
+                print("PRESENCE started second thinking id=\(second?.id ?? "-")")
+            } catch { print("PRESENCE second request failed: \(error)") }
+        }
         guard order.count > 1, let started = activity else { return }
         nonisolated(unsafe) let act = started
         Task {

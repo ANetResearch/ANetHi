@@ -14,9 +14,10 @@ import SwiftUI
 struct AnetSmiley: View {
     enum Face { case auto, dark, light }
 
-    static let darkAsset = "AnetSmiley"
-    static let lightAsset = "AnetSmileyLight"
-    static let smallAsset = "AnetSmileySmall"
+    // Private: product code names a mark only through `AnetSmiley(size:face:)`, so the size/face rule cannot be skipped.
+    private static let darkAsset = "AnetSmiley"
+    private static let lightAsset = "AnetSmileyLight"
+    private static let smallAsset = "AnetSmileySmall"
     /// size <= 24 -> `AnetSmileySmall` (face ignored: dark only).
     static let smallThreshold: CGFloat = 24
     /// Small mark minimum; the full mark is only drawn above `smallThreshold`.
@@ -67,10 +68,12 @@ struct AnetSmiley: View {
     }
 
     #if DEBUG
-    /// DEBUG only, for the brand comparison page (`PresenceGallery -HiGalleryPage smiley`): one imageset at any width, bypassing the
-    /// small-mark rule, so the full mark can be shown next to the small mark at 16-24 pt. Never use it in product UI.
-    static func galleryMark(_ asset: String, size: CGFloat) -> some View {
-        Image(asset)
+    /// DEBUG only, for the brand comparison page (`PresenceGallery -HiGalleryPage smiley`): the FULL mark with this face at any width,
+    /// bypassing the small-mark rule, so it can be shown next to the small mark at 16-24 pt. Never use it in product UI
+    /// (PresenceTests allows `galleryFullMark(` only in App/Sources/Debug/PresenceGallery.swift).
+    enum GalleryFace { case dark, light }
+    static func galleryFullMark(_ face: GalleryFace, size: CGFloat) -> some View {
+        Image(face == .light ? lightAsset : darkAsset)
             .resizable()
             .interpolation(.high)
             .aspectRatio(aspect, contentMode: .fit)

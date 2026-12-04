@@ -98,7 +98,8 @@ private let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent
     @Test func noPixelDraftImageset() {
         let catalog = repoRoot.appendingPathComponent("Assets/Brand.xcassets")
         let sets = (try? FileManager.default.contentsOfDirectory(atPath: catalog.path)) ?? []
-        #expect(Set(sets.filter { $0.hasSuffix(".imageset") }) == ["AnetSmiley.imageset", "AnetSmileyLight.imageset", "AnetSmileySmall.imageset"])
+        #expect(!sets.contains { $0.localizedCaseInsensitiveContains("pixel") }, "pixel draft imageset in Brand.xcassets: \(sets)")
+        for needed in ["AnetSmiley.imageset", "AnetSmileyLight.imageset", "AnetSmileySmall.imageset"] { #expect(sets.contains(needed), "\(needed)") }
     }
 
     @Test func smileyAssetFollowsSizeAndFace() {
@@ -118,7 +119,18 @@ private let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent
         #expect(name(28, .light, .dark) == "AnetSmileyLight")
         #expect(name(24.5, .dark, .dark) == "AnetSmiley")               // the full mark is drawn only above 24
         #expect(name(8, .light, .light) == "AnetSmileySmall")           // clamps to 16, still small
-        #expect(AnetSmiley(size: 24).assetName == "AnetSmileySmall")
+    }
+
+    /// Doc 31 4.3 placement table: island compact leading and minimal draw the small mark, the lock screen keeps the full mark and follows
+    /// the appearance.
+    @Test func smileyPlacementTable() {
+        #expect(PresenceMark.size == 24 && PresenceMark.face == .dark)
+        for scheme: ColorScheme in [.light, .dark] {
+            #expect(AnetSmiley.assetName(size: PresenceMark.size, face: PresenceMark.face, colorScheme: scheme) == "AnetSmileySmall")
+        }
+        #expect(PresenceLockView.smileySize == 28 && PresenceLockView.smileyFace == .auto)
+        #expect(AnetSmiley.assetName(size: PresenceLockView.smileySize, face: PresenceLockView.smileyFace, colorScheme: .light) == "AnetSmileyLight")
+        #expect(AnetSmiley.assetName(size: PresenceLockView.smileySize, face: PresenceLockView.smileyFace, colorScheme: .dark) == "AnetSmiley")
     }
 
     @Test func smileyGeometryRules() {
@@ -151,10 +163,16 @@ private let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent
         for dir in ["App/Sources", "Shared", "Extensions", "Packages/HiDesign/Sources", "Packages/HiKit/Sources"] {
             guard let e = fm.enumerator(at: repoRoot.appendingPathComponent(dir), includingPropertiesForKeys: nil) else { continue }
             for case let url as URL in e where url.pathExtension == "swift" {
-                if let s = try? String(contentsOf: url, encoding: .utf8), s.contains("Image(\"AnetSmiley") { hits.append(url.lastPathComponent) }
+                let rel = url.path
+                guard !rel.hasSuffix("/Shared/AnetSmiley.swift"), let s = try? String(contentsOf: url, encoding: .utf8) else { continue }
+                // Any imageset name as a literal (Image, UIImage(named:), a variable), the private asset constants, and the gallery-only
+                // full-mark helper outside the gallery page all skip the size/face rule.
+                var bad = ["\"AnetSmiley", ".darkAsset", ".lightAsset", ".smallAsset"].filter { s.contains($0) }
+                if s.contains("galleryFullMark("), !rel.hasSuffix("/App/Sources/Debug/PresenceGallery.swift") { bad.append("galleryFullMark(") }
+                if !bad.isEmpty { hits.append("\(url.lastPathComponent): \(bad)") }
             }
         }
-        #expect(hits.isEmpty, "Image(\"AnetSmiley…\") outside AnetSmiley: \(hits)")
+        #expect(hits.isEmpty, "brand imagesets named outside AnetSmiley: \(hits)")
     }
 
     // MARK: copy
