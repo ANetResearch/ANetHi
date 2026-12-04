@@ -1,0 +1,334 @@
+{
+ "n": 416,
+ "macro_f1": 0.9613441194848402,
+ "acc": 0.9615384615384616,
+ "per_class_f1": {
+  "note": 0.9618320610687022,
+  "remind": 0.9464285714285714,
+  "recall": 0.9913043478260869,
+  "chat": 0.9661016949152542,
+  "task": 0.9217391304347825,
+  "reply": 0.9672131147540983,
+  "app": 0.9747899159663865
+ },
+ "where_acc": 0.9473684430122375,
+ "affirm_acc": 0.9666666388511658,
+ "confusion": [
+  [
+   63,
+   1,
+   0,
+   2,
+   0,
+   0,
+   0
+  ],
+  [
+   0,
+   53,
+   0,
+   0,
+   3,
+   2,
+   0
+  ],
+  [
+   0,
+   0,
+   57,
+   0,
+   0,
+   0,
+   1
+  ],
+  [
+   0,
+   0,
+   0,
+   57,
+   1,
+   1,
+   0
+  ],
+  [
+   2,
+   0,
+   0,
+   0,
+   53,
+   0,
+   2
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   1,
+   59,
+   0
+  ],
+  [
+   0,
+   0,
+   0,
+   0,
+   0,
+   0,
+   58
+  ]
+ ],
+ "ece_mode": 0.025495811365544796,
+ "ece_where": 0.04790967493726496,
+ "ece_affirm": 0.05483634273211162,
+ "policy": {
+  "macro_f1": 0.9563560342222939,
+  "per_class_f1": {
+   "note": 0.9545454545454546,
+   "remind": 0.9464285714285714,
+   "recall": 0.9827586206896551,
+   "chat": 0.9661016949152542,
+   "task": 0.9026548672566371,
+   "reply": 0.9672131147540983,
+   "app": 0.9747899159663865
+  },
+  "fallback_rate": 0.014423076923076924,
+  "task_precision": 0.9107142857142857,
+  "task_started": 56,
+  "task_started_wrongly": 5
+ },
+ "top_confusions": [
+  {
+   "gold": "remind",
+   "pred": "task",
+   "n": 3,
+   "examples": [
+    {
+     "id": "b0214",
+     "stage": "none",
+     "text": "订三月去东京的机票",
+     "ocr": ""
+    },
+    {
+     "id": "b0232",
+     "stage": "none",
+     "text": "检查一下备份有没有跑",
+     "ocr": ""
+    },
+    {
+     "id": "b0329",
+     "stage": "none",
+     "text": "book flights for March",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "task",
+   "pred": "note",
+   "n": 2,
+   "examples": [
+    {
+     "id": "b0043",
+     "stage": "answer",
+     "text": "总结这段文字：本季度用户增长放缓，主要原因是获客成本上升，渠道效率下降，同时老用户留存略有改善。",
+     "ocr": ""
+    },
+    {
+     "id": "b0309",
+     "stage": "none",
+     "text": "帮我 summarize 这个 thread：Aria: 周四可以 / Kevin: 周四我 OOO / Aria: 那周五 10点 / Kevin: ok",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "note",
+   "pred": "chat",
+   "n": 2,
+   "examples": [
+    {
+     "id": "b0142",
+     "stage": "none",
+     "text": "这篇不错",
+     "ocr": ""
+    },
+    {
+     "id": "b0173",
+     "stage": "none",
+     "text": "out of milk again",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "remind",
+   "pred": "reply",
+   "n": 2,
+   "examples": [
+    {
+     "id": "b0143",
+     "stage": "chat",
+     "text": "dont forget keys",
+     "ocr": ""
+    },
+    {
+     "id": "b0280",
+     "stage": "chat",
+     "text": "回复房东",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "task",
+   "pred": "app",
+   "n": 2,
+   "examples": [
+    {
+     "id": "b0372",
+     "stage": "none",
+     "text": "帮我回她 说收到了",
+     "ocr": "Aria 15:21 周四的会改到下午4点了 / Me 15:22 好的 / A"
+    },
+    {
+     "id": "b0382",
+     "stage": "none",
+     "text": "把这页 translate 成中文",
+     "ocr": "7.2 Either party may terminate this Agre"
+    }
+   ]
+  },
+  {
+   "gold": "reply",
+   "pred": "task",
+   "n": 1,
+   "examples": [
+    {
+     "id": "b0179",
+     "stage": "task_done",
+     "text": "send it to Aria",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "recall",
+   "pred": "app",
+   "n": 1,
+   "examples": [
+    {
+     "id": "b0201",
+     "stage": "none",
+     "text": "审批里现在有什么",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "chat",
+   "pred": "task",
+   "n": 1,
+   "examples": [
+    {
+     "id": "b0300",
+     "stage": "none",
+     "text": "how do I clean up my Downloads folder on a Mac",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "chat",
+   "pred": "reply",
+   "n": 1,
+   "examples": [
+    {
+     "id": "b0336",
+     "stage": "answer",
+     "text": "这个热量高吗",
+     "ocr": ""
+    }
+   ]
+  },
+  {
+   "gold": "note",
+   "pred": "remind",
+   "n": 1,
+   "examples": [
+    {
+     "id": "b0371",
+     "stage": "none",
+     "text": "meeting w/ Aria fri 3pm re: Q1 budget",
+     "ocr": ""
+    }
+   ]
+  }
+ ],
+ "by_lang": {
+  "en": {
+   "n": 149,
+   "acc": 0.959731543624161
+  },
+  "mixed": {
+   "n": 79,
+   "acc": 0.9620253164556962
+  },
+  "zh": {
+   "n": 188,
+   "acc": 0.9627659574468085
+  }
+ },
+ "by_via": {
+  "share": {
+   "n": 83,
+   "acc": 0.9518072289156626
+  },
+  "shortcut": {
+   "n": 5,
+   "acc": 1.0
+  },
+  "typed": {
+   "n": 240,
+   "acc": 0.9541666666666667
+  },
+  "voice": {
+   "n": 88,
+   "acc": 0.9886363636363636
+  }
+ },
+ "by_stage": {
+  "agent_ask": {
+   "n": 13,
+   "acc": 1.0
+  },
+  "answer": {
+   "n": 33,
+   "acc": 0.9393939393939394
+  },
+  "approval": {
+   "n": 15,
+   "acc": 1.0
+  },
+  "chat": {
+   "n": 24,
+   "acc": 0.9166666666666666
+  },
+  "none": {
+   "n": 269,
+   "acc": 0.9591078066914498
+  },
+  "note": {
+   "n": 20,
+   "acc": 1.0
+  },
+  "task_done": {
+   "n": 21,
+   "acc": 0.9523809523809523
+  },
+  "task_running": {
+   "n": 21,
+   "acc": 1.0
+  }
+ }
+}

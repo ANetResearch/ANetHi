@@ -1,0 +1,13 @@
+{
+ "n": 200,
+ "vs_hf_fp32": {
+  "max_abs_logit_diff": 8.487701416015625e-05,
+  "mean_abs_logit_diff": 2.0352788851596415e-05,
+  "mode_argmax_agree": 1.0
+ },
+ "vs_train_bf16_logits": {
+  "max_abs_logit_diff": 0.310870885848999,
+  "mean_abs_logit_diff": 0.08872804790735245,
+  "mode_argmax_agree": 1.0
+ }
+}

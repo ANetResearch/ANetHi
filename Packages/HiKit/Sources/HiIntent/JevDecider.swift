@@ -8,7 +8,7 @@ import Foundation
 //   unload()           丢掉模型与分词器（内存告警时调用）；下一次 decide / prewarm 会重新加载。
 //   predict(_:)        throws；返回 IntentDecision（source = .jev）。出错时调用方回退到 RulesDecider。
 //   decide(_:)         IntentDecider 的入口：predict 出错（模型缺失 / 损坏 / 推理失败）就返回 RulesDecider 的结果（source = .rules），从不抛出。
-// 推理：前缀 id + 正文 + 后缀 id，左 pad 到 jev.json `shapes` 里 >= 长度的最小形状（input_ids / attention_mask 都是 Int32 [1, L]），
+// 推理：前缀 id + 正文 + 后缀 id，左 pad 到 jev.json `shapes` 里 >= 长度的最小形状（jev.json 有 `functions` 时，每个形状加载包里对应的静态函数）（input_ids / attention_mask 都是 Int32 [1, L]），
 // 三个头的 logits 各自除以 jev.json 的温度后 softmax。个人偏置与阈值在 IntentPolicy 里，不在这里。
 
 public struct JevTimings: Sendable, Equatable {
@@ -26,6 +26,8 @@ public actor JevDecider: IntentDecider {
     private let fallback: RulesDecider
 
     private var model: MLModel?
+    /// 多函数包：形状 -> 该形状的静态函数模型（共享同一份权重）。单函数包为空。
+    private var functionModels: [Int: MLModel] = [:]
     private var tokenizer: JevTokenizer?
     private var loading: Task<Void, Error>?
     /// 最近一次 `load` 的耗时（秒）：含编译（首次）或读缓存。
@@ -42,7 +44,7 @@ public actor JevDecider: IntentDecider {
         self.fallback = fallback
     }
 
-    public var isLoaded: Bool { model != nil && tokenizer != nil }
+    public var isLoaded: Bool { (model != nil || !functionModels.isEmpty) && tokenizer != nil }
     public var config: JevConfig? { tokenizer?.config }
 
     // MARK: 加载
@@ -58,6 +60,7 @@ public actor JevDecider: IntentDecider {
 
     public func unload() {
         model = nil
+        functionModels = [:]
         tokenizer = nil
     }
 
@@ -65,8 +68,6 @@ public actor JevDecider: IntentDecider {
         guard files.isComplete else { throw JevError.missingFile(files.directory.path) }
         let t0 = ContinuousClock.now
         let tok = try JevTokenizer(files: files)
-        let cfg = MLModelConfiguration()
-        cfg.computeUnits = computeUnits
         var compiled = false
         let url: URL
         if FileManager.default.fileExists(atPath: files.compiled.path) {
@@ -75,17 +76,38 @@ public actor JevDecider: IntentDecider {
             (url, compiled) = try await compiledModel(config: tok.config)
         }
         do {
-            model = try await MLModel.load(contentsOf: url, configuration: cfg)
+            try await loadModels(at: url, config: tok.config)
         } catch where !compiled && url != files.compiled {
             // 缓存里的编译产物坏了（系统升级 / 被截断）：删掉重编一次。
             try? FileManager.default.removeItem(at: url)
             let (fresh, _) = try await compiledModel(config: tok.config)
-            model = try await MLModel.load(contentsOf: fresh, configuration: cfg)
+            try await loadModels(at: fresh, config: tok.config)
             compiled = true
         }
         tokenizer = tok
         lastLoadCompiled = compiled
         lastLoadSeconds = Self.ms(ContinuousClock.now - t0) / 1000
+    }
+
+    /// 单函数包：一个 MLModel；多函数包（jev.json `functions`）：每个形状一个静态函数的 MLModel。
+    /// 配置就地新建（MLModelConfiguration 不是 Sendable，不能在闭包里捕获后跨 await 传）。
+    private func loadModels(at url: URL, config: JevConfig) async throws {
+        if let functions = config.functions {
+            var loaded: [Int: MLModel] = [:]
+            for shape in config.shapes {
+                let c = MLModelConfiguration()
+                c.computeUnits = computeUnits
+                c.functionName = functions[String(shape)]
+                loaded[shape] = try await MLModel.load(contentsOf: url, configuration: c)
+            }
+            functionModels = loaded
+            model = nil
+        } else {
+            let c = MLModelConfiguration()
+            c.computeUnits = computeUnits
+            model = try await MLModel.load(contentsOf: url, configuration: c)
+            functionModels = [:]
+        }
     }
 
     /// mlpackage → mlmodelc，缓存在 Caches/HiIntent/<sha 前 16 位>-<系统版本>.mlmodelc（系统升级后 Core ML 编译产物可能不兼容，所以键里带系统版本）。
@@ -122,13 +144,13 @@ public actor JevDecider: IntentDecider {
 
     public func predictWithTimings(_ ctx: DecisionContext) async throws -> (decision: IntentDecision, timings: JevTimings) {
         try await prewarm()
-        guard let model, let tokenizer else { throw JevError.missingFile("model unloaded") }
+        guard isLoaded, let tokenizer else { throw JevError.missingFile("model unloaded") }
         let clock = ContinuousClock()
         let t0 = clock.now
         let toks = tokenizer.tokens(for: ctx)
         let t1 = clock.now
         let cfg = tokenizer.config
-        let (mode, place, affirm, shape) = try run(model, cfg, toks.ids)
+        let (mode, place, affirm, shape) = try run(cfg, toks.ids)
         let t2 = clock.now
         let total = Self.ms(clock.now - t0)
         let timings = JevTimings(tokenizeMs: Self.ms(t1 - t0), inferMs: Self.ms(t2 - t1), tokenCount: toks.ids.count, shape: shape, truncated: toks.truncated)
@@ -136,8 +158,9 @@ public actor JevDecider: IntentDecider {
     }
 
     /// 一次前向：pad、选形状、读三个头并校准。`ids` 已含前后缀。
-    private func run(_ model: MLModel, _ cfg: JevConfig, _ tokenIDs: [Int32]) throws -> (HeadResult<IntentMode>, HeadResult<TaskPlace>, HeadResult<AffirmLabel>, Int) {
+    private func run(_ cfg: JevConfig, _ tokenIDs: [Int32]) throws -> (HeadResult<IntentMode>, HeadResult<TaskPlace>, HeadResult<AffirmLabel>, Int) {
         guard let shape = cfg.shapes.first(where: { $0 >= tokenIDs.count }) else { throw JevError.badConfig("no shape for \(tokenIDs.count) tokens") }
+        guard let model = functionModels[shape] ?? self.model else { throw JevError.missingFile("model unloaded") }
         let ids = try MLMultiArray(shape: [1, NSNumber(value: shape)], dataType: .int32)
         let mask = try MLMultiArray(shape: [1, NSNumber(value: shape)], dataType: .int32)
         let ip = ids.dataPointer.bindMemory(to: Int32.self, capacity: shape)
@@ -160,9 +183,9 @@ public actor JevDecider: IntentDecider {
     /// 测试用：直接给 token id（含前后缀），跳过序列化与分词。
     func predict(tokenIDs: [Int32]) async throws -> IntentDecision {
         try await prewarm()
-        guard let model, let tokenizer else { throw JevError.missingFile("model unloaded") }
+        guard isLoaded, let tokenizer else { throw JevError.missingFile("model unloaded") }
         let t0 = ContinuousClock.now
-        let (m, p, a, _) = try run(model, tokenizer.config, tokenIDs)
+        let (m, p, a, _) = try run(tokenizer.config, tokenIDs)
         return IntentDecision(mode: m, place: p, affirm: a, source: .jev, latencyMs: Self.ms(ContinuousClock.now - t0))
     }
 

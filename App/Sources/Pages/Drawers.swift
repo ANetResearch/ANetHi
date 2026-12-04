@@ -424,15 +424,22 @@ struct LicencesDrawer: View {
         VStack(spacing: 0) {
             ShDrawerHeader { ShDrawerTitle(V4.pages("about.licences")) }
             ScrollView {
-                ShTable(caption: V4.pages("lic.source"), columns: [ShTableColumn(title: V4.pages("lic.col.notice")), ShTableColumn(title: V4.pages("lic.col.licence"), alignment: .trailing)]) {
-                    ShTableRow(["Lucide", "ISC"])
-                    ShTableRow(["Geist", "SIL OFL 1.1"])
-                    ShTableRow(["shadcn/ui", "MIT"])
-                    ShTableRow(["morphicons", "MIT"])
-                    ShTableRow(["transitions.dev", V4.pages("lic.params")])
-                    ShTableRow(["lieflat-charts", V4.pages("lic.style") + " · PolyForm NC 1.0.0"])
+                VStack(alignment: .leading, spacing: 0) {
+                    ShTable(caption: V4.pages("lic.source"), columns: [ShTableColumn(title: V4.pages("lic.col.notice")), ShTableColumn(title: V4.pages("lic.col.licence"), alignment: .trailing)]) {
+                        ShTableRow(["Lucide", "ISC"])
+                        ShTableRow(["Geist", "SIL OFL 1.1"])
+                        ShTableRow(["shadcn/ui", "MIT"])
+                        ShTableRow(["morphicons", "MIT"])
+                        ShTableRow(["transitions.dev", V4.pages("lic.params")])
+                        ShTableRow(["lieflat-charts", V4.pages("lic.style") + " · PolyForm NC 1.0.0"])
+                        ShTableRow(["Gemma 3", V4.pages("lic.gemma.terms")])
+                    }
+                    .padding(.horizontal, HomeMetrics.contentInset)
+                    // Gemma Terms of Use 3.1：随模型的 Notice 与使用限制要让用户看到（全文在 bundle 的 HiIntent/ 目录里，见 THIRD-PARTY-NOTICES.md）。
+                    Text(V4.pages("lic.gemma.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 12).padding(.bottom, 32)
                 }
-                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
         }

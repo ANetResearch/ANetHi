@@ -1514,6 +1514,40 @@
         }
       }
     },
+    "lic.gemma.note" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi's on-device intent model is a modified version of Gemma 3 (smaller vocabulary, fewer layers, fine-tuned, converted to Core ML, 8-bit). Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms. Using it is subject to the Gemma Prohibited Use Policy at gemma.ai/resources/prohibited_use_policy."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi 的端侧意图判别模型是 Gemma 3 的修改版（裁剪词表、保留部分层、微调、转为 Core ML 并做 8 位量化）。Gemma is provided under and subject to the Gemma Terms of Use found at gemma.ai/resources/terms。使用该模型须遵守 Gemma 禁止使用政策（gemma.ai/resources/prohibited_use_policy）。"
+          }
+        }
+      }
+    },
+    "lic.gemma.terms" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemma Terms of Use"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gemma Terms of Use"
+          }
+        }
+      }
+    },
     "lic.params" : {
       "extractionState" : "manual",
       "localizations" : {

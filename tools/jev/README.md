@@ -8,7 +8,7 @@ This README covers the **DATA** stream end to end. The TRAIN stream extends it b
 
 | file | role |
 |---|---|
-| `serialize.py` | `DecisionContext -> body` (spec 4.1, byte-exact; the Swift port must match). `validate()` checks the canonical form |
+| `serialize.py` | `DecisionContext -> body`: the ONE definition (spec 4.1 + section 12 DECISION-CORE), byte-identical to Swift `DecisionSerializer`; `tests/test_serialize.py::test_matches_swift_golden` checks `Packages/HiKit/Tests/HiIntentTests/Fixtures/serialize-golden.jsonl`. `validate()` checks the canonical form |
 | `tests/test_serialize.py` | one test per serialisation rule |
 | `guideline.py` | the label guideline text (spec 2-3 + clarifications G1-G7). Shared by generator and verifier |
 | `contexts.py` | realistic context prior (not uniform), style cards, deterministic shard plan |
@@ -141,10 +141,17 @@ The Gemma-3 residual stream reaches ~1e5 (> fp16 max 65504) at a few positions; 
 
 ### Where the model package is (fetch hints)
 
-Not in git (weights, tokenizer > 1 MB). On Ink93: `/data/projs/anet-ios-models/HiIntent/` with `HiIntent.mlpackage`, `tokenizer.json`, `jev.json`,
-`golden-tokens.jsonl`, `golden-logits.jsonl` (rule-selected: Gemma-3-270M, 6 layers, int8, 68.8 MB). Alternatives with the same layout:
-`HiIntent-gemma3-c10/` (10 layers, 91.3 MB, better on gold, see `runs/final/report.md` section 7) and `HiIntent-qwen3-c4/` (Apache-2.0, 117.6 MB).
-`scripts/fetch-models.sh` should rsync `/data/projs/anet-ios-models/HiIntent/` (or the same directory from `cmax:/data60T/anethi-jev/runs/final-g6/export/`,
-files `HiIntent-int8.mlpackage` -> `HiIntent.mlpackage`, `jev-int8.json` -> `jev.json`, `tokenizer.json`, goldens) and check `jev.json` `sha256`
-(algorithm in `sha256_algo`). Small goldens, `jev.json` and the run reports are committed: `goldens/`, `runs/`.
-Working copies on the box: `cmax:/data60T/anethi-jev/runs/{final-g6,final-g10,final-g14,final-q4}/` (checkpoints `final.pt`, `export/`, `macout/`), `Mac:~/work/anethi-jev/<run>/`.
+Not in git (weights, tokenizer > 1 MB). On Ink93: `/data/projs/anet-ios-models/HiIntent/` = **the shipping model (MODEL-V2): Gemma-3-270M, first 10 of 18 layers, int8, 92 MB,
+multi-function Core ML package** (`HiIntent.mlpackage` with one static function per shape `L64`/`L128`/`L256`, weights shared; `jev.json` has `"functions"`), `tokenizer.json`,
+`jev.json`, `golden-tokens.jsonl`, `golden-logits.jsonl`, and the Gemma legal files (`NOTICE.txt`, `GEMMA-TERMS-OF-USE.txt`, `GEMMA-PROHIBITED-USE-POLICY.txt`, from `legal/`).
+Alternatives with the same layout: `HiIntent-gemma3-c6/` (the 6-layer package of the first TRAIN run, 68.8 MB, gold 0.892), `HiIntent-gemma3-c10-v1/` (c10 trained with the old serializer, single enumerated-shape package, superseded),
+`HiIntent-qwen3-c4/` (Apache-2.0, 117.6 MB). Results of the shipping model: `runs/final-v2/report.md`; the first TRAIN report is `runs/final/report.md`.
+`scripts/fetch-models.sh [dir]` rsyncs the package into `Models/HiIntent`, checks the `jev.json` sha256 values (algorithm in `sha256_algo`) and copies `legal/*` next to it.
+Small goldens, `jev.json` and the run reports are committed: `goldens/`, `runs/`. Working copies: `cmax:/data60T/anethi-jev/runs/{final-g6,final-g10,final-g14,final-q4,v2-g10}/` (checkpoints `final.pt`, `export/`, `macout/`, `shapes/`), `Mac:~/work/anethi-jev/<run>/`.
+
+### MODEL-V2: retrain on the shared serializer, shape strategies, evaluation
+
+- `serialize.py` was changed to the DECISION-CORE rules; 10 of the 23,000 train/val bodies changed (all: OCR text ending in a newline), so c10 was retrained with the identical recipe (`train.py --bb gemma3-270m --cut 10 --mode lora --epochs 5 --name v2-g10`, CPU, 24 threads, 26 min) and recalibrated.
+- `export_shapes.py` (cmax) converts the same weights with different input-shape declarations (EnumeratedShapes, three fixed packages, RangeDim, one multi-function package); `mac_shapes.py` + `mac_shapes.sh` (Mac) measure each on cpuOnly / cpuAndGPU / cpuAndNeuralEngine / all with the real length mix; `shapes_report.py` renders the table. `mac_eval.py --multi` evaluates a multi-function package.
+- `evaltools.py inputs --gold a.jsonl b.jsonl --gold-name gold goldb` writes Mac inputs for any labelled set; `evaltools.py gold --gold <labelled.jsonl> --mac <logits>` scores it (used for val, gold and gold-B); `report_v2.py` renders the tables of `runs/final-v2/report.md`.
+- `package.py --run v2-g10 --variant int8multi` assembles the shipping package (adds `functions` to `jev.json`, Core ML golden probabilities from the Mac, legal files).

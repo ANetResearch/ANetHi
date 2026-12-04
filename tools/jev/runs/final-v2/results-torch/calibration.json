@@ -1,0 +1,99 @@
+{
+ "temperatures": {
+  "mode": 2.1282784938812256,
+  "where": 2.4772284030914307,
+  "affirm": 2.2677500247955322
+ },
+ "ece_before": {
+  "mode": 0.009692265295847779,
+  "where": 0.009020820924430897,
+  "affirm": 0.008157663097317587
+ },
+ "ece_after": {
+  "mode": 0.0034744891132213115,
+  "where": 0.004428022986005066,
+  "affirm": 0.0063072659025256265
+ },
+ "nll_before": {
+  "mode": 0.06454601138830185,
+  "where": 0.060328252613544464,
+  "affirm": 0.06145979091525078
+ },
+ "nll_after": {
+  "mode": 0.041875049471855164,
+  "where": 0.03540613874793053,
+  "affirm": 0.036067645996809006
+ },
+ "n": {
+  "mode": 2303,
+  "where": 314,
+  "affirm": 298
+ },
+ "thresholds": {
+  "note": 0.6,
+  "remind": 0.6,
+  "recall": 0.6,
+  "chat": 0.5,
+  "task": 0.8,
+  "reply": 0.6,
+  "app": 0.75
+ },
+ "threshold_detail": {
+  "note": {
+   "found": 0.3,
+   "shipped": 0.6,
+   "n_pred": 328,
+   "n_acted": 326,
+   "precision_at_thr": 0.9969325065612793,
+   "coverage": 0.9848942756652832
+  },
+  "remind": {
+   "found": 0.3,
+   "shipped": 0.6,
+   "n_pred": 325,
+   "n_acted": 324,
+   "precision_at_thr": 0.9938271641731262,
+   "coverage": 0.9878048896789551
+  },
+  "recall": {
+   "found": 0.3,
+   "shipped": 0.6,
+   "n_pred": 339,
+   "n_acted": 338,
+   "precision_at_thr": 0.9940828680992126,
+   "coverage": 0.9941176176071167
+  },
+  "chat": {
+   "found": 0.3,
+   "shipped": 0.5,
+   "n_pred": 372,
+   "n_acted": 369,
+   "precision_at_thr": 0.9728997349739075,
+   "coverage": 1.0137362480163574
+  },
+  "task": {
+   "found": 0.3,
+   "shipped": 0.8,
+   "n_pred": 311,
+   "n_acted": 303,
+   "precision_at_thr": 0.9966996908187866,
+   "coverage": 0.9649681448936462
+  },
+  "reply": {
+   "found": 0.3,
+   "shipped": 0.6,
+   "n_pred": 301,
+   "n_acted": 300,
+   "precision_at_thr": 0.9833333492279053,
+   "coverage": 1.0067113637924194
+  },
+  "app": {
+   "found": 0.3,
+   "shipped": 0.75,
+   "n_pred": 327,
+   "n_acted": 326,
+   "precision_at_thr": 1.0,
+   "coverage": 0.9939024448394775
+  }
+ }
+}

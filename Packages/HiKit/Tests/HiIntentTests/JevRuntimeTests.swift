@@ -63,6 +63,17 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
         #expect(policy.threshold(.task) == 0.8)
     }
 
+    @Test func multiFunctionPackageDeclaresOneFunctionPerShape() throws {
+        var cfg = try JSONDecoder().decode(JevConfig.self, from: fixture("jev.json"))
+        // jev.json of a multi-function package (MODEL-V2): one static function per shape, weights shared.
+        cfg.functions = ["64": "L64", "128": "L128", "256": "L256"]
+        try cfg.validate()
+        cfg.functions?["256"] = nil
+        #expect(throws: JevError.self) { try cfg.validate() }
+        cfg.functions = nil           // a single-function (enumerated shapes) package stays valid
+        try cfg.validate()
+    }
+
     @Test func rejectsUnknownLabelOrder() throws {
         var cfg = try JSONDecoder().decode(JevConfig.self, from: fixture("jev.json"))
         cfg.heads[0].labels.swapAt(0, 1)
@@ -149,14 +160,12 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
 
 #if canImport(CoreML)
 @Suite struct JevDeciderTests {
-    /// 已知分歧（规格 §12 两条序列化条目冲突）：训练端 tools/jev/serialize.py 保留 U+3000 / U+00A0，Swift DecisionSerializer 把它们换成空格。
-    /// 金 logits 里有 1 行（全角空格）受影响。哪一边改由 lead 决定；任何一边改了，这个 known issue 会“意外通过”而提醒移除它。
+    /// 序列化的唯一定义（规格 §12 DECISION-CORE）：tools/jev/serialize.py 与 DecisionSerializer 逐字节一致，
+    /// golden-logits.jsonl 里的 body 由 Python 端生成，Swift 必须逐字节复现（这里不再有 known issue）。
     @Test(.enabled(if: modelDir != nil, skipNote)) func serializerMatchesGoldenBodies() throws {
         let cases = try jsonl("golden-logits.jsonl", as: LogitCase.self)
-        withKnownIssue("serializer contract conflict: Python keeps U+3000, Swift folds it to U+0020 (spec 12)") {
-            for (i, c) in cases.enumerated() where Array(c.ctx.body.utf8) != Array(c.body.utf8) {
-                Issue.record("golden-logits case \(i): Swift body differs from the Python body")
-            }
+        for (i, c) in cases.enumerated() where Array(c.ctx.body.utf8) != Array(c.body.utf8) {
+            Issue.record("golden-logits case \(i): Swift body differs from the Python body")
         }
     }
 
@@ -166,7 +175,7 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
         let decider = JevDecider(directory: dir, computeUnits: .cpuOnly, cacheDirectory: FileManager.default.temporaryDirectory.appendingPathComponent("hiintent-test-cache-\(UUID().uuidString)"))
         let cases = try jsonl("golden-logits.jsonl", as: LogitCase.self)
         #expect(cases.count == 64)
-        var skippedE2E = 0, worstCoreML = 0.0, worstTorch = 0.0, argmaxBad = 0, argmaxBadE2E = 0, worstE2E = 0.0
+        var worstCoreML = 0.0, worstTorch = 0.0, argmaxBad = 0, argmaxBadE2E = 0, worstE2E = 0.0
         func arr<L>(_ h: HeadResult<L>) -> [Double] { L.allCases.map { h.probability(of: $0) } }
         func argmax(_ v: [Double]) -> Int { v.indices.max { v[$0] < v[$1] }! }
         for (i, c) in cases.enumerated() {
@@ -177,14 +186,14 @@ private func percentile(_ xs: [Double], _ p: Double) -> Double {
             }
             if argmax(arr(d.mode)) != argmax(c.probsCoreml.mode) { argmaxBad += 1; Issue.record("case \(i): mode argmax differs") }
             if argmax(arr(d.mode)) != argmax(c.probs.mode) { Issue.record("case \(i): mode argmax differs from torch fp32 (informational)") }
-            // 端到端：Swift 序列化 + Swift 分词 + 模型（序列化与 Python 不一致的行见 serializerMatchesGoldenBodies，这里跳过）
-            guard Array(c.ctx.body.utf8) == Array(c.body.utf8) else { skippedE2E += 1; continue }
+            // 端到端：Swift 序列化 + Swift 分词 + 模型（序列化必须与 Python 逐字节一致，见 serializerMatchesGoldenBodies）
+            #expect(Array(c.ctx.body.utf8) == Array(c.body.utf8), "case \(i): body differs")
             let e = try await decider.predict(c.ctx)
             worstE2E = max(worstE2E, zip(arr(e.mode), c.probsCoreml.mode).map { abs($0 - $1) }.max()!)
             if argmax(arr(e.mode)) != argmax(c.probsCoreml.mode) { argmaxBadE2E += 1 }
             #expect(e.source == .jev && e.latencyMs > 0)
         }
-        print("GOLDEN LOGITS: max |dp| vs Core ML golden \(String(format: "%.5f", worstCoreML)), vs torch fp32 \(String(format: "%.5f", worstTorch)), end-to-end (ctx->body->tokens) \(String(format: "%.5f", worstE2E)); argmax mismatches \(argmaxBad) / e2e \(argmaxBadE2E); e2e skipped (serializer divergence) \(skippedE2E)")
+        print("GOLDEN LOGITS: max |dp| vs Core ML golden \(String(format: "%.5f", worstCoreML)), vs torch fp32 \(String(format: "%.5f", worstTorch)), end-to-end (ctx->body->tokens) \(String(format: "%.5f", worstE2E)); argmax mismatches \(argmaxBad) / e2e \(argmaxBadE2E)")
         #expect(argmaxBad == 0 && argmaxBadE2E == 0)
         #expect(worstCoreML <= 0.02, "max abs prob diff vs Core ML golden \(worstCoreML)")
         #expect(worstE2E <= 0.02)

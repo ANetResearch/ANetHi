@@ -1,7 +1,7 @@
 {
  "version": 1,
  "backbone": "unsloth/gemma-3-270m-it@23cf460f6bb16954176b3ddcc8d4f250501458a9",
- "layers_used": 6,
+ "layers_used": 10,
  "quant": "int8",
  "licence": "Gemma Terms of Use (not OSI; mirror of google/gemma-3-270m-it)",
  "prefix": "<bos><start_of_turn>user\nClassify the intent of this message.\n",
@@ -40,8 +40,8 @@
  ],
  "max_len": 256,
  "truncate": "if prefix+body+suffix > max_len: body_ids = body_ids[:64] + body_ids[-(max_len-len(prefix_ids)-len(suffix_ids)-64):]",
- "residual_scale": 0.125,
- "fp32_peak_activation": 40459.78125,
+ "residual_scale": 0.0625,
+ "fp32_peak_activation": 86474.046875,
  "padding": "left, attention_mask 1 for real tokens; positions are derived inside the model",
  "heads": [
   {
@@ -55,7 +55,7 @@
     "reply",
     "app"
    ],
-   "temperature": 2.1597282886505127,
+   "temperature": 2.1282784938812256,
    "label_tokens": [
     {
      "label": "note",
@@ -100,7 +100,7 @@
     "phone",
     "computer"
    ],
-   "temperature": 2.6893274784088135,
+   "temperature": 2.4772284030914307,
    "label_tokens": [
     {
      "label": "phone",
@@ -121,7 +121,7 @@
     "no",
     "other"
    ],
-   "temperature": 2.2410640716552734,
+   "temperature": 2.2677500247955322,
    "label_tokens": [
     {
      "label": "yes",
@@ -151,33 +151,33 @@
   "app": 0.75
  },
  "metrics": {
-  "val_macro_f1": 0.9811132299634897,
-  "val_acc": 0.980894485453756,
+  "val_macro_f1": 0.9870200918754396,
+  "val_acc": 0.9869735128093791,
   "val_per_class_f1": {
-   "note": 0.9770992366412214,
-   "remind": 0.9848484848484848,
-   "recall": 0.9837037037037036,
-   "chat": 0.9688768606224627,
-   "task": 0.9759229534510432,
+   "note": 0.9893778452200304,
+   "remind": 0.9862174578866768,
+   "recall": 0.9926362297496317,
+   "chat": 0.9782608695652174,
+   "task": 0.9792000000000001,
    "reply": 0.9849749582637729,
-   "app": 0.9923664122137403
+   "app": 0.998473282442748
   },
-  "ece_after": 0.004110910441634244,
-  "ece_after_mode": 0.004110910441634244,
-  "gold_macro_f1": 0.8917,
+  "ece_after": 0.0034744891132213115,
+  "ece_after_mode": 0.0034744891132213115,
+  "gold_macro_f1": 0.959,
   "ece_after_by_head": {
-   "mode": 0.004110910441634244,
-   "where": 0.02272130378112671,
-   "affirm": 0.004606611176625194
+   "mode": 0.0034744891132213115,
+   "where": 0.004428022986005066,
+   "affirm": 0.0063072659025256265
   },
   "ece_before_by_head": {
-   "mode": 0.014119940675241867,
-   "where": 0.025843670745943764,
-   "affirm": 0.008585318622973142
+   "mode": 0.009692265295847779,
+   "where": 0.009020820924430897,
+   "affirm": 0.008157663097317587
   }
  },
  "sha256": {
-  "HiIntent.mlpackage": "9a8b12c85a50a56b880bb0b8241e226b9ae7c284ce2889b92fdd127516ae9848",
+  "HiIntent.mlpackage": "649b5d8c28b2fd64158f2703d1a2a339727cdf74c90ae0990d887f67346b3d49",
   "tokenizer.json": "d52fc2fe9f7e42ab91e9eb1620024073d40d332fde151bd1ac5d0ea7ecef7b35"
  },
  "sha256_algo": "mlpackage: sha256 over sorted relative paths, each line '<relpath>\\0<hex sha256 of file>\\n'; tokenizer.json: plain sha256"

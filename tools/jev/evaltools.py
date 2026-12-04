@@ -1,6 +1,6 @@
 """Linux 端：为 Mac 生成输入（val 500 行 / gold 全部），以及读回 Mac logits 后的评估（对拍 torch、gold 指标）。
 
-  python evaltools.py inputs --name final --split <split> --gold <gold.jsonl> --out <dir>
+  python evaltools.py inputs --name final --split <split> --gold <a.jsonl> [<b.jsonl> ...] [--gold-name gold goldb ...] --out <dir>
   python evaltools.py parity --name final --mac <dir>/mac-<variant>-<units>.jsonl --tag int8
   python evaltools.py gold   --name final --mac <dir>/gold-<variant>.jsonl --gold <gold.jsonl> --tag int8
 """
@@ -33,9 +33,9 @@ def cmd_inputs(a):
         for i in pick:
             f.write(json.dumps({"id": va[i]["id"], "ids": tok.encode_ctx(va[i]["ctx"])}) + "\n")
     torch.save({"pick": pick, "logits": vl["logits"][pick], "y": vl["y"][pick]}, out / "val500-torch.pt")
-    if a.gold:
-        g = load_jsonl(a.gold)
-        with open(out / "gold.jsonl", "w") as f:
+    for gp, gn in zip(a.gold, a.gold_name):
+        g = load_jsonl(gp)
+        with open(out / f"{gn}.jsonl", "w") as f:
             for r in g:
                 f.write(json.dumps({"id": r["id"], "ids": tok.encode_ctx(r["ctx"])}) + "\n")
     print("inputs written", out)
@@ -133,10 +133,17 @@ if __name__ == "__main__":
     ap.add_argument("cmd", choices=["inputs", "parity", "gold"])
     ap.add_argument("--name", default="final")
     ap.add_argument("--split")
-    ap.add_argument("--gold")
+    ap.add_argument("--gold", nargs="+", help="inputs: one or more labelled jsonl files (written as <gold-name>.jsonl); gold: the labelled file")
+    ap.add_argument("--gold-name", nargs="+", help="inputs: output names for --gold files (default: gold)")
     ap.add_argument("--out")
     ap.add_argument("--base")
     ap.add_argument("--mac")
     ap.add_argument("--tag")
     a = ap.parse_args()
+    if a.cmd == "inputs":
+        a.gold = a.gold or []
+        a.gold_name = a.gold_name or ["gold"] * len(a.gold)
+        assert len(a.gold) == len(a.gold_name)
+    else:
+        a.gold = a.gold[0] if a.gold else None
     {"inputs": cmd_inputs, "parity": cmd_parity, "gold": cmd_gold}[a.cmd](a)
