@@ -478,3 +478,7 @@ Steps (on Ink93; the Mac does the work):
   - `HarnessSettings.defaultEnabled`
   - `HarnessHost.joinDefaultHubIfNeeded`, called from `enable` and from `attach(hub:)` at launch
 - Tests: `HubDefaultsTests.firstLaunchJoinsOnADeviceOnly`.
+
+## Owner decision 2026-12-05: an interrupted task continues when Hi is opened
+
+Replaces D2's "no silent restart" for the case the owner raised. When the system takes the background time away from a run (the continued-processing task expires, or is cancelled from the system UI; iOS does not let us tell the two apart), the run is still paused at a checkpoint, and its id is recorded in `SystemPauses` (UserDefaults `hi.systemPausedRuns.v1`). The next time Hi is opened (launch, after the runs are read back from the journal, or return to the foreground), `LocalAgent.continueSystemPaused` resumes each such run through the presence controller, which also asks for continued processing again. A run the owner paused with Pause in Hi is never recorded there and stays paused; Pause and Resume in Hi clear the record. Runs that ended or are gone are forgotten. Crashes and plain kills need nothing new: the journal still says running and `recover` + the foreground wake carry on as before. Test: `LocalAgentTests.aTaskTheSystemPausedContinuesWhenHiOpensButTheOwnersPauseStays`.

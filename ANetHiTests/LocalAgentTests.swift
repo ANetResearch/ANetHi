@@ -201,6 +201,29 @@ private struct Rig {
         #expect(r.agent.runs.count == 3)                                    // idempotent
     }
 
+    /// Owner 2026-12-05: a task the system interrupted continues by itself when Hi is opened; one the owner paused stays paused.
+    @Test func aTaskTheSystemPausedContinuesWhenHiOpensButTheOwnersPauseStays() async {
+        func rec(_ id: String, at: TimeInterval) -> RunRecord {
+            RunRecord(id: "run_" + id, sessionID: "sess_" + id, requestID: id, origin: .user, state: .running, phase: .idle, attempt: 0, restarts: 0, quiesced: true,
+                      trustCap: 1, tainted: false, goal: "Research " + id, outcome: nil, startedAt: Date(timeIntervalSince1970: at), updatedAt: Date(timeIntervalSince1970: at + 5))
+        }
+        let e = FakeHarnessEngine(); e.autoComplete = false
+        var system: Set<String> = ["run_loc_sys", "run_loc_gone"]
+        var resumed: [String] = []
+        var env = LocalAgent.Environment(engine: { e }, isConfigured: { true }, trustCap: { 1 },
+                                         history: { [rec("loc_sys", at: 200), rec("loc_own", at: 100)] },
+                                         answer: { _, _ in true }, backgroundTime: nil, now: { Date() })
+        env.statuses = { [makeStatus("run_loc_sys", .paused), makeStatus("run_loc_own", .paused)] }
+        env.systemPaused = { system }
+        env.clearSystemPause = { system.remove($0) }
+        env.resumeRun = { rid in resumed.append(rid.raw); return true }
+        let agent = LocalAgent(env: env)
+        await agent.resume()
+        #expect(resumed == ["run_loc_sys"], "only the run the system paused is resumed")
+        #expect(system.isEmpty, "resumed and unknown runs are forgotten")
+        #expect(agent.run("loc_own")?.phase == .paused, "the owner's own pause stays")
+    }
+
     @Test func resumeWithNothingToResumeDoesNotTouchTheKernel() async {
         let r = Rig()
         await r.agent.resume()
