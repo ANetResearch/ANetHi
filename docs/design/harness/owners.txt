@@ -162,6 +162,8 @@ cards-home App/Sources/Debug/V4PageScenes.swift
 cards-home App/Resources/V4Home.xcstrings
 cards-home App/Resources/V4Menu.xcstrings
 cards-home docs/design/ux-v4/requests.md
+cards-home ANetHiTests/HomeShelfTests.swift
+cards-home Packages/HiDesign/Tests/HiDesignTests/WashTokensTests.swift
 smiley Assets/Brand.xcassets/AnetSmileyLight.imageset/**
 smiley Assets/Brand.xcassets/AnetSmileySmall.imageset/**
 smiley App/Resources/DebugBrand/smiley-pixel16.png

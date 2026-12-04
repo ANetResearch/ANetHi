@@ -204,6 +204,16 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.manual == nil)                // 发送后手选失效
     }
 
+    @Test func presetSetsTheModeWithoutACorrection() async {
+        let (r, env, log) = make([.note: 0.9, .chat: 0.1])
+        let inp = input("那天聊的", env: env)
+        r.preset(ModeChoice(mode: .chat), for: inp.context)
+        #expect(r.shown?.mode == .chat && r.shown?.isManual == true && r.manual?.mode == .chat)
+        #expect(log.records().isEmpty)          // a card tap never trains the router (doc 31 1.5)
+        let o = await r.send(inp)
+        #expect(o.mode == .chat && log.records().isEmpty)
+    }
+
     @Test func manualTaskComputerIsNeverRerouted() async {
         let (r, env, _) = make([.note: 0.9, .task: 0.1], place: [.phone: 0.9, .computer: 0.1])
         let inp = input("发给小林", env: env, phone: true, computer: false)

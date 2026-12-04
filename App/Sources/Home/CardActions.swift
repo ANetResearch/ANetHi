@@ -29,11 +29,9 @@ enum CardActions {
         case .chat:
             // No API shows an older turn (the conversation is memory only): focus the composer. The Stage is unchanged.
             // `requestFocus` (not `focusInputToken`, whose capture entry clears the greeting).
-            // Doc 31 1.5 also presets the chat mode word, but the only API for it (`chooseMode` -> `IntentRouter.choose`) writes a
-            // correction ("the owner chose chat over the prediction") into the CorrectionLog and PersonalBias, so every tap on a picture
-            // would train the router toward chat, and it fires a second selection haptic. Requested a non-logging
-            // `IntentRouter.preset(_:for:)` (requests.md, cards-home); when it lands, add here:
-            // `session.router.preset(ModeChoice(mode: .chat, place: nil), for: session.contextInput())`.
+            // Doc 31 1.5: preset the chat mode word. `preset` (not `choose`) writes no correction, so a tap on a picture never trains
+            // the router toward chat, and fires no second haptic.
+            session.router.preset(ModeChoice(mode: .chat, place: nil), for: session.contextInput())
             session.requestFocus()
         case .run(let id):
             if let raw = LocalAgent.shared.run(id)?.runID?.raw, LocalAgent.shared.focus(runID: raw) { return }

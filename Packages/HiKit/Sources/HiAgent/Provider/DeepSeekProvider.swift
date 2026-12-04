@@ -28,7 +28,7 @@ public final class DeepSeekProvider: Sendable {
         self.auth = auth; self.transport = transport; self.retry = retry; self.sleep = sleep
     }
 
-    public static func urlSessionTransport(_ session: URLSession = .shared) -> HTTPTransport {
+    public static func urlSessionTransport(_ session: URLSession = NoStoreSession.shared) -> HTTPTransport {
         { req in
             let (bytes, resp) = try await session.bytes(for: req)
             let http = resp as? HTTPURLResponse

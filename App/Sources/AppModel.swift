@@ -97,6 +97,12 @@ final class AppModel {
             privacy.unload()
         }
         reload()
+        // Once: earlier builds sent LLM requests through URLSession.shared, whose disk cache kept the Authorization header
+        // (Library/Caches/<bundle>/Cache.db). LLM clients now use NoStoreSession; drop what the old cache holds.
+        if !UserDefaults.standard.bool(forKey: "hi.purgedURLCache.v1") {
+            URLCache.shared.removeAllCachedResponses()
+            UserDefaults.standard.set(true, forKey: "hi.purgedURLCache.v1")
+        }
         // Watercolor cards (doc 31): the live store, set as `CardStores.shared.current` only if nothing (a Debug fixture) set it first.
         CardWiring.start(model: self)
         #if DEBUG

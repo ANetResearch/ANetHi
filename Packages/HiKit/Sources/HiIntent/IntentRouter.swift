@@ -325,6 +325,20 @@ public final class IntentRouter {
         refreshSoon { input }
     }
 
+    /// Sets the mode word like `choose`, but is not a correction: nothing goes into the correction log (so it never trains the
+    /// router) and the caller fires no selection haptic. For the app setting the mode on the owner's behalf, e.g. tapping a
+    /// conversation card presets Chat (doc 31 1.5).
+    public func preset(_ choice: ModeChoice, for input: ContextInput) {
+        var s = shown ?? peek(input).shown
+        manual = choice.manual
+        s.mode = choice.mode
+        s.place = choice.mode == .task ? choice.place : nil
+        s.isManual = true
+        s.isGuess = false
+        shown = s
+        refreshSoon { input }
+    }
+
     public func clearManual() { manual = nil }
 
     // MARK: 发送

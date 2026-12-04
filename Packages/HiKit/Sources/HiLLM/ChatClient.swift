@@ -50,7 +50,7 @@ public struct ChatClient: Sendable {
     public let config: LLMConfig
     let session: URLSession
 
-    public init(config: LLMConfig, session: URLSession = .shared) {
+    public init(config: LLMConfig, session: URLSession = NoStoreSession.shared) {
         self.config = config
         self.session = session
     }

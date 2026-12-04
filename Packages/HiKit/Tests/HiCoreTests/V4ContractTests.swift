@@ -5,8 +5,8 @@ import Testing
 /// UX v4 WP0 契约冒烟测试。WP2 / WP3 在各自的 `Stage/**`、`Menu/**` 测试目录里写完整测试。
 @Suite struct V4ContractTests {
     @Test func menuDestinationOrder() {
-        #expect(MenuDestination.allCases.map(\.rawValue) == ["home", "tasks", "approvals", "memory", "insights", "agents", "settings"])
-        #expect(MenuDestination.home.index == 0 && MenuDestination.settings.index == 6)
+        #expect(MenuDestination.allCases.map(\.rawValue) == ["home", "tasks", "approvals", "memory", "moments", "insights", "agents", "settings"])
+        #expect(MenuDestination.home.index == 0 && MenuDestination.settings.index == 7)
         #expect(!MenuDestination.home.isPage && MenuDestination.memory.isPage)
     }
 
