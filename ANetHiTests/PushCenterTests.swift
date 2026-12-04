@@ -62,7 +62,16 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
 }
 
 @Suite @MainActor struct PushCenterTests {
-    @Test func offByDefaultNothingIsSent() async {
+    @Test func wakeDefaultsOnButOnlyActsWithTheNode() {
+        let s = HarnessSettings(defaults: UserDefaults(suiteName: "pushcenter.default.\(UUID().uuidString)")!)
+        #expect(s.pushWake)                                                  // owner decision 2026-12-04: on by default
+        s.enabled = false
+        #expect(!PushCenter(settings: s, defaults: s.defaults).isWanted)    // node off: nothing
+        s.enabled = true
+        #expect(PushCenter(settings: s, defaults: s.defaults).isWanted)
+    }
+
+    @Test func wakeTurnedOffNothingIsSent() async {
         let r = CenterRig(wake: false)
         #expect(!r.center.isWanted)
         await r.center.reconcile()

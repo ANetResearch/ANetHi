@@ -397,7 +397,7 @@ Owner decisions applied: the relay is `https://hub.agentnetwork.org.cn/push/`; t
 
 - The extension does not verify the sender's signature (it has no KEL): a name in a banner is "who the message says it is from". Tapping opens the app, which verifies. An unknown sender is never named.
 - ~~Alert-only devices (`remind` on) get no silent wake.~~ Fixed in 10.3: with `remind` on the phone registers `[wake, alert]` and the relay's alert carries `content-available`, so reminders never cost the wake.
-- `pushWake` is off by default, because it is the one switch that tells Apple and the hub operator that mail arrived.
+- `pushWake` is **on by default since 2026-12-04** (lead decision, owner informed, no objection): the owner goal is that a task keeps running until it is done. It only acts while the node switch is on, and the drawer text under it (`bg.push.d`) says what Apple and the relay learn. It is the one switch that tells them mail arrived; the user can turn it off there.
 - The extension's `Info.plist` has the same `NSAllowsLocalNetworking` as the app; plain http can only ever be configured by DEBUG builds (`HubURLPolicy`).
 - Provisioning: `scripts/asc_provision.py` (not run here) enables `PUSH_NOTIFICATIONS` on `chat.anet.hi`, adds `chat.anet.hi.notify` and rebuilds the four development profiles. The App Group must also be associated with the new App ID in the portal. Keychain sharing needs no capability (the development profile carries `<Team>.*`). Distribution profiles are not covered.
 

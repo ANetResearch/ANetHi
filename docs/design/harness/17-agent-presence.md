@@ -452,7 +452,7 @@ Gaps (not done):
 - G13 (phase 2) `PlaceTracker` is one place per process; a run delegated to a computer is shown through its presence (`delegating`), not through `delegatedRemote`, because nothing delegates yet. (2b: the delegating card keeps the phone's place line and says "Sending a task to your computer"; it said "On <computer>" before, which was not true.)
 - G14 (2b) The real Lock Screen and Dynamic Island cannot be drawn by the headless simulator; screenshots are of the same SwiftUI views in the app (`-HiScene gallery-island`) and of what the bridge sends (`-HiPresenceMirror`). ActivityKit accepted every request/update/end in the simulator (trace), but how the system draws them is device-only (S1-S9, N11).
 - G15 (2b) `xcrun simctl openurl ... hi://run/<id>` from the host shows iOS's "Open in ANetHi?" confirmation in the simulator; the in-process route is unit-tested (N4 stays a device item).
-- G16 (2b) In the simulator the first `capture_note` of the E2E run went through without an approval at the default trust; check on the phone which trust level a new install has and whether that is the owner's intent.
+- G16 (2b) In the simulator the first `capture_note` of the E2E run went through without an approval at the default trust; check on the phone which trust level a new install has and whether that is the owner's intent. **Decided 2026-12-04 (lead, owner informed): intended.** A note the agent saves stays on the phone and can be undone, so it needs no approval at the default trust.
 
 Device checklist additions to `pr-body.md` item list: spikes S1-S9 above; one run killed during each of the three tool phases on a real phone with the app force-quit and relaunched (Stage shows the same status, no duplicate effect in the vault).
 

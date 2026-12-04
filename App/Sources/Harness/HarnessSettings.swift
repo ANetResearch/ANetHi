@@ -46,14 +46,15 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: Key.remind) }
     }
 
-    /// "Wake this phone when messages arrive": the push relay may ping this phone through Apple (design 18). Off by default: it is the
-    /// only setting that gives a third party (Apple, the hub operator's relay) the fact that mail arrived. DEBUG: `-HiPush 1|0`.
+    /// "Wake this phone when messages arrive": the push relay may ping this phone through Apple (design 18). On by default (owner goal
+    /// 2026-12-03/04: a task keeps running until it is done), but it only acts while the node switch (`enabled`) is on; the drawer says
+    /// what Apple and the relay learn (`bg.push.d`). The user can turn it off there. DEBUG: `-HiPush 1|0`.
     var pushWake: Bool {
         get {
             #if DEBUG
             if let v = Self.launchArgument("-HiPush") { return v == "1" }
             #endif
-            return defaults.object(forKey: Key.pushWake) as? Bool ?? false
+            return defaults.object(forKey: Key.pushWake) as? Bool ?? true
         }
         nonmutating set { defaults.set(newValue, forKey: Key.pushWake) }
     }
