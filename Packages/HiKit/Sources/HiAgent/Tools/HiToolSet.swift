@@ -35,11 +35,12 @@ public struct HiToolEnv: Sendable {
     /// What `web_fetch` may read: the owner's request plus this run's `web_search` results (the URLs they list). Read at call time from
     /// the run's transcript, so it survives a kill. Default: the goal only.
     public var webEvidence: @Sendable () -> String
-    /// The run's redaction findings (its guard's snapshot, kinds included): credentials and identity numbers never go into a query or URL.
+    /// The run's redaction findings (its guard's snapshot, kinds included): credentials, identity numbers and the owner's contact details never
+    /// go into a query or URL (`WebGuard.privateValue`).
     public var redactionFindings: @Sendable () -> [PrivacyFinding] = { [] }
     public init(vault: Vault, host: any HiHost, signals: SignalStore, wakes: WakeScheduler, clock: @escaping @Sendable () -> Date, run: RunContext, sendTaskReplaySafe: Bool = false) {
         self.vault = vault; self.host = host; self.signals = signals; self.wakes = wakes; self.clock = clock; self.run = run; self.sendTaskReplaySafe = sendTaskReplaySafe
-        let goal = run.goal
+        let goal = HiToolSet.userGoal(run.goal)
         self.webEvidence = { goal }
     }
 }

@@ -19,13 +19,19 @@ public struct WebToolsConfig: Sendable {
     public var searchModel: String
     /// The service key, read per call; nil = no `web_search`. Never logged.
     public var key: @Sendable () -> String?
-    /// 401 / 403 from the service: the shared key is marked rejected (cards stop too, and Settings says so).
+    /// The service refused the key itself (401, or a 403 whose error says the key is invalid): the shared key is marked rejected (cards
+    /// stop too, and Settings says so). Any other 403 (the account may not use this model or the search tool) leaves the key alone.
     public var keyRejected: @Sendable () -> Void
     public var transport: WebTransport
     public var searchTimeout: TimeInterval = 90
     public var fetchTimeout: TimeInterval = 25
-    /// Large enough for a filing PDF (a PDF cut short cannot be read); HTML pages are far smaller.
+    /// Large enough for a filing PDF (a PDF cut short cannot be read).
     public var maxFetchBytes = 8_000_000
+    /// HTML and text pages: cut before decoding (the text the model gets is at most `maxPageChars` anyway, and stripping a huge page with
+    /// regular expressions costs seconds of CPU in the background).
+    public var maxFetchTextBytes = 1_500_000
+    /// Redirect hops `web_fetch` follows (each checked before it is requested).
+    public var maxRedirects = 5
     public var maxSearchChars = 6_000
     public var maxPageChars = 8_000
     /// Waits before the 2nd and 3rd attempt after a transient failure (timeout, offline, 429, 5xx).
@@ -82,14 +88,15 @@ extension HiToolSet {
             let q = (c.arguments["query"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
             guard q.count >= 2 else { return fail("rejected: query: empty") }
             if q.contains("://") { return fail("rejected: query: no URLs in a search; use web_fetch for a page you were given") }
-            if let why = WebGuard.privateValue(in: q, e.redactionFindings()) { return fail("rejected: query: " + why) }
+            if let why = WebGuard.privateValue(in: q, e.redactionFindings(), allowed: e.webEvidence()) { return fail("rejected: query: " + why) }
             guard let svc = w.search, let key = w.key(), !key.isEmpty else { return fail("failed: web search is not set up") }
             let body = WebSearchWire.body(model: w.searchModel, query: q)
             let req = svc.responsesRequest(key: key, body: body, timeout: w.searchTimeout)
-            switch await WebSearchWire.send(req, maxBytes: 2_000_000, config: w) {
+            switch await WebSearchWire.send(req, cap: .uniform(2_000_000), config: w) {
             case .failure(let why): return fail("failed: " + why)
             case .success(let r):
-                if r.status == 401 || r.status == 403 { w.keyRejected(); return fail("failed: the search service refused the key") }
+                if WebSearchWire.keyRejected(status: r.status, body: r.body) { w.keyRejected(); return fail("failed: the search service refused the key") }
+                if r.status == 403 { return fail("failed: search is not allowed for this account (status 403)") }
                 guard (200...299).contains(r.status) else { return fail("failed: search service status \(r.status)") }
                 guard let a = WebSearchWire.parse(r.body) else { return fail("failed: the search service answered in an unknown format") }
                 let text = WebSearchWire.render(a, maxChars: w.maxSearchChars)
@@ -110,33 +117,44 @@ extension HiToolSet {
                 return fail("rejected: url: not an http(s) URL")
             }
             if WebGuard.isPrivateHost(host) { return fail("rejected: url: a local or private address") }
-            if let why = WebGuard.privateValue(in: raw, e.redactionFindings()) { return fail("rejected: url: " + why) }
+            if let why = WebGuard.privateValue(in: raw, e.redactionFindings(), allowed: e.webEvidence()) { return fail("rejected: url: " + why) }
             guard WebGuard.allowed(url, evidence: e.webEvidence()) else {
                 return fail("rejected: url: web_fetch reads only pages that web_search returned in this task, or links in the owner's request. Search first.")
             }
-            var req = URLRequest(url: url)
-            req.httpMethod = "GET"
-            req.timeoutInterval = w.fetchTimeout
-            req.httpShouldHandleCookies = false
-            req.setValue("text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
-            req.setValue(w.language().hasPrefix("zh") ? "zh-CN,zh;q=0.9,en;q=0.8" : "en,zh-CN;q=0.8", forHTTPHeaderField: "Accept-Language")
-            req.setValue(WebGuard.userAgent, forHTTPHeaderField: "User-Agent")
-            switch await WebSearchWire.send(req, maxBytes: w.maxFetchBytes, config: w) {
-            case .failure(let why): return fail("failed: " + why)
-            case .success(let r):
-                guard (200...299).contains(r.status) else { return fail("failed: the page answered with status \(r.status)") }
-                if let final = r.finalURL, let h = final.host, WebGuard.isPrivateHost(h) { return fail("rejected: url: redirected to a local or private address") }
-                let type = (r.headers["content-type"] ?? "").lowercased()
-                guard let page = HTMLText.page(r.body, contentType: type) else { return fail("failed: not a text page (\(type.isEmpty ? "unknown type" : type))") }
-                var out = ""
-                if let t = page.title, !t.isEmpty { out += "Title: " + t + "\n" }
-                out += "URL: " + (r.finalURL ?? url).absoluteString + "\n\n"
-                let body = page.text
-                if body.count > w.maxPageChars { out += String(body.prefix(w.maxPageChars)) + "\n[cut: the page is longer]" }
-                else { out += body.isEmpty ? "(no readable text on this page)" : body }
-                if r.truncated && body.count <= w.maxPageChars { out += "\n[cut: the page is longer]" }
-                return HiToolSet.text(out, details: ["url": .string((r.finalURL ?? url).absoluteString), "chars": .int(Int64(body.count))])
+            // Redirects are followed here, one hop at a time, never by the transport: each target is checked before anything is sent to it.
+            // The allow-list is not applied to a hop (the server chose it, not the model, so it cannot carry the owner's data); the private-host
+            // rule is, so a page cannot steer the phone to the owner's router or a local service.
+            var current = url
+            var hops = 0
+            var answer: WebResponse
+            while true {
+                switch await WebSearchWire.send(WebGuard.fetchRequest(current, w), cap: WebByteCap(text: w.maxFetchTextBytes, pdf: w.maxFetchBytes), config: w) {
+                case .failure(let why): return fail("failed: " + why)
+                case .success(let r): answer = r
+                }
+                guard (300...399).contains(answer.status), let loc = answer.headers["location"], !loc.isEmpty else { break }
+                guard hops < w.maxRedirects else { return fail("failed: too many redirects") }
+                guard let next = URL(string: loc, relativeTo: current)?.absoluteURL, let s = next.scheme?.lowercased(), s == "http" || s == "https",
+                      let h = next.host, !h.isEmpty else { return fail("failed: the page redirected to something that is not an http(s) page") }
+                if WebGuard.isPrivateHost(h) { return fail("rejected: url: redirected to a local or private address") }
+                current = next; hops += 1
             }
+            let r = answer
+            guard (200...299).contains(r.status) else { return fail("failed: the page answered with status \(r.status)") }
+            if let final = r.finalURL, let h = final.host, WebGuard.isPrivateHost(h) { return fail("rejected: url: redirected to a local or private address") }
+            let type = (r.headers["content-type"] ?? "").lowercased()
+            guard let page = HTMLText.page(r.body, contentType: type) else {
+                if Task.isCancelled { return fail("failed: " + WebFailure.cancelled.description) }
+                return fail("failed: not a text page (\(type.isEmpty ? "unknown type" : type))")
+            }
+            var out = ""
+            if let t = page.title, !t.isEmpty { out += "Title: " + t + "\n" }
+            out += "URL: " + (r.finalURL ?? current).absoluteString + "\n\n"
+            let body = page.text
+            if body.count > w.maxPageChars { out += String(body.prefix(w.maxPageChars)) + "\n[cut: the page is longer]" }
+            else { out += body.isEmpty ? "(no readable text on this page)" : body }
+            if r.truncated && body.count <= w.maxPageChars { out += "\n[cut: the page is longer]" }
+            return HiToolSet.text(out, details: ["url": .string((r.finalURL ?? current).absoluteString), "chars": .int(Int64(body.count))])
         }
     }
 }
@@ -158,13 +176,23 @@ enum WebSearchWire {
         return (try? JSONSerialization.data(withJSONObject: obj, options: [.sortedKeys, .withoutEscapingSlashes])) ?? Data()
     }
 
+    /// The service refused the key: 401, or 403 with an error that names the key or authentication. Other 403s are about the account's access
+    /// to the model or the tool, not the key (the cards may still work with it).
+    static func keyRejected(status: Int, body: Data) -> Bool {
+        if status == 401 { return true }
+        guard status == 403 else { return false }
+        let err = ((try? JSONSerialization.jsonObject(with: body)) as? [String: Any])?["error"] as? [String: Any]
+        let words = [err?["code"], err?["type"]].compactMap { $0 as? String }.map { $0.lowercased() }
+        return words.contains { $0.contains("invalid_api_key") || $0.contains("authentication") || $0.contains("unauthorized") }
+    }
+
     /// One request with up to `retryDelays.count` retries on transient failures. Cancellation (pause, stop, quiesce) ends it at once.
-    static func send(_ req: URLRequest, maxBytes: Int, config w: WebToolsConfig) async -> WebSendResult {
+    static func send(_ req: URLRequest, cap: WebByteCap, config w: WebToolsConfig) async -> WebSendResult {
         var attempt = 0
         while true {
             if Task.isCancelled { return .failure(WebFailure.cancelled.description) }
             do {
-                let r = try await w.transport(req, maxBytes)
+                let r = try await w.transport(req, cap)
                 if r.status == 429 || (500...599).contains(r.status), attempt < w.retryDelays.count {
                     do { try await w.sleep(w.retryDelays[attempt]) } catch { return .failure(WebFailure.cancelled.description) }
                     attempt += 1; continue
@@ -273,13 +301,31 @@ enum WebGuard {
 
     /// Redacted kinds that never go into a query or URL, even rehydrated: credentials, identity and account numbers.
     static let neverOut: Set<PrivacyKind> = [.apiKey, .secret, .idCard, .passport, .bankCard, .account]
+    /// The owner's contact details: they go out only when the value is in the owner's own request or came from the web in this run (a company
+    /// hotline a search returned). One planted in a memory note cannot make the agent send the owner's phone or email to a search service.
+    static let contactOut: Set<PrivacyKind> = [.phone, .email, .address, .ipv4]
 
-    static func privateValue(in s: String, _ findings: [PrivacyFinding]) -> String? {
-        let low = s.lowercased()
-        for f in findings where neverOut.contains(f.kind) && f.original.count >= 4 && low.contains(f.original.lowercased()) {
-            return "it contains a private value (\(f.kind.rawValue)) from the owner's data; leave it out"
+    /// Why `s` (a query or URL, rehydrated) must not leave the phone, or nil. `allowed` is the owner's request plus this run's search results.
+    static func privateValue(in s: String, _ findings: [PrivacyFinding], allowed: String = "") -> String? {
+        let low = s.lowercased(), ok = allowed.lowercased()
+        for f in findings where f.original.count >= 4 && low.contains(f.original.lowercased()) {
+            if neverOut.contains(f.kind) || (contactOut.contains(f.kind) && !ok.contains(f.original.lowercased())) {
+                return "it contains a private value (\(f.kind.rawValue)) from the owner's data; leave it out"
+            }
         }
         return nil
+    }
+
+    /// One GET of `url` for `web_fetch`: no cookies, the app language, a plain browser string.
+    static func fetchRequest(_ url: URL, _ w: WebToolsConfig) -> URLRequest {
+        var req = URLRequest(url: url)
+        req.httpMethod = "GET"
+        req.timeoutInterval = w.fetchTimeout
+        req.httpShouldHandleCookies = false
+        req.setValue("text/html,application/xhtml+xml,application/pdf,text/plain;q=0.9,*/*;q=0.5", forHTTPHeaderField: "Accept")
+        req.setValue(w.language().hasPrefix("zh") ? "zh-CN,zh;q=0.9,en;q=0.8" : "en,zh-CN;q=0.8", forHTTPHeaderField: "Accept-Language")
+        req.setValue(userAgent, forHTTPHeaderField: "User-Agent")
+        return req
     }
 
     /// Hosts the phone must not be steered to: loopback, link-local, private networks, `.local`, and any IP literal.

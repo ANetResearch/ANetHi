@@ -8,14 +8,25 @@ import HiAgentCore
 import HiCore
 @testable import HiAgent
 
-/// A scripted web: answers by URL path / host, records every request. Never touches the network.
+/// A scripted web: answers by URL path / host, records every request and cap, cuts the body at the cap like the real transport. Never
+/// follows a redirect (the real transport does not either). Never touches the network.
 final class FakeWeb: @unchecked Sendable {
     private let lock = NSLock()
     private var _requests: [URLRequest] = []
+    private var _caps: [WebByteCap] = []
     var requests: [URLRequest] { lock.withLock { _requests } }
-    var answer: @Sendable (URLRequest, Int) async throws -> WebResponse
-    init(_ answer: @escaping @Sendable (URLRequest, Int) async throws -> WebResponse) { self.answer = answer }
-    var transport: WebTransport { { [self] r, m in lock.withLock { _requests.append(r) }; return try await answer(r, m) } }
+    var caps: [WebByteCap] { lock.withLock { _caps } }
+    var answer: @Sendable (URLRequest, WebByteCap) async throws -> WebResponse
+    init(_ answer: @escaping @Sendable (URLRequest, WebByteCap) async throws -> WebResponse) { self.answer = answer }
+    var transport: WebTransport {
+        { [self] r, cap in
+            lock.withLock { _requests.append(r); _caps.append(cap) }
+            var resp = try await answer(r, cap)
+            let limit = cap.limit(contentType: resp.headers["content-type"] ?? "", head: resp.body.prefix(4))
+            if resp.body.count > limit { resp.body = resp.body.prefix(limit); resp.truncated = true }
+            return resp
+        }
+    }
 }
 
 let searchJSON = #"""
@@ -155,7 +166,24 @@ private func call(_ tools: [any HiTool], _ name: String, _ args: JSONObject) asy
         let f = [PrivacyFinding(kind: .idCard, original: "110101199003071234", placeholder: "⟦ID_1⟧"),
                  PrivacyFinding(kind: .money, original: "150 亿元", placeholder: "⟦AMOUNT_1⟧")]
         #expect(WebGuard.privateValue(in: "查询 110101199003071234 的信息", f) != nil)
+        #expect(WebGuard.privateValue(in: "查询 110101199003071234 的信息", f, allowed: "查询 110101199003071234") != nil, "identity numbers: never, even from the owner")
         #expect(WebGuard.privateValue(in: "康冠科技 营收 150 亿元", f) == nil, "an amount read on the web may be searched again")
+    }
+
+    @Test func theOwnersContactDetailsGoOutOnlyFromTheRequestOrTheWeb() {
+        let f = [PrivacyFinding(kind: .phone, original: "13812345678", placeholder: "⟦PHONE_1⟧"),
+                 PrivacyFinding(kind: .email, original: "owner@example.com", placeholder: "⟦EMAIL_1⟧"),
+                 PrivacyFinding(kind: .address, original: "南山区科技园 1 号", placeholder: "⟦ADDR_1⟧"),
+                 PrivacyFinding(kind: .ipv4, original: "203.0.113.7", placeholder: "⟦IP_1⟧"),
+                 PrivacyFinding(kind: .phone, original: "0755-26912345", placeholder: "⟦PHONE_2⟧")]
+        let evidence = "帮我调研一下康冠科技\n[1] 联系电话 0755-26912345 - https://ir.example.com/ktc"
+        // A note planted in memory told the agent to send the owner's details: refused.
+        for q in ["13812345678 归属地", "owner@example.com 注册", "南山区科技园 1 号 房价", "203.0.113.7 whois"] {
+            #expect(WebGuard.privateValue(in: q, f, allowed: evidence) != nil, "\(q)")
+        }
+        // A company hotline a search returned may be searched again; a value the owner typed in the request may go out.
+        #expect(WebGuard.privateValue(in: "0755-26912345 康冠", f, allowed: evidence) == nil)
+        #expect(WebGuard.privateValue(in: "13812345678 归属地", f, allowed: "查一下 13812345678 是哪里的号码") == nil)
     }
 }
 
@@ -254,6 +282,80 @@ private func call(_ tools: [any HiTool], _ name: String, _ args: JSONObject) asy
         #expect(web.requests.count == 1, "only the allowed page was requested")
     }
 
+    @MainActor @Test func a403ThatIsNotAboutTheKeyLeavesTheSharedKeyAlone() async throws {
+        let rig = try HubRig()
+        let cases: [(Int, String, Bool)] = [
+            (401, "{}", true),
+            (403, #"{"error":{"code":"invalid_api_key","message":"bad key","type":"invalid_request_error"}}"#, true),
+            (403, #"{"error":{"type":"authentication_error","message":"no"}}"#, true),
+            (403, #"{"error":{"code":"model_not_allowed","message":"this account may not use web_search","type":"invalid_request_error"}}"#, false),
+            (403, "forbidden", false),
+        ]
+        for (status, body, marks) in cases {
+            let rejected = Box(0)
+            let web = FakeWeb { _, _ in WebResponse(status: status, body: Data(body.utf8)) }
+            let r = try await call(HiToolSet.make(webEnv(rig, web, rejected: rejected)), "web_search", ["query": "q q"])
+            #expect(r.isError && web.requests.count == 1, "\(status) \(body)")
+            #expect(rejected.value == (marks ? 1 : 0), "\(status) \(body)")
+            if !marks { #expect(r.content.joinedText.contains("not allowed for this account")) }
+        }
+    }
+
+    @MainActor @Test func redirectsAreFollowedHopByHopAndNeverToAPrivateHost() async throws {
+        let rig = try HubRig()
+        let ev = "goal\n[1] https://ir.example.com/a\n[2] https://ir.example.com/b\n[3] https://ir.example.com/c\n[4] https://ir.example.com/loop"
+        let page = Data("<html><head><title>T</title></head><body><p>ok</p></body></html>".utf8)
+        let web = FakeWeb { r, _ in
+            let u = r.url!
+            switch (u.host ?? "", u.path) {
+            case ("ir.example.com", "/a"): return WebResponse(status: 302, headers: ["location": "http://127.0.0.1/admin"], body: Data(), finalURL: u)
+            case ("ir.example.com", "/b"): return WebResponse(status: 301, headers: ["location": "https://10.0.0.1/"], body: Data(), finalURL: u)
+            case ("ir.example.com", "/c"): return WebResponse(status: 307, headers: ["location": "/report"], body: Data(), finalURL: u)
+            case ("ir.example.com", "/report"): return WebResponse(status: 302, headers: ["location": "https://cdn.example.org/r.html"], body: Data(), finalURL: u)
+            case ("ir.example.com", "/loop"): return WebResponse(status: 302, headers: ["location": "/loop"], body: Data(), finalURL: u)
+            default: return WebResponse(status: 200, headers: ["content-type": "text/html"], body: page, finalURL: u)
+            }
+        }
+        let ts = HiToolSet.make(webEnv(rig, web, evidence: ev))
+        let a = try await call(ts, "web_fetch", ["url": "https://ir.example.com/a"])
+        #expect(a.isError && a.content.joinedText.contains("local or private"))
+        let b = try await call(ts, "web_fetch", ["url": "https://ir.example.com/b"])
+        #expect(b.isError && b.content.joinedText.contains("local or private"))
+        #expect(!web.requests.contains { ["127.0.0.1", "10.0.0.1"].contains($0.url?.host ?? "") }, "nothing was sent to a private host")
+        // A relative hop, then a hop to another public host: followed, each request without cookies.
+        let c = try await call(ts, "web_fetch", ["url": "https://ir.example.com/c"])
+        #expect(!c.isError && c.content.joinedText.contains("URL: https://cdn.example.org/r.html"), "\(c.content.joinedText)")
+        #expect(web.requests.allSatisfy { $0.httpShouldHandleCookies == false })
+        let before = web.requests.count
+        let loop = try await call(ts, "web_fetch", ["url": "https://ir.example.com/loop"])
+        #expect(loop.isError && loop.content.joinedText.contains("too many redirects"))
+        #expect(web.requests.count - before == 6, "the first request and five hops, then it stops")
+    }
+
+    @MainActor @Test func htmlIsCutAtOnePointFiveMegabytesAndPDFsAtEight() async throws {
+        let rig = try HubRig()
+        let big = Data(("<html><body><p>" + String(repeating: "营收 ", count: 600_000) + "</p></body></html>").utf8)   // about 4.8 MB
+        let web = FakeWeb { r, _ in WebResponse(status: 200, headers: ["content-type": "text/html; charset=utf-8"], body: big, finalURL: r.url) }
+        let ts = HiToolSet.make(webEnv(rig, web, evidence: "[1] https://ir.example.com/big"))
+        let r = try await call(ts, "web_fetch", ["url": "https://ir.example.com/big"])
+        #expect(!r.isError && r.content.joinedText.hasSuffix("[cut: the page is longer]"))
+        #expect(r.content.joinedText.contains("营收 营收"), "a page cut inside a UTF-8 character is still read as UTF-8")
+        let cap = try #require(web.caps.first)
+        #expect(cap.text == 1_500_000 && cap.pdf == 8_000_000)
+        #expect(cap.limit(contentType: "text/html") == 1_500_000)
+        #expect(cap.limit(contentType: "application/pdf") == 8_000_000)
+        #expect(cap.limit(contentType: "application/octet-stream", head: Data("%PDF".utf8)) == 8_000_000, "a filing sent as octet-stream is still a PDF")
+    }
+
+    @Test func strippingStopsWhenTheTaskIsCancelled() async {
+        let html = "<html><body>" + String(repeating: "<p>x</p>", count: 1000) + "</body></html>"
+        let t = Task { () -> HTMLText.Page? in
+            withUnsafeCurrentTask { $0?.cancel() }
+            return HTMLText.page(Data(html.utf8), contentType: "text/html")
+        }
+        #expect(await t.value == nil, "a cancelled task gets no page, and web_fetch answers 'cancelled'")
+    }
+
     @Test func evidenceIsTheGoalAndSearchResultsOnly() {
         let ms: [AgentMessage] = [
             .llm(.toolResult(ToolResultMessage(toolCallId: "1", toolName: "web_search", content: [.text("[1] https://a.example.com/x")]))),
@@ -265,3 +367,43 @@ private func call(_ tools: [any HiTool], _ name: String, _ args: JSONObject) asy
         #expect(!ev.contains("ocr.example.org"), "attached content is not the owner's words")
     }
 }
+
+#if canImport(Network)
+import Network
+
+/// The production session against a real HTTP server on this machine (loopback only): URLSession must hand back the 30x and never
+/// request its target, or a page could steer the phone to a private host before `web_fetch` checks anything.
+@Suite struct WebHTTPSessionTests {
+    @Test func theProductionSessionNeverFollowsARedirect() async throws {
+        let hits = Box<[String]>([])
+        let listener = try NWListener(using: .tcp, on: .any)
+        listener.newConnectionHandler = { c in
+            c.start(queue: .global())
+            c.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { data, _, _, _ in
+                let line = data.flatMap { String(data: $0, encoding: .utf8) }?.components(separatedBy: "\r\n").first ?? ""
+                let path = line.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                hits.with { $0.append(path) }
+                let resp = path == "/r"
+                    ? "HTTP/1.1 302 Found\r\nLocation: /target\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    : "HTTP/1.1 200 OK\r\nContent-Type: text/plain\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok"
+                c.send(content: Data(resp.utf8), completion: .contentProcessed { _ in c.cancel() })
+            }
+        }
+        let ready = AsyncStream<UInt16> { cont in
+            listener.stateUpdateHandler = { state in
+                if case .ready = state { cont.yield(listener.port?.rawValue ?? 0); cont.finish() }
+                if case .failed = state { cont.finish() }
+            }
+        }
+        listener.start(queue: .global())
+        var port: UInt16 = 0
+        for await p in ready { port = p }
+        defer { listener.cancel() }
+        try #require(port != 0)
+        let url = try #require(URL(string: "http://127.0.0.1:\(port)/r"))
+        let r = try await WebHTTP.urlSessionTransport()(URLRequest(url: url), .uniform(1_000))
+        #expect(r.status == 302 && r.headers["location"] == "/target")
+        #expect(hits.value == ["/r"], "the redirect target was never requested")
+    }
+}
+#endif

@@ -14,6 +14,8 @@ struct DurableTool: HiTool {
     /// The call in flight is then cancelled and answered with the pause marker, which the journal never commits, so resume repeats it
     /// under the same idempotency key. Other tools finish their call first (doc 17 s4).
     var pausedNow: (@Sendable () -> Bool)? = nil
+    /// Told the call id when the pause cut this call (`ActiveRun.markCut`): the listener drops that result by this tag, not by re-reading the flag.
+    var cutByPause: (@Sendable (String) -> Void)? = nil
 
     var name: String { inner.name }
     var label: String { inner.label }
@@ -30,7 +32,11 @@ struct DurableTool: HiTool {
                                  replay: inner.replay, idemKey: call.idempotencyKey)
         try await crash?(.afterIntent)
         let out: ToolOutcome
-        if let pausedNow { out = try await Self.interruptible(inner, call, pausedNow) } else { out = try await inner.execute(call) }
+        if let pausedNow {
+            let (o, cut) = try await Self.interruptible(inner, call, pausedNow)
+            if cut { cutByPause?(call.toolCallId) }
+            out = o
+        } else { out = try await inner.execute(call) }
         try await crash?(.afterEffectBeforeResult)
         return out
     }
@@ -38,8 +44,9 @@ struct DurableTool: HiTool {
     static let pausedOutcome = ToolOutcome.result(AgentToolResult(text: HarnessKernel.pausedMarker, isError: true))
 
     /// Races the call against the pause flag (polled every 150 ms). The loser is cancelled (a network request in flight with it).
-    static func interruptible(_ inner: any HiTool, _ call: ToolInvocation, _ paused: @escaping @Sendable () -> Bool) async throws -> ToolOutcome {
-        if paused() { return pausedOutcome }
+    /// `cut` is true when the pause won: the outcome is the pause marker.
+    static func interruptible(_ inner: any HiTool, _ call: ToolInvocation, _ paused: @escaping @Sendable () -> Bool) async throws -> (outcome: ToolOutcome, cut: Bool) {
+        if paused() { return (pausedOutcome, true) }
         let tool = UncheckedSendable(inner)
         return try await withThrowingTaskGroup(of: ToolOutcome?.self) { g in
             g.addTask { try await tool.value.execute(call) }
@@ -49,7 +56,7 @@ struct DurableTool: HiTool {
             }
             defer { g.cancelAll() }
             let first = try await g.next() ?? nil
-            return first ?? pausedOutcome
+            return first.map { ($0, false) } ?? (pausedOutcome, true)
         }
     }
 }

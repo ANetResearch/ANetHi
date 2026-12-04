@@ -14,6 +14,19 @@ private struct FixedDecider: IntentDecider {
     }
 }
 
+/// The app's `AdaptiveDecider` in miniature: the rules until Jev has loaded, Jev after (the owner's research request as Jev reads it).
+private final class LoadingDecider: IntentDecider, @unchecked Sendable {
+    private let lock = NSLock()
+    private var _ready = false
+    var ready: Bool { get { lock.withLock { _ready } } set { lock.withLock { _ready = newValue } } }
+    let rules = RulesDecider()
+    func decide(_ ctx: DecisionContext) async -> IntentDecision {
+        guard ready else { return await rules.decide(ctx) }
+        return IntentDecision(mode: HeadResult(probabilities: [.task: 0.999, .chat: 0.001]), place: HeadResult(probabilities: [.phone: 0.003, .computer: 0.997]),
+                              affirm: HeadResult(probabilities: [.yes: 0.1, .no: 0.1, .other: 0.8]), source: .jev)
+    }
+}
+
 @MainActor
 private final class FakeEnv: IntentEnvironment {
     var now = Date(timeIntervalSince1970: 1_800_000_000)
@@ -483,6 +496,26 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         r.decider = FixedDecider(mode: [.task: 0.9, .note: 0.1], place: [.phone: 0.9, .computer: 0.1])
         await r.refresh(input("帮我整理周报", env: env, phone: true, computer: false).context)
         #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone])
+    }
+
+    /// Round 5, second root cause: text typed while Jev was loading kept the rules' decision (Keep) after Jev was ready. The app drops the
+    /// cached decision when the engine changes state (`NoteSession.intentEngineChanged` on `IntentEngine.stateDidChange` -> `invalidate`).
+    @Test func aDecisionCachedFromTheRulesIsDroppedWhenJevBecomesReady() async {
+        let d = LoadingDecider()
+        let env = FakeEnv()
+        let r = IntentRouter(decider: d, log: tmpLog(), changeWindow: 5, debounce: 0.01)
+        r.env = env
+        let text = "帮我调研一下康冠科技，形成一份报告"
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .rules && r.shown?.mode != .task, "the rules alone do not start this task (below the threshold)")
+        d.ready = true
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .rules, "same text: the cached rules decision is still used (the bug, without the invalidation)")
+        r.invalidate()
+        await r.refresh(input(text, env: env, phone: true, computer: false).context)
+        #expect(r.shown?.source == .jev && r.shown?.mode == .task && r.shown?.place == .phone && r.shown?.route == .phoneUnpaired)
+        let o = await r.send(input(text, env: env, phone: true, computer: false))
+        #expect(o.kind == .task(.phoneUnpaired) && env.taskCalls.count == 1 && env.calls.allSatisfy { !$0.hasPrefix("keep:") })
     }
 
     @Test func researchWithNoComputerRunsOnThePhoneAndChangeCanStillQueueIt() async {

@@ -53,6 +53,8 @@ final class LocalAgent {
         var keptID: String?
         /// 运行自己存下的最后一条笔记（`capture_note`，调研报告）：Stage 上的 Open 打开它（round 5）。
         var noteID: String?
+        /// 完成后还在查它有没有存笔记（`savedNote`）：查完之前卡上既不给 Open 也不给 Keep。
+        var noteLookupPending = false
         /// 这次运行是否还占着（或排队等着占）Stage 的 run 卡。
         var onStage = true
         /// 已经要求暂停、但正在执行的工具调用还没结束（内核 `RunStatus.stopping`）：卡上说「正在暂停」，不说「已停在安全的位置」。
@@ -75,7 +77,8 @@ final class LocalAgent {
             }
             let step: V4Sentence? = phase == .paused ? .home(pausing ? "presence.step.pausing" : "presence.step.paused")
                 : isActive ? RunStepNames.sentence(tool: tool) : nil
-            return StageRun(id: id, task: text, step: step, phase: p, result: result, kept: keptID != nil, noteID: phase == .done ? noteID : nil)
+            return StageRun(id: id, task: text, step: step, phase: p, result: result, kept: keptID != nil, noteID: phase == .done ? noteID : nil,
+                            noteLookupPending: phase == .done && noteLookupPending)
         }
     }
 
@@ -326,16 +329,20 @@ final class LocalAgent {
         case .parked:
             runs[i].phase = .waiting
         }
+        // The note a finished run saved (its report) decides between Open and Keep: neither is offered until it is known.
+        if case .done = o, let rid = runs[i].runID { runs[i].noteLookupPending = true; lookUpNote(rid) }
         endBackgroundTimeIfIdle()
         if !runs[i].isActive { onRunFinished?(runs[i]) }
-        if case .done = o, let rid = runs[i].runID { lookUpNote(rid) }
     }
 
-    /// The note a finished run saved (its report): the Stage's Open (round 5).
+    /// The note a finished run saved (its report): the Stage's Open (round 5). Always ends the pending state, note or not.
     private func lookUpNote(_ rid: HarnessRunID) {
         Task { [weak self] in
-            guard let self, let note = await self.env.savedNote(rid), let j = self.index(run: rid) else { return }
+            guard let self else { return }
+            let note = await self.env.savedNote(rid)
+            guard let j = self.index(run: rid) else { return }
             self.runs[j].noteID = note
+            self.runs[j].noteLookupPending = false
         }
     }
 

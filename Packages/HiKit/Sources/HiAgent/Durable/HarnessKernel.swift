@@ -94,6 +94,13 @@ public final class HarnessKernel: HarnessEngine, HarnessControl, @unchecked Send
         var agent: Agent? { get { lock.withLock { _agent } } set { lock.withLock { _agent = newValue } } }
         var cancel: (@Sendable () -> Void)? { get { lock.withLock { _cancel } } set { lock.withLock { _cancel = newValue } } }
         var flags: DriveFlags? { get { lock.withLock { _flags } } set { lock.withLock { _flags = newValue } } }
+        /// Tool calls a pause cut short in this drive (an interruptible call cancelled, or a call refused between two calls of a batch). Their
+        /// pause-marker result is never committed, whatever the pause flag says by the time the listener sees it: a quick Resume must not turn
+        /// the marker into a real error result (the call would never be repeated).
+        private var _cut: Set<String> = []
+        func markCut(_ callID: String) { lock.withLock { _ = _cut.insert(callID) } }
+        /// True (once) when `callID` was cut by a pause.
+        func takeCut(_ callID: String) -> Bool { lock.withLock { _cut.remove(callID) != nil } }
     }
 
     public init(database: HarnessDatabase, services: KernelServices, config: HarnessKernelConfig, clock: @escaping @Sendable () -> Date = { Date() }, crashHook: CrashHook? = nil) {

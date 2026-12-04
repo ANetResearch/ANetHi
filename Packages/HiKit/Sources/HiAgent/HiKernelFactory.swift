@@ -39,12 +39,12 @@ public enum HiKernelFactory {
             e.redactionOriginals = { guards.existing(ctx)?.guardValue?.session.snapshot.map(\.original) ?? [] }
             e.cardLanguage = { (cfg.promptEnvironment?().languageTag ?? "en").hasPrefix("zh") ? "zh-Hans" : "en" }
             // Web tools (round 5): what `web_fetch` may read comes from the run's own transcript (survives a kill); the redaction findings
-            // keep credentials and identity numbers out of queries and URLs.
+            // keep credentials, identity numbers and the owner's contact details out of queries and URLs.
             if var w = web {
                 w.language = { cfg.promptEnvironment?().languageTag ?? "en" }
                 e.web = w
                 let goal = ctx.goal, session = ctx.sessionID
-                e.webEvidence = { HiToolSet.webEvidence(goal: goal, messages: (try? sessions.buildContext(SessionHandle(id: session)).messages) ?? []) }
+                e.webEvidence = { webEvidence(sessions, goal: goal, sessionID: session) }
                 e.redactionFindings = { guards.existing(ctx)?.guardValue?.session.snapshot ?? [] }
             }
             return e
@@ -70,6 +70,13 @@ public enum HiKernelFactory {
         kc.thinking = cfg.thinking
         kc.promptEnvironment = cfg.promptEnvironment
         return HarnessKernel(database: database, services: services, config: kc, clock: clock)
+    }
+
+    /// Every `web_search` result the run ever got, from ALL its session entries: compaction summarises old results away from the model's
+    /// context, but a URL they returned stays fetchable (and a replay after a kill is not refused with "Search first").
+    static func webEvidence(_ sessions: SessionStore, goal: String, sessionID: String) -> String {
+        let entries = (try? sessions.entries(of: SessionHandle(id: sessionID))) ?? []
+        return HiToolSet.webEvidence(goal: goal, messages: entries.compactMap { if case .message(let m) = $0.kind { m } else { nil } })
     }
 
     /// The light consider run's stream (doc 31 2.2): the same DeepSeek provider, behind an **ephemeral** guard (memory only; nothing is

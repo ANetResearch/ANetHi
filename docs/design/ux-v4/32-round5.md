@@ -19,8 +19,8 @@ Each stream adds its own section below. Keep edits inside your own section.
    - When Jev becomes ready, the session drops the cached decision and decides again (`NoteSession.intentEngineChanged`). The mode word and the send then agree with Jev.
 2. **Web tools in HiAgent** (`Tools/WebTools.swift`, `Tools/HTMLText.swift`, `Provider/WebTransport.swift`).
    - `web_search` calls the Gravitex Responses API with the built-in `web_search` tool. The model is `gpt-5.4-mini` unless `HiGravitexSearchModel` says otherwise. It returns the answer with inline links replaced by `[n]`, then a numbered "Sources" list, with `utm_*` removed.
-   - `web_fetch` reads one http(s) page or PDF as text: HTML stripped, GBK and other charsets decoded, PDFs read with PDFKit. It uses `NoStoreSession` with no cookies, has an 8 MB cap, and returns at most 8,000 characters.
-   - Both tools are read-only, replay-safe and open-world. Transient failures (timeout, offline, 429, 5xx) are retried twice. A 401 or 403 marks the shared key rejected.
+   - `web_fetch` reads one http(s) page or PDF as text: HTML stripped, GBK and other charsets decoded, PDFs read with PDFKit. It uses a no-store session with no cookies that never follows redirects by itself; the tool follows at most 5 hops and checks each target before requesting it (never a private host). HTML and text are cut at 1.5 MB, PDFs at 8 MB, and it returns at most 8,000 characters.
+   - Both tools are read-only, replay-safe and open-world. Transient failures (timeout, offline, 429, 5xx) are retried twice. A 401, or a 403 whose error names the key, marks the shared key rejected; other 403s leave it alone.
    - Trust and guards are in doc 17 section 14.9: no approval for owner-started runs, an approval for every call in runs started by content from another party, and absent from peer runs. `web_fetch` only reads URLs from the owner's request or this run's search results.
 3. **Shared Gravitex credential.** `CardKey` is now `GravitexKey` (`CardKey` remains as an alias, so the cards code is unchanged). It has one Keychain item and one Settings row. `GravitexKey.webTools(transport:)` builds the agent's config from it.
 4. **Interruptible tool calls.** `HarnessKernelConfig.interruptibleTools = [web_search, web_fetch]`. A pause cancels a call in flight within 150 ms instead of waiting 20-40 s. The call records nothing and is repeated on resume under the same key. Other tools still finish their call first (doc 17 s4).
@@ -56,8 +56,21 @@ Each stream adds its own section below. Keep edits inside your own section.
 - **KeyboardUITests: three Pinyin cases fail on this simulator.** The cases are `testPinyinComposing`, `testPlusWhileComposingKeepsTextAndOpensMenuAbove` and `testTapBlankWhileComposingCommitsAndDismisses`; the error is "pinyin keyboard was not selected". The same failure happens on the unchanged base branch on the same simulator, so it is the simulator setup and not this change. The other KeyboardUITests pass. This stream does not touch the composer.
 - **Screenshots and traces** are in `artifacts/r5/research/` (en, zh-Hans, background, live).
 
+### Review follow-ups (2026-12-04)
+
+- **Redirects.** URLSession no longer follows redirects for the web tools (`WebHTTP.session` with a refusing delegate). `web_fetch` follows them itself, at most 5 hops, and checks each `Location` (http(s), not private) before anything is sent; test `redirectsAreFollowedHopByHopAndNeverToAPrivateHost` (127.0.0.1 and 10.0.0.1 are never requested). The allow-list is not applied to hops (doc 17 s14.9 says why).
+- **Evidence after compaction.** What `web_fetch` may read comes from every session entry, not the compacted context (`fetchEvidenceSurvivesCompaction`).
+- **Pause, then a quick Resume.** A call cut by a pause is tagged (`ActiveRun.markCut`); the listener drops its marker by the tag, and the drive does not send the next request without it. Test `aQuickResumeAfterAPauseStillRepeatsTheCutCall` resumes from inside the cancelled call: the page read is repeated, nothing is lost.
+- **Byte caps.** HTML and text 1.5 MB, PDF 8 MB (also when a PDF is sent as octet-stream), and HTML stripping stops when the task is cancelled. A page cut inside a UTF-8 character is still decoded as UTF-8.
+- **Contact details.** The owner's phone, email, address and IP go out in a query or URL only when the value is in the owner's request or in this run's search results.
+- **Open versus Keep.** The Stage offers neither until the note lookup has finished (an invisible stand-in holds the place), then the button fades in; `keepRun` also refuses while the lookup is pending or when the run saved a note.
+- **403.** Only a key error marks the shared key rejected (`a403ThatIsNotAboutTheKeyLeavesTheSharedKeyAlone`).
+- **Prompt.** Runs of five spaces from a broken line join are gone; a test keeps it that way.
+- **E2E evidence.** `presence-e2e.sh` counts report notes in the `memories` table (the old `.dump` grep also counted the full-text index row, so it printed 2) and prints OK or FAIL.
+- **Jev-ready invalidation.** A router test caches the rules' decision, switches the decider to Jev, and shows the cached decision survives without `invalidate()` and becomes task, phone, `phoneUnpaired` with it (`aDecisionCachedFromTheRulesIsDroppedWhenJevBecomesReady`). The app-side hook is the one-line `onReceive` in `V4Root`.
+
 ### Open
 
-- Rules-only window: a request sent in the first seconds after a cold launch, before Jev is ready, is still kept as a note. The rules stay conservative on purpose (task below 0.8 is never started on a guess).
+- Rules-only window: a request sent in the first seconds after a cold launch, before Jev is ready, is still kept as a note. That is the likely path for a cold launch from the Action Button or voice. The rules stay conservative on purpose (task below 0.8 is never started on a guess). Not changed here: making send wait up to about 1 s for a Jev load in progress when the rules give a near-threshold task belongs with the intent and voice streams.
 - The Live Activity budget (one step update per 5 s, `PresenceCoalescer`) hides steps shorter than about 5 s. Real search and writing calls take 20-60 s, so they show.
 - The expanded island and the Lock Screen card on a real iPhone 18 Pro Max are device checks. The simulator showed the compact island and the in-app mirror (doc 17 G14).

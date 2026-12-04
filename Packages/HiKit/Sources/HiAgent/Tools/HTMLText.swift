@@ -9,7 +9,8 @@ import PDFKit
 enum HTMLText {
     struct Page: Equatable { var title: String?; var text: String }
 
-    /// nil when the content is not text (images, PDFs, archives).
+    /// nil when the content is not text (images, PDFs, archives), or when the task was cancelled while stripping (a pause or iOS suspending
+    /// the app must not wait for regular expressions over a large page).
     static func page(_ body: Data, contentType: String) -> Page? {
         let type = contentType.split(separator: ";").first.map { $0.trimmingCharacters(in: .whitespaces).lowercased() } ?? ""
         // Filings and annual reports are mostly PDFs (the live run's first source was one).
@@ -46,11 +47,19 @@ enum HTMLText {
     // MARK: charset
 
     static func decode(_ data: Data, contentType: String) -> String? {
-        if let cs = charset(in: contentType) ?? metaCharset(data), let enc = encoding(cs), let s = String(data: data, encoding: enc) { return s }
-        if let s = String(data: data, encoding: .utf8) { return s }
+        if let cs = charset(in: contentType) ?? metaCharset(data), let enc = encoding(cs), let s = string(data, enc) { return s }
+        if let s = string(data, .utf8) { return s }
         // Chinese pages without a declared charset are usually GBK / GB18030.
-        if let enc = encoding("gb18030"), let s = String(data: data, encoding: enc) { return s }
+        if let enc = encoding("gb18030"), let s = string(data, enc) { return s }
         return String(data: data, encoding: .isoLatin1)
+    }
+
+    /// A page cut at the byte cap may end inside a multi-byte character: drop up to three trailing bytes before giving up on the encoding
+    /// (otherwise a cut UTF-8 page would be read as GB18030 garbage).
+    static func string(_ data: Data, _ enc: String.Encoding) -> String? {
+        if let s = String(data: data, encoding: enc) { return s }
+        for n in 1...3 where data.count > n { if let s = String(data: data.dropLast(n), encoding: enc) { return s } }
+        return nil
     }
 
     static func charset(in contentType: String) -> String? {
@@ -91,18 +100,17 @@ enum HTMLText {
         r.stringByReplacingMatches(in: s, range: NSRange(location: 0, length: (s as NSString).length), withTemplate: t)
     }
 
-    static func extract(_ html: String) -> Page {
+    static func extract(_ html: String) -> Page? {
         var t: String?
         if let m = title.firstMatch(in: html, range: NSRange(location: 0, length: (html as NSString).length)) {
             t = tidy(entities((html as NSString).substring(with: m.range(at: 1)))).replacingOccurrences(of: "\n", with: " ")
         }
-        var s = replace(comments, in: html, with: " ")
-        s = replace(headBlock, in: s, with: " ")
-        s = replace(dropBlocks, in: s, with: " ")
-        s = replace(lineBreaks, in: s, with: "\n")
-        s = replace(listItem, in: s, with: "\n- ")
-        s = replace(cell, in: s, with: " | ")
-        s = replace(tags, in: s, with: " ")
+        var s = html
+        for (r, with) in [(comments, " "), (headBlock, " "), (dropBlocks, " "), (lineBreaks, "\n"), (listItem, "\n- "), (cell, " | "), (tags, " ")] {
+            if Task.isCancelled { return nil }
+            s = replace(r, in: s, with: with)
+        }
+        if Task.isCancelled { return nil }
         return Page(title: t.flatMap { $0.isEmpty ? nil : String($0.prefix(200)) }, text: tidy(entities(s)))
     }
 
