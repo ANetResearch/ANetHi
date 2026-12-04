@@ -120,7 +120,13 @@ extension NoteSession {
         if store.hasMoreAfter { _ = await store.window(around: now, filter: .all) }
         try? await Task.sleep(for: .milliseconds(140))
         requestScroll("bottom", anchor: .bottom, animated: true)
-        return SendReceipt(id: outcome.noteID, mode: outcome.mode, text: p.text, at: now)
+        let receipt = SendReceipt(id: outcome.noteID, mode: outcome.mode, text: p.text, at: now)
+        // Watercolor cards (doc 31 2.1): T1 note / T2 reminder, and the end of a chat conversation (T3 rule a).
+        CardWiring.session = self
+        var reminderFailed = false
+        if case .todo(.failed) = outcome.kind { reminderFailed = true }
+        CardTrigger.shared?.sent(receipt, reminderFailed: reminderFailed)
+        return receipt
     }
 
     private func restore(_ p: PreparedSend, _ o: IntentOutcome) {
@@ -187,6 +193,7 @@ extension NoteSession {
             do { try store.vault.upsert(m) } catch { model.toaster.show(V4.home("save.fail")); return }
         }
         chat.markKept(id, memoryID: mid)
+        CardWiring.live?.relinkChat(turnID: id, memoryID: mid)      // the conversation's card now belongs to the kept memory
         store.refresh(days: [now])
         HiHaptics.success()
         model.toaster.show(V4.home("toast.kept"))

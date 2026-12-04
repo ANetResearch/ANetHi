@@ -24,7 +24,8 @@ public final class Vault: @unchecked Sendable {
         guard sqlite3_open_v2(path, &db, SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX, nil) == SQLITE_OK else {
             throw VaultError.sqlite("open failed: \(path)")
         }
-        try exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON;")
+        // busy_timeout: the cards painter (`CardPainterSession`) opens its own connection to this file and may write while the app does.
+        try exec("PRAGMA journal_mode=WAL; PRAGMA foreign_keys=ON; PRAGMA busy_timeout=5000;")
         try migrate()
     }
 
@@ -53,7 +54,22 @@ public final class Vault: @unchecked Sendable {
         """)
         let current = try userVersion()
         if current < 2 { try migrateV2() }
+        try exec(Self.cardsSchema)
     }
+
+    /// Watercolor cards (doc 31 section 3.3): additive and idempotent, no `user_version` change. `turn_ids` is a JSON array (T3 only);
+    /// `image_path` is relative to `filesDirectory`; `version` grows with every new picture; `source_run` = the task run that painted it.
+    static let cardsSchema = """
+    CREATE TABLE IF NOT EXISTS cards(
+      id TEXT PRIMARY KEY, item_id TEXT NOT NULL, title TEXT NOT NULL, kind TEXT NOT NULL, palette TEXT NOT NULL,
+      scene TEXT NOT NULL, lang TEXT NOT NULL, state TEXT NOT NULL, failure TEXT, image_path TEXT,
+      version INTEGER NOT NULL DEFAULT 0, retries INTEGER NOT NULL DEFAULT 0, bytes INTEGER NOT NULL DEFAULT 0,
+      turn_ids TEXT, source_run TEXT,
+      created_at REAL NOT NULL, updated_at REAL NOT NULL, removed_at REAL);
+    CREATE INDEX IF NOT EXISTS cards_created ON cards(created_at);
+    CREATE INDEX IF NOT EXISTS cards_item ON cards(item_id);
+    CREATE INDEX IF NOT EXISTS cards_run ON cards(source_run);
+    """
 
     func userVersion() throws -> Int {
         try withLock { try select("PRAGMA user_version", []) { Int($0.int(0)) }.first ?? 0 }

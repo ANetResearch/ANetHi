@@ -39,13 +39,21 @@ intent_env() {
 }
 
 secrets() {
-  # DeepSeek key 只在开发构建里注入；不进 git（.gitignore: Config/Secrets.xcconfig）。
+  # DeepSeek key 与图像服务（Gravitex，文档 31 §3.5）只在开发构建里注入；不进 git（.gitignore: Config/Secrets.xcconfig），从不打印。
+  # ANETHI_NO_IMAGE_KEY=1（归档用）不写 GRAVITEX_API_KEY：project.yml 的归档闸门要求包里的图像密钥为空。
+  # xcconfig 把 "//" 当注释：URL 里的 "//" 写成 "/$()/"。
   local f="$HOME/.config/anethi/secrets.env"
   if [[ -f "$f" ]]; then
     # shellcheck disable=SC1090
     . "$f"
     umask 077
-    printf 'DEEPSEEK_API_KEY = %s\n' "${DEEPSEEK_API_KEY:-}" > "$ROOT/Config/Secrets.xcconfig"
+    {
+      printf 'DEEPSEEK_API_KEY = %s\n' "${DEEPSEEK_API_KEY:-}"
+      if [[ "${ANETHI_NO_IMAGE_KEY:-0}" != 1 ]]; then printf 'GRAVITEX_API_KEY = %s\n' "${GRAVITEX_API_KEY:-}"; fi
+      local url="${GRAVITEX_URL:-}"
+      printf 'GRAVITEX_URL = %s\n' "${url//\/\//\/\$()\/}"
+      printf 'GRAVITEX_IMAGE_MODEL = %s\n' "${GRAVITEX_IMAGE_MODEL:-}"
+    } > "$ROOT/Config/Secrets.xcconfig"
   else
     : > "$ROOT/Config/Secrets.xcconfig"
   fi

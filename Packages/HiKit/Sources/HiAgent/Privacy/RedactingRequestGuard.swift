@@ -10,7 +10,8 @@ import HiCore
 /// - Model output is rehydrated before it is stored or shown: text per delta, tool-call arguments at `toolcall_end`.
 public final class RedactingRequestGuard: @unchecked Sendable {
     public let session: RedactionSession
-    private let database: HarnessDatabase
+    /// nil for an ephemeral guard (doc 31 2.2): memory only, nothing persisted.
+    private let database: HarnessDatabase?
     private let sessionID: String
     private let lock = NSLock()
     private var memo: [Message: (wire: Message, version: Int)] = [:]
@@ -27,6 +28,14 @@ public final class RedactingRequestGuard: @unchecked Sendable {
         session.onNewFinding = { f in
             _ = try? db.run("INSERT OR IGNORE INTO h_redaction(session_id, placeholder, kind, original) VALUES(?,?,?,?)", [.text(sid), .text(f.placeholder), .text(f.kind.rawValue), .text(f.original)])
         }
+    }
+
+    /// Ephemeral guard for the light "consider a card" run (doc 31 section 2.2): no `HarnessDatabase`, no session id, no `onNewFinding`.
+    /// The redaction table lives in memory and is released with the run; nothing is written to `h_redaction` or anywhere else.
+    public init(ephemeral policy: SensitivePolicy, detectors: [any PrivacyDetector]) {
+        database = nil
+        sessionID = ""
+        session = RedactionSession(policy: policy, detectors: detectors, restoring: [])
     }
 
     // MARK: request side

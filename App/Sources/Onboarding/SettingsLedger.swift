@@ -9,6 +9,8 @@ enum SettingKey: String, CaseIterable {
     case language, speech, liveCaptions, smartFix, quietGreeting
     // 文档 17 §12.1：Settings > Agents（锁屏上允许一次 / 锁屏显示任务 / 手机没法继续时）
     case agentAllowOnce, agentShowTask, agentDelegation
+    // 文档 31 §3.6：Settings > Privacy 的「Paint cards」开关与图像密钥来源（账本只记来源，从不记密钥）
+    case paintCards, imageKey
 
     var title: String {
         switch self {
@@ -25,6 +27,8 @@ enum SettingKey: String, CaseIterable {
         case .agentAllowOnce: V4.pages("settings.agents.allowonce")
         case .agentShowTask: V4.pages("settings.agents.showtask")
         case .agentDelegation: V4.pages("settings.agents.delegation")
+        case .paintCards: V4.pages("set.paint")
+        case .imageKey: V4.pages("set.paint.key")
         }
     }
 
@@ -42,6 +46,8 @@ enum SettingKey: String, CaseIterable {
         case .agentAllowOnce: ["on", "off"]
         case .agentShowTask: ["off", "on"]
         case .agentDelegation: ["never", "ask"]
+        case .paintCards: ["on", "off"]
+        case .imageKey: ["builtIn", "own"]
         }
     }
 
@@ -65,6 +71,10 @@ enum SettingKey: String, CaseIterable {
         case (.agentAllowOnce, "off"), (.agentShowTask, "off"): V3.strip("val.off")
         case (.agentDelegation, "never"): V4.pages("settings.agents.delegation.never")
         case (.agentDelegation, "ask"): V4.pages("settings.agents.delegation.ask")
+        case (.paintCards, "on"): V3.strip("val.on")
+        case (.paintCards, "off"): V3.strip("val.off")
+        case (.imageKey, "builtIn"): V4.pages("set.paint.key.builtin")
+        case (.imageKey, "own"): V4.pages("set.paint.key.own")
         default: v
         }
     }
@@ -110,11 +120,13 @@ final class SettingsLedger {
         case .agentAllowOnce: return PresenceSettings.shared.allowOnceFromLockScreen ? "on" : "off"
         case .agentShowTask: return PresenceSettings.shared.showTaskOnLockScreen ? "on" : "off"
         case .agentDelegation: return PresenceSettings.shared.delegation == .ask ? "ask" : "never"
+        case .paintCards: return CardSettings.paintCards ? "on" : "off"
+        case .imageKey: return CardKey.shared.source
         default: break
         }
         guard let s = model?.settings else { return key.values[0] }
         switch key {
-        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation: return key.values[0]
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation, .paintCards, .imageKey: return key.values[0]
         case .cloudAsk: switch s.modelSource { case .builtIn: return "on"; case .custom: return "own"; case .local: return "off" }
         case .sensitive: return s.allowSensitive ? "on" : "off"
         case .enterKey: return s.enterKeySaves ? "save" : "newline"
@@ -134,6 +146,14 @@ final class SettingsLedger {
         case .agentAllowOnce: PresenceSettings.shared.allowOnceFromLockScreen = value == "on"; PresenceBridge.shared.settingsChanged(); return
         case .agentShowTask: PresenceSettings.shared.showTaskOnLockScreen = value == "on"; PresenceBridge.shared.settingsChanged(); return
         case .agentDelegation: PresenceSettings.shared.delegation = value == "ask" ? .ask : .never; return
+        case .paintCards:
+            CardSettings.paintCards = value == "on"
+            CardWiring.live?.paintSwitchChanged(on: value == "on")
+            return
+        case .imageKey:
+            // Only "back to the built-in key" can be applied; an own key comes from the key drawer (`recordImageKeyReplaced`).
+            if value == "builtIn" { CardKey.shared.useBuiltIn(); CardWiring.live?.reload() }
+            return
         default: break
         }
         guard let model else { return }
@@ -144,7 +164,7 @@ final class SettingsLedger {
         case .enterKey: s.enterKeySaves = value == "save"
         case .launch: s.launchToKeyboard = value == "keyboard"
         case .marginPlus: s.marginPlus = value == "on"
-        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation: break
+        case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation, .paintCards, .imageKey: break
         }
         if key == .cloudAsk || key == .sensitive { model.rebuildBrain() }
     }
@@ -159,9 +179,16 @@ final class SettingsLedger {
         return (store ?? model.noteStore).recordSetting(key: key.rawValue, from: from, to: value)
     }
 
+    /// The key drawer saved an own key (doc 31 3.5): the SETTING entry says "key replaced" (source builtIn -> own), never the value.
+    @discardableResult
+    func recordImageKeyReplaced(from: String, in store: NoteStore? = nil) -> String? {
+        guard let model else { return nil }
+        return (store ?? model.noteStore).recordSetting(key: SettingKey.imageKey.rawValue, from: from, to: "own")
+    }
+
     /// 撤销一条 SETTING：当前值仍是该条写入的值才反向写回（之后又被改过则不动）。
     func undo(eventID: String, key rawKey: String, from: String, to: String, in store: NoteStore? = nil) {
-        guard let model, let key = SettingKey(rawValue: rawKey), current(key) == to else { return }
+        guard let model, let key = SettingKey(rawValue: rawKey), current(key) == to, canUndo(key: rawKey, to: to, undone: false) else { return }
         apply(key, from)
         (store ?? model.noteStore).markSettingUndone(eventID)
     }
@@ -169,6 +196,7 @@ final class SettingsLedger {
     /// 该条是否还能撤销。
     func canUndo(key rawKey: String, to: String, undone: Bool) -> Bool {
         guard !undone, let key = SettingKey(rawValue: rawKey) else { return false }
+        if key == .imageKey && to == "builtIn" { return false }       // the own key was deleted: nothing to go back to
         return current(key) == to
     }
 }

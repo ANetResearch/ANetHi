@@ -18,7 +18,16 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
         }
         #endif
         PushCenter.shared.appLaunched()
+        // Watercolor cards (doc 31 3.2): the painter's background session reconnects before any UI, also on a background relaunch.
+        CardPainterSession.shared.activate()
         return true
+    }
+
+    /// A card finished painting while the app was not running: the painter completes it without UI, then calls `completionHandler`.
+    func application(_ application: UIApplication, handleEventsForBackgroundURLSession identifier: String, completionHandler: @escaping () -> Void) {
+        guard identifier == CardPainterSession.identifier else { completionHandler(); return }
+        nonisolated(unsafe) let done = completionHandler
+        CardPainterSession.shared.attach { done() }
     }
 
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {

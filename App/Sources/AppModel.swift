@@ -97,6 +97,8 @@ final class AppModel {
             privacy.unload()
         }
         reload()
+        // Watercolor cards (doc 31): the live store, set as `CardStores.shared.current` only if nothing (a Debug fixture) set it first.
+        CardWiring.start(model: self)
         #if DEBUG
         applyDebugLaunchArguments()
         #endif

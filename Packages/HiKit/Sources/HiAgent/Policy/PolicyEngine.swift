@@ -24,12 +24,16 @@ public struct ApprovalSpec: Sendable, Equatable {
 /// The single decision point (Doc12 s10.1). Visibility is enforced twice: absent from the tool array below `minTrust`, and refused here.
 public enum PolicyEngine {
     public static let selfParking: Set<String> = ["request_approval"]
+    /// Tools the owner consented to in Settings (doc 31 2.3): `paint_card` sends only a validated scene, and the tool is absent from the
+    /// tool array when the Paint cards switch is off. Checked before the `openWorld` branch; Locked Hi still blocks (that branch runs first).
+    public static let ownerConsented: Set<String> = ["paint_card"]
 
     public static func authorize(tool: some HiTool, args: JSONObject, effectiveTrust: TrustLevel, tainted: Bool, locked: Bool) -> PolicyVerdict {
         let ann = tool.annotations
         if locked { return tool.minTrust == .lookOnly && ann.readOnly ? .allow : .block(reason: "Hi is locked") }
         if effectiveTrust < tool.minTrust { return .block(reason: "Tool \(tool.name) not found") }
         if selfParking.contains(tool.name) { return .allow }
+        if ownerConsented.contains(tool.name) { return .allow }
         if ann.readOnly { return .allow }
         if ann.openWorld {
             return .needsApproval(ApprovalSpec(summary: "Allow Hi to \(HiToolSet.phrase(for: tool.name))", category: "send", reason: tainted ? "Started by content from another party" : "Sends data off this phone"))

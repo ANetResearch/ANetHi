@@ -154,10 +154,9 @@ private func pinObserver<T: ApprovalDecisionObserver>(_: T.Type) {
     let _: KeyPath<T, CardAvailability> = \T.availability
     let _: KeyPath<T, Bool> = \T.needsPrivacyNote
     let _: KeyPath<T, Bool> = \T.canPaint
-    let _: (T) -> (String) -> Void = T.paintAgain
-    let _: (T) -> (String) -> Void = T.remove
-    let _: (T) -> (String) -> Void = T.restore
-    let _: (T) -> () -> Void = T.privacyNoteShown
+    // Labels and arity (unapplied references to main-actor methods are not sendable, so they are called in a closure).
+    let calls: @MainActor (T) -> Void = { s in s.paintAgain("card_x"); s.remove("card_x"); s.restore("card_x"); s.privacyNoteShown() }
+    _ = calls
 }
 
 @MainActor @Observable private final class PinCardStore: CardStore {

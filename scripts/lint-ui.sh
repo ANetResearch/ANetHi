@@ -29,7 +29,7 @@ ALLOW_FILES=(
   "App/Sources/Home/LogoMark.swift"
 )
 
-A_DIRS=(App/Sources/Home App/Sources/Menu App/Sources/Pages)
+A_DIRS=(App/Sources/Home App/Sources/Menu App/Sources/Pages App/Sources/Cards)
 B_DIRS=(Packages/HiDesign/Sources/HiDesign/Components Packages/HiDesign/Sources/HiDesign/Charts Packages/HiDesign/Sources/HiDesign/Motion)
 
 A_RULES=(

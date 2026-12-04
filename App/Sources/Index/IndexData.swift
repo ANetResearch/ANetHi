@@ -17,6 +17,8 @@ final class IndexStats {
         // 今日外发：今天问过、且走了云端模型的问答（本机检索的 `local` 不算）。
         let start = Calendar.current.startOfDay(for: Date())
         sentToday = ((try? model.vault.asks(from: start)) ?? []).filter { !$0.model.isEmpty && $0.state != .local && $0.state != .searching }.count
+        // Plus the cards' consider requests sent today (doc 31 3.6): `cards.sent.<yyyy-MM-dd>`.
+        sentToday += CardVault(vault: model.vault).sent(on: CardPolicy.dayKey(Date(), calendar: .autoupdatingCurrent))
         if let dir = try? HiPaths.vaultDirectory() {
             Task.detached(priority: .utility) {
                 let n = Self.directorySize(dir)

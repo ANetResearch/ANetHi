@@ -23,14 +23,22 @@ public enum HiKernelFactory {
 
     /// `auth` reads the user's LLM settings on each request (never cached, never logged).
     public static func make(directory: URL, vault: Vault, host: any HiHost, auth: @escaping GatewayAuth, transport: @escaping HTTPTransport = DeepSeekProvider.urlSessionTransport(),
-                            configuration: Configuration = .init(), privacy: @escaping @Sendable () -> PrivacyInputs = { PrivacyInputs() }, clock: @escaping @Sendable () -> Date = { Date() }) throws -> HarnessKernel {
+                            configuration: Configuration = .init(), privacy: @escaping @Sendable () -> PrivacyInputs = { PrivacyInputs() }, clock: @escaping @Sendable () -> Date = { Date() },
+                            cards: (any CardPainting)? = nil) throws -> HarnessKernel {
         let database = try HarnessDatabase(url: directory.appendingPathComponent("harness.sqlite"))
         let signals = SignalStore(database: database, clock: clock)
         let wakes = WakeScheduler(database: database, clock: clock)
         let provider = DeepSeekProvider(auth: auth, transport: transport)
         let cfg = configuration
         let guards = GuardCache()
-        @Sendable func env(_ ctx: RunContext) -> HiToolEnv { HiToolEnv(vault: vault, host: host, signals: signals, wakes: wakes, clock: clock, run: ctx, sendTaskReplaySafe: cfg.sendTaskReplaySafe) }
+        @Sendable func env(_ ctx: RunContext) -> HiToolEnv {
+            var e = HiToolEnv(vault: vault, host: host, signals: signals, wakes: wakes, clock: clock, run: ctx, sendTaskReplaySafe: cfg.sendTaskReplaySafe)
+            // Cards (doc 31 2.5): the painter, the run's redaction originals (read at call time from its guard) and the app language.
+            e.cards = (cards?.isEnabled ?? false) ? cards : nil
+            e.redactionOriginals = { guards.existing(ctx)?.guardValue?.session.snapshot.map(\.original) ?? [] }
+            e.cardLanguage = { (cfg.promptEnvironment?().languageTag ?? "en").hasPrefix("zh") ? "zh-Hans" : "en" }
+            return e
+        }
         let services = KernelServices(
             tools: { ctx in HiToolSet.make(env(ctx)) },
             gate: { ctx in
@@ -52,6 +60,15 @@ public enum HiKernelFactory {
         kc.thinking = cfg.thinking
         kc.promptEnvironment = cfg.promptEnvironment
         return HarnessKernel(database: database, services: services, config: kc, clock: clock)
+    }
+
+    /// The light consider run's stream (doc 31 2.2): the same DeepSeek provider, behind an **ephemeral** guard (memory only; nothing is
+    /// written to `h_redaction`). The caller passes `guard.session.snapshot` originals to `paint_card`'s validation (2.4 rule 7).
+    public static func lightStream(auth: @escaping GatewayAuth, transport: @escaping HTTPTransport, privacy: @Sendable () -> PrivacyInputs) -> (stream: StreamFn, guard: RedactingRequestGuard) {
+        let p = privacy()
+        let g = RedactingRequestGuard(ephemeral: p.policy, detectors: p.detectors)
+        let provider = DeepSeekProvider(auth: auth, transport: transport)
+        return (g.streamFn { m, t, o in await provider.stream(model: m, transcript: t, options: o) }, g)
     }
 
     static func effective(_ ctx: RunContext, host: any HiHost) async -> TrustLevel {
@@ -82,6 +99,8 @@ public enum HiKernelFactory {
             }
         }
         func release(_ ctx: RunContext) { lock.withLock { boxes[ctx.runID] = nil } }
+        /// The run's current guard, without building one.
+        func existing(_ ctx: RunContext) -> GuardBox? { lock.withLock { boxes[ctx.runID] } }
     }
 
     static func guardedStream(_ guardBox: GuardBox, provider: DeepSeekProvider) -> StreamFn {

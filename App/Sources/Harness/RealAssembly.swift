@@ -74,7 +74,8 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
                     let hub = HarnessHost.shared.kernelHub()
                     return try? HiKernelFactory.make(directory: HiPaths.harnessDirectory(), vault: hub.vault, host: CommandHubHost(hub: hub),
                                                      auth: HarnessHost.gatewayAuth, transport: HarnessHost.modelTransport,
-                                                     configuration: HarnessHost.kernelConfiguration, privacy: HarnessHost.privacyProvider)
+                                                     configuration: HarnessHost.kernelConfiguration, privacy: HarnessHost.privacyProvider,
+                                                     cards: CardWiring.live)       // `paint_card` in the owner's task runs (doc 31 2.5)
                 }
                 guard let k = made else { return nil }
                 lock.withLock {
@@ -117,6 +118,13 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
         guard let k = await ensure() else { return [] }
         let all = (try? k.journal.runs(states: [.running, .parked, .done, .failed])) ?? []
         return Array(all.filter { $0.origin == .user }.sorted { $0.startedAt > $1.startedAt }.prefix(limit))
+    }
+
+    /// Memories a run saved with `capture_note` (their ids derive from the call's idempotency key): the T4 duplicate rule (doc 31 2.1).
+    func createdMemories(run: HarnessRunID) async -> [String] {
+        guard let k = lock.withLock({ kernel }) else { return [] }
+        let rows = (try? k.journal.toolCalls(run: run.raw)) ?? []
+        return rows.filter { $0.name == "capture_note" }.map { "mem_" + HiToolSet.suffix($0.idemKey) }
     }
 
     /// Delivers the owner's answer to the run's open `ask` (the question the run card shows). False when the run is not waiting on one.

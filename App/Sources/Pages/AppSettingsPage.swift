@@ -25,6 +25,12 @@ struct AppSettingsPage: View {
     @State private var deletedOpen = false
     @State private var purging: MemoryItem?
     @State private var node = NodeModel.shared
+    // Watercolor cards (doc 31 3.6): the key drawer and "Remove all cards".
+    @State private var keyDrawer = false
+    @State private var keyDraft = ""
+    @State private var keyFieldID = UUID()
+    @State private var keyPasteCount: Int?
+    @State private var removingCards = false
     @Environment(\.dynamicTypeSize) private var dts
 
     private var perms: PermissionCoordinator { .shared }
@@ -54,6 +60,14 @@ struct AppSettingsPage: View {
             .scrollIndicators(.hidden)
             #if DEBUG
             .task {
+                // `-HiScrollTo settings-cards` (with `-HiScene page-settings`): the Paint cards rows; `-HiCardKeyDrawer` opens the key drawer.
+                let args = ProcessInfo.processInfo.arguments
+                if let i = args.firstIndex(of: "-HiScrollTo"), i + 1 < args.count {
+                    try? await Task.sleep(for: .milliseconds(500))
+                    proxy.scrollTo(args[i + 1], anchor: .top)
+                    if args.contains("-HiCardKeyDrawer") { keyDrawer = true }
+                    return
+                }
                 guard let scene = DebugScenes.launch.scene, scene.hasPrefix("settings-network") || scene == "settings-agents" else { return }
                 try? await Task.sleep(for: .milliseconds(500))
                 proxy.scrollTo(scene == "settings-agents" ? "settings-agents" : "settings-network", anchor: .top)
@@ -75,6 +89,15 @@ struct AppSettingsPage: View {
                 if let m = purging { stats.deleteForever(m, model: session.model) }
                 purging = nil
             })
+        .shAlertDialog(
+            isPresented: $removingCards,
+            title: V4.pages("set.cards.removeAll.q"), description: V4.pages("set.cards.removeAll.d"), cancel: V4.pages("common.cancel"),
+            action: ShAlertAction(V4.pages("set.cards.removeAll.ok"), role: .destructive) {
+                CardWiring.live?.removeAll()
+                HiHaptics.success()
+                Task { await storage.load(session) }
+            })
+        .shDrawer(isPresented: $keyDrawer, detents: .medium) { keyDrawerContent }
     }
 
     // MARK: 账本：写 SETTING 事件 + Toast `Saved · Undo`
@@ -201,6 +224,8 @@ struct AppSettingsPage: View {
             ShSeparator()
             SettingsSwitch(label: V4.pages("set.sensitive"), description: V4.pages("set.sensitive.d"), isOn: flag(.sensitive))
             ShSeparator()
+            paintCards.id("settings-cards")
+            ShSeparator()
             SettingsRow(V4.pages("set.ondevice")) { SettingsValue(privacyState) }
             ShSeparator()
             SettingsRow(V4.pages("set.sentToday")) {
@@ -234,6 +259,95 @@ struct AppSettingsPage: View {
         }
         .padding(.vertical, 12)
         .onChange(of: s.llmConfig) { _, _ in session.model.rebuildBrain() }
+    }
+
+    // MARK: Paint cards (doc 31 3.6). The key's value is never displayed, pre-filled or logged.
+
+    @ViewBuilder private var paintCards: some View {
+        let _ = rev
+        SettingsSwitch(label: V4.pages("set.paint"), description: paintLine, isOn: flag(.paintCards))
+            .accessibilityIdentifier("settings.paintCards")
+        ShSeparator()
+        VStack(alignment: .leading, spacing: 4) {
+            SettingsRow(V4.pages("set.paint.key")) { SettingsValue(keyStatusText).accessibilityIdentifier("settings.imageKey.status") }
+            HStack(spacing: 8) {
+                Spacer(minLength: 0)
+                if CardKey.shared.source == "own" {
+                    ShButton(V4.pages("set.paint.key.reset"), variant: .outline, size: .sm) {
+                        // No Undo: the own key is deleted, there is nothing to go back to. The ledger records the source only.
+                        set(.imageKey, to: "builtIn", toast: false)
+                        CardWiring.live?.reload()
+                        session.model.toaster.show(V4.pages("toast.saved"))
+                    }
+                    .accessibilityIdentifier("settings.imageKey.reset")
+                }
+                ShButton(V4.pages("set.paint.key.replace"), variant: .outline, size: .sm) { keyDraft = ""; keyFieldID = UUID(); keyPasteCount = nil; keyDrawer = true }
+                    .accessibilityIdentifier("settings.imageKey.replace")
+            }
+            .padding(.bottom, 8)
+        }
+    }
+
+    /// The statement, or (when cards cannot work) the reason. The switch keeps its own value.
+    private var paintLine: String {
+        guard value(.paintCards) == "on", let a = CardWiring.live?.computeAvailability() else { return V4.pages("set.paint.d") }
+        switch a {
+        case .needsCloud: return V4.pages("set.paint.needsCloud")
+        case .noKey: return V4.pages("set.paint.nokey")
+        case .keyRejected: return V4.pages("set.paint.rejected")
+        default: return V4.pages("set.paint.d")
+        }
+    }
+
+    private var keyStatusText: String {
+        switch CardKey.shared.status {
+        case .builtIn: V4.pages("set.paint.key.builtin")
+        case .own: V4.pages("set.paint.key.own")
+        case .none: V4.pages("set.paint.key.none")
+        case .rejected: V4.pages("set.paint.rejected")
+        }
+    }
+
+    private var keyDrawerContent: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(V4.pages("set.paint.key.title"))
+                ShDrawerDescription(V4.pages("set.paint.key.d"))
+            }
+            ShField(V4.pages("set.paint.key")) {
+                ShInput(V4.pages("set.paint.key.placeholder"), text: $keyDraft, secure: true)
+                    .id(keyFieldID)
+                    .accessibilityIdentifier("settings.imageKey.field")
+            }
+            .padding(.horizontal, 16)
+            .onChange(of: keyDraft) { old, new in
+                // A paste arrives as many characters at once: remember the pasteboard's change count (its content is never read).
+                if new.count - old.count > 1 { keyPasteCount = UIPasteboard.general.changeCount }
+            }
+            ShDrawerFooter {
+                ShButton(V4.pages("set.paint.key.save")) { saveKey() }
+                    .disabled(keyDraft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+                    .accessibilityIdentifier("settings.imageKey.save")
+            }
+        }
+    }
+
+    private func saveKey() {
+        let from = CardKey.shared.source
+        CardKey.shared.replace(with: keyDraft)
+        // Clear the field and drop its undo buffer (a new field); clear the pasteboard only if it still holds what was pasted.
+        keyDraft = ""
+        keyFieldID = UUID()
+        if let c = keyPasteCount, UIPasteboard.general.changeCount == c { UIPasteboard.general.items = [] }
+        keyPasteCount = nil
+        keyDrawer = false
+        ledger.model = session.model
+        ledger.recordImageKeyReplaced(from: from, in: session.store)
+        session.refreshToday()
+        CardWiring.live?.reload()
+        rev += 1
+        HiHaptics.success()
+        session.model.toaster.show(V4.pages("set.paint.key.saved"))
     }
 
     private func runTest() async {
@@ -346,6 +460,11 @@ struct AppSettingsPage: View {
             SettingsGroup(V4.pages("settings.storage")) {
                 SettingsRow(V4.pages("set.backup")) { SettingsValue(V4.pages("set.backup.none")) }
                 ShSeparator()
+                SettingsRow(V4.pages("storage.cards")) {
+                    ShButton(V4.pages("set.cards.removeAll"), variant: .outline, size: .sm) { removingCards = true }
+                        .accessibilityIdentifier("settings.cards.removeAll")
+                }
+                ShSeparator()
                 deleted
             }
         }
@@ -425,6 +544,15 @@ struct AppSettingsPage: View {
                 ShTableRow([V4.pages("dev.scene"), DebugScenes.launch.scene ?? "–"])
                 ShTableRow([V4.pages("dev.paired"), session.isPaired ? "1" : "0"])
                 ShTableRow([V4.pages("dev.notes"), "\(session.entries.count)"])
+                ShTableRow([V4.pages("dev.cards"), "\(CardWiring.live?.attemptsToday ?? 0)/\(CardPolicy.dailyCap)"])
+            }
+            ShSeparator()
+            SettingsRow(V4.pages("dev.cards.consider")) {
+                ShButton(V4.pages("dev.cards.run"), variant: .outline, size: .sm) {
+                    let notes = (try? session.store.vault.recent(limit: 30)) ?? []
+                    if let m = notes.first(where: { $0.entry != .agent && !($0.userText ?? "").isEmpty }) { CardTrigger.shared?.considerNow(itemID: m.id) }
+                }
+                .accessibilityIdentifier("settings.dev.considerLastNote")
             }
         }
     }
@@ -460,8 +588,10 @@ final class PageStorageModel {
             }
             return (a, p, s, t)
         }.value
+        let cardBytes = await Task.detached { CardVault(vault: vault).totalBytes() }.value
         parts = [(V4.pages("storage.audio"), sizes.audio), (V4.pages("storage.photos"), sizes.photos),
-                 (V4.pages("storage.screens"), sizes.screens), (V4.pages("storage.text"), sizes.text)].filter { $0.1 > 0 }
+                 (V4.pages("storage.screens"), sizes.screens), (V4.pages("storage.text"), sizes.text),
+                 (V4.pages("storage.cards"), cardBytes)].filter { $0.1 > 0 }
         total = parts.reduce(0) { $0 + $1.1 }
         let maxMB = max(1, rows.map(\.value).max() ?? 1)
         unitMB = [1, 2, 5, 10, 20, 50, 100, 200, 500, 1000].first { (maxMB + $0 - 1) / $0 <= 20 } ?? 1000

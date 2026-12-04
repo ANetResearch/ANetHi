@@ -91,6 +91,24 @@ targets:
           APS_ENVIRONMENT: development
         Release:
           APS_ENVIRONMENT: production
+          # Debug-only card fixtures and the smiley pixel draft never ship (doc 31 3.4 / 4.1).
+          EXCLUDED_SOURCE_FILE_NAMES: "card-fixture-* smiley-pixel16*"
+    postBuildScripts:
+      # Doc 31 3.5 release gate: an archive (ACTION=install) fails unless HiGravitexKey is empty or an unexpanded "$(" value.
+      # Archives are built with ANETHI_NO_IMAGE_KEY=1. The value is never printed.
+      - name: Image key archive gate
+        basedOnDependencyAnalysis: false
+        showEnvVars: false        # the build log must never list the build settings (they include the key)
+        inputFiles:
+          - $(TARGET_BUILD_DIR)/$(INFOPLIST_PATH)
+        script: |
+          if [ "${ACTION}" = "install" ]; then
+            v=$(/usr/libexec/PlistBuddy -c "Print :HiGravitexKey" "${TARGET_BUILD_DIR}/${INFOPLIST_PATH}" 2>/dev/null || true)
+            case "$v" in
+              ""|'$('*) echo "image key gate: ok" ;;
+              *) echo "error: image key gate: HiGravitexKey is set in an archive build (build with ANETHI_NO_IMAGE_KEY=1)"; exit 1 ;;
+            esac
+          fi
     info:
       path: App/Info.plist
       properties:
@@ -118,6 +136,11 @@ targets:
         NSFaceIDUsageDescription: ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own.
         NSScreenCaptureUsageDescription: "Show & Tell: records the screen you're viewing and what you say, to hand your intent to the Agent."
         HiDeepSeekKey: $(DEEPSEEK_API_KEY)
+        # Watercolor cards (doc 31 3.5): image service key, URL and model from the gitignored Config/Secrets.xcconfig. Read only in
+        # App/Sources/Cards/CardKey.swift (scripts/lint-keys.sh). Before a public release the image call moves behind our relay.
+        HiGravitexKey: $(GRAVITEX_API_KEY)
+        HiGravitexURL: $(GRAVITEX_URL)
+        HiGravitexModel: $(GRAVITEX_IMAGE_MODEL)
         HiKeychainGroup: $(AppIdentifierPrefix)chat.anet.hi.shared      # ANetNotify.NotifyShared.accessGroup()
         CFBundleURLTypes:
           - CFBundleURLName: chat.anet.hi

@@ -70,7 +70,9 @@ newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell
            "App/Sources/Strip", "App/Sources/Session", "App/Sources/Debug", "Packages/HiKit/Sources/HiCore/Conversation",
            # UX v4
            "App/Sources/Home", "App/Sources/Menu", "App/Sources/Pages", "App/Sources/Harness", "Packages/HiKit/Sources/HiCore/Stage", "Packages/HiKit/Sources/HiCore/Menu",
-           "Packages/HiDesign/Sources/HiDesign/Components", "Packages/HiDesign/Sources/HiDesign/Charts", "Packages/HiDesign/Sources/HiDesign/Motion"]
+           "Packages/HiDesign/Sources/HiDesign/Components", "Packages/HiDesign/Sources/HiDesign/Charts", "Packages/HiDesign/Sources/HiDesign/Motion",
+           # 文档 31：水彩卡片
+           "App/Sources/Cards", "Packages/HiKit/Sources/HiCore/Cards"]
 files = [f for d in newdirs for f in glob.glob(d + "/**/*.swift", recursive=True)]
 bans = [(r"Locale\.current\b", "Locale.current (use .hi)"), (r"systemName:|systemImage:|Image\(systemName", "SF Symbol"),
         (r"AppleLanguages", "AppleLanguages write"), (r"NSLocalizedString", "NSLocalizedString")]
