@@ -25,7 +25,8 @@ final class CardKeyDrawerUITests: XCTestCase {
         app = XCUIApplication()
         app.launchArguments = ["-HiScene", "page-settings", "-HiLang", lang, "-HiScrollTo", "settings-cards"] + extra
         app.launch()
-        XCTAssertTrue(replace.waitForExistence(timeout: 20), "the image key row")
+        // 60 s: the first launch on a cold simulator also compiles the intent model (two zh runs missed 20 s).
+        XCTAssertTrue(replace.waitForExistence(timeout: 60), "the image key row")
         sleep(1)
     }
 
