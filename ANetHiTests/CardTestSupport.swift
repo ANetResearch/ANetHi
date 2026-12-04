@@ -20,6 +20,10 @@ nonisolated final class FakeTransfer: CardTransfer, @unchecked Sendable {
     private var _downloads: [String] = []
     private var _cancelled: [String] = []
     var live: [String] = []
+    /// When set, `liveCardIDs` holds its answer until `answerLive()` (the real one answers later, on the delegate queue).
+    var holdLive = false
+    private var held: [@Sendable ([String]) -> Void] = []
+    func answerLive() { let h = lock.withLock { defer { held = [] }; return held }; for d in h { d(live) } }
     var uploads: [Upload] { lock.withLock { _uploads } }
     var downloads: [String] { lock.withLock { _downloads } }
     var cancelled: [String] { lock.withLock { _cancelled } }
@@ -32,7 +36,9 @@ nonisolated final class FakeTransfer: CardTransfer, @unchecked Sendable {
     func download(_ request: URLRequest, cardID: String) { lock.withLock { _downloads.append(cardID) } }
     func cancel(cardID: String) { lock.withLock { _cancelled.append(cardID) } }
     func cancelAll() { lock.withLock { _cancelled.append("*") } }
-    func liveCardIDs(_ done: @escaping @Sendable ([String]) -> Void) { done(live) }
+    func liveCardIDs(_ done: @escaping @Sendable ([String]) -> Void) {
+        if holdLive { lock.withLock { held.append(done) } } else { done(live) }
+    }
 }
 
 nonisolated enum CardTestFixtures {

@@ -74,6 +74,24 @@ import Testing
         #expect(cards.today(now: t0).count == 2)
     }
 
+    /// A paint that ends without a new picture: a first paint is `failed`; Paint again goes back to `ready` with the old picture.
+    @Test func endPaintingKeepsAnEarlierPicture() throws {
+        try cards.insert(row("card_f", item: "mem_f", at: t0))
+        try cards.endPainting("card_f", failure: .server)
+        #expect(cards.row("card_f")?.state == .failed && cards.row("card_f")?.failure == .server)
+        try cards.insert(row("card_g", item: "mem_g", at: t0))
+        let u = try cards.storeImage("card_g", data: Data([1, 2, 3]), fileExtension: "heic", now: t0)
+        try cards.beginRepaint("card_g")
+        try cards.endPainting("card_g", failure: .offline)
+        let g = try #require(cards.row("card_g"))
+        #expect(g.state == .ready && g.failure == .offline && g.version == 1 && cards.imageURL(g) == u)
+        // Removed during the repaint, then Undo: ready with its picture.
+        try cards.beginRepaint("card_g")
+        try cards.remove("card_g")
+        #expect(try cards.restore("card_g")?.state == .ready)
+        #expect(cards.today(now: t0).first { $0.id == "card_g" }?.imageURL == u)
+    }
+
     @Test func softDeletedItemHidesItsCard() throws {
         try vault.upsert(MemoryItem(id: "mem_s", kind: .text, entry: .hiInput, userText: "A quiet thought"))
         try cards.insert(row("card_s", item: "mem_s", at: t0))

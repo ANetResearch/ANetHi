@@ -18,6 +18,13 @@ import HiIntent
         var saved: [String: CardVault.Pending] = [:]
     }
 
+    /// One `beginBackgroundTask` stand-in: the test fires the expiration.
+    final class FakeBackground: CardBackgroundTime {
+        var expiration: (@MainActor () -> Void)?
+        func begin(expiration: @escaping @MainActor () -> Void) -> Int? { self.expiration = expiration; return 1 }
+        func end(_ token: Int) {}
+    }
+
     func trigger(_ w: World, active: Bool = true) -> CardTrigger {
         var env = CardTrigger.Environment()
         env.now = { w.clock.now }
@@ -200,4 +207,31 @@ import HiIntent
         w.clock.advance(4); t.pump(); await settle(t)
         #expect(w.considered.isEmpty)
     }
+
+    /// Review fix: a consider run whose background time expires after its request went out is still counted in "Sent today"; the
+    /// moment goes back to pending and its second request is counted too.
+    @Test func expiredRunStillCountsTheSentRequest() async {
+        let w = World(); let t = trigger(w)
+        let bg = FakeBackground()
+        t.env.background = bg
+        t.env.consider = { m in
+            w.considered.append(m)
+            if w.considered.count == 1 {
+                for _ in 0..<300 where !Task.isCancelled { try? await Task.sleep(for: .milliseconds(10)) }
+            }
+            return CardConsider.Result(outcome: .skip, sentRequest: true, calls: 0, turns: 1)
+        }
+        note(t, w, "mem_x", reflection)
+        w.clock.advance(9); t.pump()
+        for _ in 0..<50 where w.considered.isEmpty { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(w.considered.count == 1)
+        bg.expiration?()
+        #expect(t.inFlight == nil && t.pending.count == 1, "back to pending")
+        for _ in 0..<50 where w.sent == 0 { try? await Task.sleep(for: .milliseconds(10)) }
+        #expect(w.sent == 1, "the expired run's request is counted")
+        t.pump(); await settle(t)
+        #expect(w.considered.count == 2)
+        #expect(w.sent == 2)
+    }
 }
+

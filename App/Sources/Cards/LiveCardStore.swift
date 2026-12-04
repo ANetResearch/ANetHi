@@ -116,7 +116,9 @@ final class LiveCardStore: CardStore, CardPainting {
     // MARK: CardStore
 
     func paintAgain(_ id: String) {
-        guard computeAvailability() == .ready, let r = cards.row(id), r.state != .painting, r.removedAt == nil else { return }
+        // D10 too: Paint again never makes a fourth painting card (the menu item stays enabled; the action does nothing).
+        guard computeAvailability() == .ready, cards.paintingCount() < CardPolicy.maxPainting,
+              let r = cards.row(id), r.state != .painting, r.removedAt == nil else { return }
         do {
             try cards.beginRepaint(id, now: now())
             try cards.incrementAttempts(on: dayKey)
@@ -145,11 +147,12 @@ final class LiveCardStore: CardStore, CardPainting {
 
     // MARK: Settings and lifecycle hooks
 
-    /// The Paint cards switch went off: every painting card becomes `failed` (cancelled) and its task is cancelled.
+    /// The Paint cards switch went off: every painting card's task is cancelled; the card becomes `failed` (cancelled), or `ready` with
+    /// its earlier picture when it was being painted again.
     func paintSwitchChanged(on: Bool) {
         if !on {
             handoff.cancelAll()
-            for r in cards.paintingRows() { try? cards.setState(r.id, .failed, failure: .cancelled, now: now()) }
+            for r in cards.paintingRows() { try? cards.endPainting(r.id, failure: .cancelled, now: now()) }
         }
         reload()
     }

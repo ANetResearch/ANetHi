@@ -98,6 +98,8 @@ struct AppSettingsPage: View {
                 Task { await storage.load(session) }
             })
         .shDrawer(isPresented: $keyDrawer, detents: .medium) { keyDrawerContent }
+        // Closed any way (Save, swipe, tap outside): nothing pasted stays in the field, its undo buffer or the pasteboard.
+        .onChange(of: keyDrawer) { _, open in if !open { clearKeyDraft() } }
     }
 
     // MARK: 账本：写 SETTING 事件 + Toast `Saved · Undo`
@@ -284,7 +286,7 @@ struct AppSettingsPage: View {
                 }
             }
         }
-        .accessibilityIdentifier("settings.imageKey")
+        // No identifier on the row itself: a container's identifier would replace its buttons' own (CardKeyDrawerUITests finds them).
     }
 
     /// The statement, or (when cards cannot work) the reason. The switch keeps its own value.
@@ -331,14 +333,18 @@ struct AppSettingsPage: View {
         }
     }
 
-    private func saveKey() {
-        let from = CardKey.shared.source
-        CardKey.shared.replace(with: keyDraft)
-        // Clear the field and drop its undo buffer (a new field); clear the pasteboard only if it still holds what was pasted.
+    /// Clears the field and drops its undo buffer (a new field); clears the pasteboard only if it still holds what was pasted.
+    private func clearKeyDraft() {
         keyDraft = ""
         keyFieldID = UUID()
         if let c = keyPasteCount, UIPasteboard.general.changeCount == c { UIPasteboard.general.items = [] }
         keyPasteCount = nil
+    }
+
+    private func saveKey() {
+        let from = CardKey.shared.source
+        CardKey.shared.replace(with: keyDraft)
+        clearKeyDraft()
         keyDrawer = false
         ledger.model = session.model
         ledger.recordImageKeyReplaced(from: from, in: session.store)

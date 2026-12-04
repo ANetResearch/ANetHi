@@ -197,6 +197,8 @@ final class CardTrigger {
         }
         beginBackground(p, generation: gen)
         let result = await env.consider(moment)
+        // Counted even when the run expired meanwhile: the request already went out (Index "Sent today" is a privacy display).
+        if result.sentRequest { env.countSent() }
         guard gen == generation else { return }      // expired and returned to pending meanwhile
         finish(p, generation: gen, result: result)
     }
@@ -224,7 +226,6 @@ final class CardTrigger {
     private func finish(_ p: Pending, generation gen: Int, result: CardConsider.Result?) {
         guard gen == generation else { return }
         if let result {
-            if result.sentRequest { env.countSent() }
             triggerLog.info("cards consider \(result.logLine, privacy: .public)")
         }
         if p.trigger != .chat { env.removePending(p.itemID) }

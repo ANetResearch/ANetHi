@@ -153,7 +153,7 @@ VoiceOver exposes the same two as `accessibilityAction(named:)`. Accessibility i
 | `availability` is `off`, `needsCloud`, `noKey`, `keyRejected` or `locked` | no consider runs, so no placeholder ever appears. Settings explains (3.6); Moments shows the reason (1.7); Paint again shows it (1.5). |
 | Cap reached (`availability == .cap`) | no new cards; Paint again disabled with "No more cards today". |
 | Consider run says skip, fails, or times out (25 s) | nothing. |
-| Image call fails transiently (timeout, connection lost, 5xx, 429) | placeholder stays (breath then static) while the painter retries (3.2); if all retries fail the card becomes `failed`: it leaves Home quietly, stays on Moments as blank paper with Paint again. |
+| Image call fails transiently (timeout, connection lost, 5xx, 429) | placeholder stays (breath then static) while the painter retries (3.2); if all retries fail the card becomes `failed`: it leaves Home quietly, stays on Moments as blank paper with Paint again. A card being painted again that ends this way (or by 400, 401, switch off, remove + Undo) goes back to `ready` with its earlier picture (`CardVault.endPainting`). |
 | Offline during a paint | the system holds the request until the network returns (resource timeout 24 h); placeholder static after 2 min. |
 | Key rejected (401/403) | card `failed`; `availability = .keyRejected` until the key changes; Settings shows "Key not accepted". |
 | Content refused (400) | card `failed`, no retry. |
@@ -409,7 +409,7 @@ A trailing period in `scene` is trimmed before composing. The title is never par
 - Every accepted paint is handed to the session at once: upload task from `Caches/CardJobs/<cardID>.json` (prompt only, no key), `taskDescription = cardID`; response bytes appended to `Caches/CardJobs/<cardID>.resp` (file protection `.completeUntilFirstUserAuthentication`). A retry is **a new task** with `earliestBeginDate = now + delay`; the row's `retries` counts them. (A task created while the app is in the background may be delayed further by the system; accepted.)
 - Completion (in the delegate, also during a background relaunch): parse -> decode -> `CardImage` (3.3) -> write the file -> `CardVault` updates the row (`ready`, `image_path`, `version`, `bytes`) -> delete the job files -> post `CardVault.didChange`. A `url` response becomes a download task in the same session. `application(_:handleEventsForBackgroundURLSession:completionHandler:)` -> `CardPainterSession.shared.attach(completion)`, called in `urlSessionDidFinishEvents(forBackgroundURLSession:)` after the last write.
 - `reconcile()` at activate and on every foreground: rows in `painting` with no live task (`getAllTasks`, matched by `taskDescription`; a force-quit cancels them) are handed to the session again, **rebuilding the body file from the DB row** (Caches may have been purged); `.resp` files without a row are deleted.
-- Cancellation: `remove`, item purge, switch off, "Remove all cards" -> cancel the task(s) by `taskDescription`; switch off marks every `painting` card `failed` (`failure = cancelled`).
+- Cancellation: `remove`, item purge, switch off, "Remove all cards" -> cancel the task(s) by `taskDescription`; switch off marks every `painting` card `failed` (`failure = cancelled`), or `ready` with its earlier picture when it was being painted again.
 - No BGTask, no new background mode (lint-bg stays green).
 - Never logged: key, Authorization header, moment text, scene. Logged (debug): card id, palette, duration, bytes, failure.
 - **Accepted risk (until the relay):** the system keeps each pending request, including `Authorization: Bearer <key>`, in nsurlsessiond's store until the task runs. Same exposure class as the key in the binary (3.5); the emax relay removes both.
@@ -441,7 +441,7 @@ CREATE INDEX IF NOT EXISTS cards_run ON cards(source_run);
   - Soft-deleted item -> its card is hidden (not in `today`/`days`), restored with the item.
   - **Sweep** (`CardVault.sweep()` at launch and on foreground) looks only at `mem_` item ids: a purged `mem_` item -> card row and file deleted. `chat_` and `loc_` cards are never swept (those items live in memory only and are never Vault items).
   - Relink: `keepChat(turnID)` relinks any card whose `turn_ids` contains `turnID` (or whose `item_id == turnID`) to `mem_` + `turnID`. A kept local run relinks `loc_x` -> the run's `keptID` (new `LocalAgent.onRunKept(requestID, memoryID)` closure, called where `keptID` is set).
-  - Remove card = `removed_at` (restorable, counts toward the cap). `restore` of a card that was `painting` when removed (its task was cancelled) puts it back as `failed` (Paint again offered); no attempt is spent.
+  - Remove card = `removed_at` (restorable, counts toward the cap). `restore` of a card that was `painting` when removed (its task was cancelled) puts it back as `failed` (Paint again offered), or as `ready` with its earlier picture when it was being painted again; no attempt is spent.
   - "Remove all cards" (Settings) cancels every task of the session, deletes `Caches/CardJobs/`, all rows and all files.
 - Storage settings: `PageStorageModel` adds a "Cards" part = sum of `cards.bytes`.
 

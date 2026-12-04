@@ -162,4 +162,69 @@ import HiCore
         #expect(results.contains(.skipped("daily limit")))
         #expect(r.transfer.uploads.count == 1)
     }
+
+    func readyCard(_ r: Rig, _ id: String, item: String) async throws -> URL {
+        _ = await r.store.paint(CardTestFixtures.request(id, item: item))
+        r.painter.didReceive(CardTestFixtures.pngBase64Response(), cardID: id)
+        r.painter.didComplete(cardID: id, isDownload: false, status: 200, headers: [:], downloaded: nil, error: nil)
+        r.store.reload()
+        return try #require(r.cards.row(id).flatMap { r.cards.imageURL($0) })
+    }
+
+    /// Review fix: Paint again that ends without a new picture (retries spent) leaves the card `ready` with its old picture.
+    @Test func failedRepaintKeepsTheOldPicture() async throws {
+        let r = try rig()
+        let url = try await readyCard(r, "card_p", item: "mem_p")
+        r.store.paintAgain("card_p")
+        #expect(r.cards.row("card_p")?.state == .painting)
+        for status in [503, 502, 500] {
+            r.painter.didComplete(cardID: "card_p", isDownload: false, status: status, headers: [:], downloaded: nil, error: nil)
+        }
+        #expect(r.transfer.uploads.count == 4, "first paint, repaint, two retries")
+        r.store.reload()
+        let c = try #require(r.store.today.first)
+        #expect(c.state == .ready)
+        #expect(c.imageURL == url)
+        #expect(FileManager.default.fileExists(atPath: url.path))
+        #expect(r.cards.row("card_p")?.failure == .server, "the failure stays for the log")
+        // Refused (400) and a rejected key end the same way.
+        r.store.paintAgain("card_p")
+        r.painter.didComplete(cardID: "card_p", isDownload: false, status: 400, headers: [:], downloaded: nil, error: nil)
+        #expect(r.cards.row("card_p")?.state == .ready && r.cards.row("card_p").flatMap { r.cards.imageURL($0) } == url)
+    }
+
+    /// Review fix: removing a card while it is painted again, then Undo, brings it back `ready` with its picture; so does the switch.
+    @Test func removeDuringRepaintAndRestoreComesBackReady() async throws {
+        let r = try rig()
+        let url = try await readyCard(r, "card_q", item: "mem_q")
+        r.store.paintAgain("card_q")
+        r.store.remove("card_q")
+        #expect(r.transfer.cancelled == ["card_q"])
+        r.painter.didComplete(cardID: "card_q", isDownload: false, status: nil, headers: [:], downloaded: nil, error: URLError(.cancelled))
+        r.store.restore("card_q")
+        let c = try #require(r.store.today.first)
+        #expect(c.state == .ready && c.imageURL == url)
+        // The Paint cards switch going off during a repaint.
+        r.store.paintAgain("card_q")
+        r.store.paintSwitchChanged(on: false)
+        #expect(r.cards.row("card_q")?.state == .ready && r.cards.row("card_q")?.failure == .cancelled)
+    }
+
+    /// Review fix: D10 also holds for Paint again (at most 3 cards painting at once).
+    @Test func paintAgainRespectsTheThreePaintingLimit() async throws {
+        let r = try rig()
+        _ = try await readyCard(r, "card_d", item: "mem_d")
+        for i in 0..<3 {
+            try r.cards.insert(CardVault.Row(id: "card_busy\(i)", itemID: "mem_busy\(i)", title: "Busy", kind: .idea, palette: .sage,
+                                             scene: "a fern on a shelf", lang: "en", createdAt: r.clock.now))
+        }
+        r.store.reload()
+        #expect(r.store.availability == .ready)
+        let uploads = r.transfer.uploads.count
+        let attempts = r.store.attemptsToday
+        r.store.paintAgain("card_d")
+        #expect(r.cards.row("card_d")?.state == .ready)
+        #expect(r.transfer.uploads.count == uploads && r.store.attemptsToday == attempts)
+    }
 }
+

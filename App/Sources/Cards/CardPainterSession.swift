@@ -12,7 +12,8 @@ nonisolated protocol CardTransfer: AnyObject, Sendable {
     func download(_ request: URLRequest, cardID: String)
     func cancel(cardID: String)
     func cancelAll()
-    /// Card ids of the tasks the system still holds.
+    /// Card ids of every task the system still holds (any state: a finished task whose completion is still queued counts as live).
+    /// `done` runs on the delegate queue, serialised with the delegate events, so a row it reads is past every event already queued.
     func liveCardIDs(_ done: @escaping @Sendable ([String]) -> Void)
 }
 
@@ -46,7 +47,12 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
     private var env: Environment
     private var transfer: (any CardTransfer)?
     private var backgroundCompletion: (@Sendable () -> Void)?
+    /// `urlSessionDidFinishEvents` arrived before `attach` handed over the completion (uptime), so `attach` calls it at once.
+    private var eventsFinishedAt: TimeInterval?
     private var started: [String: Date] = [:]
+    /// Hand-off sequence: every `enqueue` takes the next number; `reconcile` never re-sends a row handed off after it asked for the tasks.
+    private var handoffSeq = 0
+    private var handedOff: [String: Int] = [:]
     private var activated = false
 
     init(env: Environment = .production, transfer: (any CardTransfer)? = nil) {
@@ -73,8 +79,9 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
 
     // MARK: lifecycle
 
-    /// `application(_:didFinishLaunchingWithOptions:)`, before any UI, also on a background relaunch: reconnects the background session,
-    /// then hands back anything the system lost.
+    /// `application(_:didFinishLaunchingWithOptions:)`, before any UI, also on a background relaunch: reconnects the background session.
+    /// No reconcile here: on a background relaunch the session is delivering the finished tasks' events right now, and a finished task
+    /// is not "lost". `LiveCardStore` reconciles on every real foreground (`didBecomeActive`, also the first one after a cold launch).
     func activate() {
         let first: Bool = lock.withLock { defer { activated = true }; return !activated }
         guard first else { return }
@@ -83,28 +90,43 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
             lock.withLock { transfer = t }
         }
         try? FileManager.default.createDirectory(at: env.jobs, withIntermediateDirectories: true)
-        reconcile()
     }
 
     /// `application(_:handleEventsForBackgroundURLSession:completionHandler:)`: called once the last event is handled and written.
+    /// If the events already finished (the session exists from launch and may drain before this call), the completion runs at once.
     func attach(_ completion: @escaping @Sendable () -> Void) {
         activate()
-        lock.withLock { backgroundCompletion = completion }
+        let now = ProcessInfo.processInfo.systemUptime
+        let runNow: Bool = lock.withLock {
+            defer { eventsFinishedAt = nil }
+            if let at = eventsFinishedAt, now - at < Self.finishedEventsWindow { return true }
+            backgroundCompletion = completion
+            return false
+        }
+        if runNow { DispatchQueue.main.async { completion() } }
     }
 
-    /// At activate and on every foreground: rows in `painting` with no live task (a force-quit cancels them) are handed over again, the
-    /// body rebuilt from the DB row (Caches may have been purged); `.resp` files without a row are deleted. Also sweeps purged items.
+    /// How long a "finished events" with no completion yet waits for `attach` (a stale one must not release a later launch early).
+    static let finishedEventsWindow: TimeInterval = 30
+
+    /// On every foreground: rows in `painting` with no live task (a force-quit cancels them) are handed over again, the body rebuilt
+    /// from the DB row (Caches may have been purged); job files without a row are deleted. Also sweeps purged items.
+    /// The decision runs on the delegate queue (serialised with completions) and re-reads the rows there; a row handed off after the
+    /// task list was asked for is never sent twice.
     func reconcile() {
         guard let t = lock.withLock({ transfer }), let cards = env.cards() else { return }
         cards.sweep()
+        let asked = lock.withLock { handoffSeq }
         t.liveCardIDs { [weak self] live in
             guard let self else { return }
             let alive = Set(live)
-            for row in cards.paintingRows() where !alive.contains(row.id) { self.enqueue(row) }
+            for row in cards.paintingRows() where !alive.contains(row.id) {
+                let recent = self.lock.withLock { (self.handedOff[row.id] ?? 0) > asked }
+                if !recent { self.enqueue(row) }
+            }
             let ids = Set(cards.allRows().map(\.id))
             for f in (try? FileManager.default.contentsOfDirectory(at: self.env.jobs, includingPropertiesForKeys: nil)) ?? [] {
-                let id = f.deletingPathExtension().lastPathComponent
-                if !ids.contains(id) { try? FileManager.default.removeItem(at: f) }
+                if !ids.contains(Self.cardID(ofJobFile: f)) { try? FileManager.default.removeItem(at: f) }
             }
         }
     }
@@ -112,6 +134,7 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
     // MARK: hand-off (synchronous: called inside the store's atomic section)
 
     /// Writes `Caches/CardJobs/<id>.json` (prompt only, no key) and starts an upload task. Synchronous, no `await`.
+    /// Never touches a response file: each task writes its own (`<id>.<task>.resp`), so an earlier attempt's bytes stay its own.
     func enqueue(_ row: CardVault.Row, earliestBegin: Date? = nil) {
         guard let t = lock.withLock({ transfer }) else { return }
         guard let client = env.client(), let key = env.key() else {
@@ -122,8 +145,11 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
             try FileManager.default.createDirectory(at: env.jobs, withIntermediateDirectories: true)
             let body = bodyURL(row.id)
             try write(client.body(scene: row.scene, palette: row.palette), to: body)
-            try? FileManager.default.removeItem(at: respURL(row.id))
-            lock.withLock { started[row.id] = env.now() }
+            lock.withLock {
+                started[row.id] = env.now()
+                handoffSeq += 1
+                handedOff[row.id] = handoffSeq
+            }
             t.upload(client.request(key: key), fromFile: body, cardID: row.id, earliestBegin: earliestBegin)
             cardLog.debug("card \(row.id, privacy: .public) queued palette=\(row.palette.rawValue, privacy: .public) retry=\(row.retries, privacy: .public)")
         } catch {
@@ -144,8 +170,8 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
 
     // MARK: delegate events (also driven by tests)
 
-    func didReceive(_ data: Data, cardID: String) {
-        let url = respURL(cardID)
+    func didReceive(_ data: Data, cardID: String, task: Int = 0) {
+        let url = respURL(cardID, task: task)
         try? FileManager.default.createDirectory(at: env.jobs, withIntermediateDirectories: true)
         if let h = try? FileHandle(forWritingTo: url) {
             defer { try? h.close() }
@@ -157,7 +183,11 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
     }
 
     /// One finished task. Generation: parse, then decode or retry or fail. Download: the bytes are the picture.
-    func didComplete(cardID: String, isDownload: Bool, status: Int?, headers: [String: String], downloaded: Data?, error: (any Error)?) {
+    func didComplete(cardID: String, task: Int = 0, isDownload: Bool, status: Int?, headers: [String: String], downloaded: Data?, error: (any Error)?) {
+        // This task's response bytes are read once, here, and its file goes whatever happens next.
+        let resp = respURL(cardID, task: task)
+        let body = isDownload ? Data() : ((try? Data(contentsOf: resp)) ?? Data())
+        try? FileManager.default.removeItem(at: resp)
         guard let cards = env.cards(), let row = cards.row(cardID) else { removeJob(cardID); return }
         // A removed card (its task was cancelled) or one no longer painting: nothing to do.
         guard row.state == .painting, row.removedAt == nil else { removeJob(cardID); return }
@@ -172,7 +202,6 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
             finish(row, png: d)
             return
         }
-        let body = (try? Data(contentsOf: respURL(cardID))) ?? Data()
         switch GravitexClient.parse(status: status ?? 0, headers: headers, body: body) {
         case .image(let png): finish(row, png: png)
         case .url(let u):
@@ -184,7 +213,12 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
 
     /// `urlSessionDidFinishEvents(forBackgroundURLSession:)`: every event of this launch has been handled and written.
     func didFinishEvents() {
-        let c: (@Sendable () -> Void)? = lock.withLock { defer { backgroundCompletion = nil }; return backgroundCompletion }
+        let now = ProcessInfo.processInfo.systemUptime
+        let c: (@Sendable () -> Void)? = lock.withLock {
+            defer { backgroundCompletion = nil }
+            if backgroundCompletion == nil { eventsFinishedAt = now }
+            return backgroundCompletion
+        }
         if let c { DispatchQueue.main.async { c() } }
     }
 
@@ -216,9 +250,11 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
         fail(row.id, f)
     }
 
+    /// The paint ended without a new picture. A card that already had one (Paint again) goes back to `ready` with it (a good picture
+    /// is never lost to a failed repaint); a first paint becomes `failed`. `failure` is kept for the log either way.
     private func fail(_ cardID: String, _ f: CardFailure) {
         guard let cards = env.cards() else { return }
-        try? cards.setState(cardID, .failed, failure: f, now: env.now())
+        try? cards.endPainting(cardID, failure: f, now: env.now())
         if f == .key { env.keyRejected() }
         cardLog.debug("card \(cardID, privacy: .public) failed \(f.rawValue, privacy: .public)")
         removeJob(cardID)
@@ -228,11 +264,17 @@ nonisolated final class CardPainterSession: NSObject, @unchecked Sendable {
     // MARK: files
 
     func bodyURL(_ id: String) -> URL { env.jobs.appendingPathComponent(id + ".json") }
-    func respURL(_ id: String) -> URL { env.jobs.appendingPathComponent(id + ".resp") }
+    /// One response file per task (`taskIdentifier`; tests use 0).
+    func respURL(_ id: String, task: Int = 0) -> URL { env.jobs.appendingPathComponent("\(id).\(task).resp") }
+
+    /// `<id>.json` and `<id>.<task>.resp` -> `<id>` (card ids have no dot).
+    static func cardID(ofJobFile f: URL) -> String { String(f.lastPathComponent.prefix { $0 != "." }) }
 
     private func removeJob(_ id: String) {
-        try? FileManager.default.removeItem(at: bodyURL(id))
-        try? FileManager.default.removeItem(at: respURL(id))
+        lock.withLock { _ = handedOff.removeValue(forKey: id) }
+        for f in (try? FileManager.default.contentsOfDirectory(at: env.jobs, includingPropertiesForKeys: nil)) ?? [] where Self.cardID(ofJobFile: f) == id {
+            try? FileManager.default.removeItem(at: f)
+        }
     }
 
     private func write(_ data: Data, to url: URL) throws {
@@ -291,13 +333,17 @@ nonisolated final class BackgroundTransfer: NSObject, CardTransfer, URLSessionDa
     func cancelAll() { session.getAllTasks { tasks in tasks.forEach { $0.cancel() } } }
 
     func liveCardIDs(_ done: @escaping @Sendable ([String]) -> Void) {
-        session.getAllTasks { tasks in done(tasks.filter { $0.state != .canceling && $0.state != .completed }.compactMap(\.taskDescription)) }
+        let queue = session.delegateQueue
+        session.getAllTasks { tasks in
+            let ids = tasks.compactMap(\.taskDescription)
+            queue.addOperation { done(ids) }
+        }
     }
 
     // URLSessionDataDelegate
     func urlSession(_ session: URLSession, dataTask: URLSessionDataTask, didReceive data: Data) {
         guard let id = dataTask.taskDescription else { return }
-        painter?.didReceive(data, cardID: id)
+        painter?.didReceive(data, cardID: id, task: dataTask.taskIdentifier)
     }
 
     // URLSessionDownloadDelegate: the file only lives during this call.
@@ -313,7 +359,7 @@ nonisolated final class BackgroundTransfer: NSObject, CardTransfer, URLSessionDa
         for (k, v) in http?.allHeaderFields ?? [:] { if let k = k as? String, let v = v as? String { headers[k] = v } }
         let isDownload = task is URLSessionDownloadTask
         let data = downloads.removeValue(forKey: task.taskIdentifier)
-        painter?.didComplete(cardID: id, isDownload: isDownload, status: http?.statusCode, headers: headers, downloaded: data, error: error)
+        painter?.didComplete(cardID: id, task: task.taskIdentifier, isDownload: isDownload, status: http?.statusCode, headers: headers, downloaded: data, error: error)
     }
 
     func urlSessionDidFinishEvents(forBackgroundURLSession session: URLSession) {

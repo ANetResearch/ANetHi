@@ -88,4 +88,71 @@ import HiCore
         #expect(cards.row("card_400")?.failure == .refused)
         #expect(transfer.uploads.isEmpty)
     }
+
+    /// Review fix: a row handed off after `reconcile` asked for the task list is not sent a second time when the answer comes back
+    /// without it (the real answer arrives later, on the delegate queue).
+    @Test func reconcileNeverResendsARowHandedOffAfterItAsked() throws {
+        let cards = try CardTestFixtures.vault()
+        let clock = CardClock(Date(timeIntervalSince1970: 1_796_356_800))
+        try cards.vault.upsert(MemoryItem(id: "mem_rc", kind: .text, entry: .hiInput, userText: "A quiet thought"))
+        let transfer = FakeTransfer()
+        transfer.holdLive = true
+        let painter = CardTestFixtures.painter(cards: cards, clock: clock, transfer: transfer)
+        painter.activate()
+        #expect(transfer.uploads.isEmpty, "activate never reconciles (a background relaunch is delivering finished tasks)")
+        painter.reconcile()                           // asks; the answer is held
+        let row = CardVault.Row(id: "card_rc", itemID: "mem_rc", title: "Early start", kind: .remind, palette: .dawn,
+                                scene: "an alarm clock on a sunny sill", lang: "en", createdAt: clock.now)
+        try cards.insert(row)
+        painter.enqueue(row)                          // a paint admitted meanwhile
+        #expect(transfer.uploads.count == 1)
+        transfer.answerLive()                         // the snapshot was taken before that task existed
+        #expect(transfer.uploads.count == 1, "not sent twice")
+        // A later foreground with the task really gone (force-quit) does hand it over again.
+        transfer.holdLive = false
+        painter.reconcile()
+        #expect(transfer.uploads.count == 2)
+    }
+
+    /// Review fix: a second hand-off of a card never deletes the bytes an earlier task already received (one response file per task).
+    @Test func aSecondHandOffKeepsTheFirstTasksResponse() throws {
+        let cards = try CardTestFixtures.vault()
+        let clock = CardClock(Date(timeIntervalSince1970: 1_796_356_800))
+        try cards.vault.upsert(MemoryItem(id: "mem_2h", kind: .text, entry: .hiInput, userText: "A quiet thought"))
+        let row = CardVault.Row(id: "card_2h", itemID: "mem_2h", title: "A small idea", kind: .idea, palette: .harbor,
+                                scene: "a jar of brushes beside a sheet of wet paper", lang: "en", createdAt: clock.now)
+        try cards.insert(row)
+        let transfer = FakeTransfer()
+        let painter = CardTestFixtures.painter(cards: cards, clock: clock, transfer: transfer)
+        painter.didReceive(CardTestFixtures.pngBase64Response(), cardID: "card_2h", task: 7)
+        painter.enqueue(row)
+        #expect(FileManager.default.fileExists(atPath: painter.respURL("card_2h", task: 7).path))
+        painter.didComplete(cardID: "card_2h", task: 7, isDownload: false, status: 200, headers: [:], downloaded: nil, error: nil)
+        #expect(cards.row("card_2h")?.state == .ready)
+        // The duplicate's late completion changes nothing.
+        painter.didComplete(cardID: "card_2h", task: 8, isDownload: false, status: 200, headers: [:], downloaded: nil, error: nil)
+        #expect(cards.row("card_2h")?.state == .ready)
+        #expect(!FileManager.default.fileExists(atPath: painter.respURL("card_2h", task: 7).path), "job files deleted")
+    }
+
+    /// Review fix: `urlSessionDidFinishEvents` before `handleEventsForBackgroundURLSession` hands over its handler: the handler still runs.
+    @Test func finishedEventsBeforeAttachStillCallTheHandler() async throws {
+        let cards = try CardTestFixtures.vault()
+        let clock = CardClock(Date(timeIntervalSince1970: 1_796_356_800))
+        let painter = CardTestFixtures.painter(cards: cards, clock: clock, transfer: FakeTransfer())
+        painter.activate()
+        painter.didFinishEvents()
+        let seen = Seen()
+        painter.attach { seen.called = true }
+        for _ in 0..<50 where !seen.called { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(seen.called)
+        // Consumed: the next launch's handler waits for its own events again.
+        let next = Seen()
+        painter.attach { next.called = true }
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(!next.called)
+        painter.didFinishEvents()
+        for _ in 0..<50 where !next.called { try await Task.sleep(for: .milliseconds(20)) }
+        #expect(next.called)
+    }
 }

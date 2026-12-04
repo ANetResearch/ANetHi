@@ -1,4 +1,5 @@
 import Foundation
+import Security
 import Testing
 @testable import ANetHi
 
@@ -83,4 +84,27 @@ import Testing
         #expect(k.status == .none)
         #expect(UserDefaults(suiteName: k.suite!)?.string(forKey: CardKey.hashKey) == nil)
     }
+
+    /// Review fix: after a restore to a new device UserDefaults say "own" but the this-device-only own item is gone. Status, source and
+    /// the key in use all agree on the built-in key, and bootstrap puts the source back.
+    @Test func ownSourceWithoutTheOwnItemIsBuiltIn() {
+        let box = Box(); box.value = "test-builtin-restore"
+        let k = make(box)
+        defer { cleanup(k) }
+        k.bootstrap()
+        k.replace(with: "test-own-restore")
+        #expect(k.status == .own)
+        SecItemDelete([kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: CardKey.service,
+                       kSecAttrAccount as String: k.ownAccount] as CFDictionary)
+        #expect(k.activeKey() == "test-builtin-restore")
+        #expect(k.status == .builtIn)
+        #expect(k.source == "builtIn")
+        k.bootstrap()
+        #expect(UserDefaults(suiteName: k.suite!)?.string(forKey: CardKey.sourceKey) == "builtIn")
+        k.markRejected()
+        #expect(k.status == .rejected)
+        k.replace(with: "test-own-restore-two")
+        #expect(k.status == .own, "the rejected hash was the built-in key's, not an own key's")
+    }
 }
+

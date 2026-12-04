@@ -106,6 +106,14 @@ public final class CardVault: @unchecked Sendable {
                         [.text(state.rawValue), failure.map { .text($0.rawValue) } ?? .null, .real(now.timeIntervalSince1970), .text(id)])
     }
 
+    /// A paint that ended without a new picture (retries spent, refused, key, decode, cancelled): a card that already has a picture
+    /// (Paint again keeps it until the new one is written) goes back to `ready` with it; a first paint becomes `failed`.
+    /// `failure` is kept either way (the log, and Moments for a failed card).
+    public func endPainting(_ id: String, failure: CardFailure, now: Date = Date()) throws {
+        try vault.write("UPDATE cards SET state = CASE WHEN image_path IS NULL THEN 'failed' ELSE 'ready' END, failure = ?, updated_at = ? WHERE id = ?",
+                        [.text(failure.rawValue), .real(now.timeIntervalSince1970), .text(id)])
+    }
+
     /// Counts one more retry (a new task, 3.2). Returns the new count.
     @discardableResult
     public func noteRetry(_ id: String, now: Date = Date()) throws -> Int {
@@ -149,12 +157,14 @@ public final class CardVault: @unchecked Sendable {
         try vault.write("UPDATE cards SET removed_at = ?, updated_at = ? WHERE id = ?", [.real(at.timeIntervalSince1970), .real(at.timeIntervalSince1970), .text(id)])
     }
 
-    /// Undo of remove. A card that was painting when removed (its task was cancelled) comes back as `failed`; no attempt is spent.
+    /// Undo of remove. A card that was painting when removed (its task was cancelled) comes back as `failed`, or as `ready` with its
+    /// earlier picture when it was being painted again; no attempt is spent.
     @discardableResult
     public func restore(_ id: String, now: Date = Date()) throws -> Row? {
         guard let r = row(id) else { return nil }
         if r.state == .painting {
-            try vault.write("UPDATE cards SET removed_at = NULL, state = 'failed', failure = 'cancelled', updated_at = ? WHERE id = ?", [.real(now.timeIntervalSince1970), .text(id)])
+            try vault.write("UPDATE cards SET removed_at = NULL, updated_at = ? WHERE id = ?", [.real(now.timeIntervalSince1970), .text(id)])
+            try endPainting(id, failure: .cancelled, now: now)
         } else {
             try vault.write("UPDATE cards SET removed_at = NULL, updated_at = ? WHERE id = ?", [.real(now.timeIntervalSince1970), .text(id)])
         }

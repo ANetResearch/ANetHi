@@ -45,6 +45,9 @@ nonisolated struct CardKey: Sendable {
     /// At launch: copy the bundled key into the Keychain when it is new (by hash); a build without a key deletes the built-in account,
     /// so a relay-era build never inherits an old key from the Keychain (which survives app deletion).
     func bootstrap() {
+        // A restore to a new device brings UserDefaults back but not the this-device-only Keychain item: "own" without an own key is
+        // the built-in key again (Settings must never say "Your own key" while requests use the built-in one).
+        if defaults.string(forKey: Self.sourceKey) == "own", read(ownAccount) == nil { defaults.set("builtIn", forKey: Self.sourceKey) }
         guard let value = Self.bundledValue(bundled()) else {
             delete(builtInAccount)
             defaults.removeObject(forKey: Self.hashKey)
@@ -59,7 +62,8 @@ nonisolated struct CardKey: Sendable {
 
     // MARK: status (safe for UI)
 
-    var source: String { defaults.string(forKey: Self.sourceKey) == "own" ? "own" : "builtIn" }
+    /// "own" only while the own key is really in the Keychain (`activeKey()` falls back to the built-in key otherwise).
+    var source: String { defaults.string(forKey: Self.sourceKey) == "own" && read(ownAccount) != nil ? "own" : "builtIn" }
 
     var status: CardKeyStatus {
         guard let k = activeKey() else { return .none }
@@ -93,7 +97,7 @@ nonisolated struct CardKey: Sendable {
 
     /// The key a request is built with. Only `CardPainterSession` calls this.
     func activeKey() -> String? {
-        if source == "own", let k = read(ownAccount) { return k }
+        if defaults.string(forKey: Self.sourceKey) == "own", let k = read(ownAccount) { return k }
         return read(builtInAccount)
     }
 
