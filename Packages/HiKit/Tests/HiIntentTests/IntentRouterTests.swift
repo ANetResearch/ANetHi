@@ -220,6 +220,20 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.manual == nil)                // 发送后手选失效
     }
 
+    /// "Ask Hi" (round 5 review): what was said is routed on its own, and the mode picked by hand for the draft survives it.
+    @Test func somethingSaidIgnoresAndKeepsTheDraftsManualMode() async {
+        let (r, env, _) = make([.remind: 0.9, .note: 0.1])
+        let draft = input("会议纪要", env: env)
+        r.choose(ModeChoice(mode: .chat), for: draft.context)
+        let said = input("明早八点提醒我交报告", env: env)
+        #expect(await r.resolveSaid(said.context).resolved.mode == .remind)
+        let o = await r.sendSaid(said)
+        #expect(o.mode == .remind && !o.isManual)
+        #expect(r.manual?.mode == .chat && r.shown?.mode == .chat && r.shown?.isManual == true)
+        let typed = await r.send(draft)
+        #expect(typed.mode == .chat && typed.isManual)
+    }
+
     @Test func presetSetsTheModeWithoutACorrection() async {
         let (r, env, log) = make([.note: 0.9, .chat: 0.1])
         let inp = input("那天聊的", env: env)

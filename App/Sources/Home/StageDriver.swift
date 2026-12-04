@@ -25,6 +25,7 @@ final class StageDriver {
     private var recordingEntryID: String?
     private var lastIdentity = ""
     private var micNoticeShown = false
+    private var micDeniedTick = 0
     private var traceFrozen = false
     private var shownRunID: String?
     private var shownChatID: String?
@@ -62,6 +63,7 @@ final class StageDriver {
             _ = stage.requestedClear
             _ = stage.requestedApprovalFocus
             _ = session.notice
+            _ = session.micDeniedTick
             _ = session.greeting
             _ = session.isPaired
             _ = stage.localDecisions
@@ -397,9 +399,16 @@ final class StageDriver {
                 knownMarks.insert(s.id); denied = true
             }
         }
+        // Every press while the mic is off says so again (round 5): before, the line appeared once per launch and later presses
+        // looked like a dead button.
+        if session.micDeniedTick != micDeniedTick { micDeniedTick = session.micDeniedTick; micNoticeShown = false; denied = denied || micDeniedTick > 0 }
         if denied, !micNoticeShown {
             micNoticeShown = true
             apply(.notice(Self.micNotice))
+        }
+        if session.notice == .cameraDenied {
+            session.notice = nil
+            apply(.notice(Self.cameraNotice))
         }
         if session.notice == .saveFailed {
             apply(.notice(StageNotice(kind: .saveFailed, title: .home("save.fail"), actions: [.init(title: .home("retry"), id: "retrySave")])))
@@ -414,6 +423,7 @@ final class StageDriver {
         }
     }
 
+    static let cameraNotice = StageNotice(kind: .cameraDenied, title: .home("camera.off"), detail: .home("camera.off.sub"), actions: [.init(title: .home("openSettings"), id: "openSettings")])
     static let micNotice = StageNotice(kind: .micDenied, title: .home("mic.off"), detail: .home("mic.off.sub"), actions: [.init(title: .home("openSettings"), id: "openSettings")])
 
     // MARK: 问候

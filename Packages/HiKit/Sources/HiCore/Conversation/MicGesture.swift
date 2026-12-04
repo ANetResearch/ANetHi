@@ -39,6 +39,9 @@ public struct MicGesture: Equatable, Sendable {
         case startFailed
         /// 引擎正常结束（外部调用了 stop，比如 Live Activity 的停止）。
         case externalStop
+        /// The engine was started from outside the mic (Action Button / "Ask Hi", a Control, a deep link): Home adopts it as a
+        /// locked recording, so Stop / Done / Discard work as usual. No effect: the engine is already running.
+        case externalStart
     }
 
     public enum Effect: Equatable, Sendable {
@@ -123,6 +126,9 @@ public struct MicGesture: Equatable, Sendable {
             return [.discardRecording, .haptic(.light)]
 
         // 引擎侧
+        case (.idle, .externalStart), (.pressing, .externalStart):
+            state = .locked(armed: false)
+            return []
         case (.pressing, .interrupted), (.pressing, .startFailed), (.pressing, .externalStop):
             state = .idle
             return input == .startFailed ? [.cancelWarmUp, .haptic(.error)] : [.cancelWarmUp]

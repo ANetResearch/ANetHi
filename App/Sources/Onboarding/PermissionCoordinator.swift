@@ -107,18 +107,48 @@ final class PermissionCoordinator {
 
     // MARK: 预热 → 请求
 
-    func gate(_ p: HiPermission, proceed: @escaping @MainActor () -> Void) {
+    /// `onDenied`: the permission is off (now, or the person just said no): the caller shows its honest line + Open Settings.
+    ///
+    /// v4 asks the system directly at the moment of use (spec 5.7: the first mic press shows the system prompt at once; the same
+    /// for the camera and Photos, whose taps are just as explicit). Round 5 root cause of "the mic button does nothing"
+    /// (docs/design/ux-v4/32-round5.md, voice): `gate` used to write a `needed` stream mark and wait for an in-page priming slip
+    /// to call `continueTapped`, but `model` (needed to write the mark) has been nil since the UX v3 integration removed
+    /// `OnboardingSlips.register`, and no v4 surface renders priming slips anyway. So the mark was never written, the prompt never
+    /// came, and Settings kept saying "not asked yet". `.screen` has no system prompt and keeps its primed flag.
+    func gate(_ p: HiPermission, onDenied: (@MainActor () -> Void)? = nil, proceed: @escaping @MainActor () -> Void) {
         Task {
             let st = await state(p)
             states[p] = st
             switch st {
             case .granted, .limited: proceed()
+            case .notDetermined where p != .screen:
+                clearMark(p)             // a stale `needed` mark from an earlier build
+                await request(p)
+                let now = await state(p)
+                states[p] = now
+                switch now {
+                case .granted, .limited: proceed()
+                case .denied: setMark(p, state: "denied"); onDenied?()
+                case .notDetermined: break
+                }
             case .notDetermined:
                 pendingProceed[p] = proceed
                 setMark(p, state: "needed")
             case .denied:
                 setMark(p, state: "denied")
+                onDenied?()
             }
+        }
+    }
+
+    /// The system prompt for `p` (nothing for `.screen`, which only records that it was primed).
+    private func request(_ p: HiPermission) async {
+        switch p {
+        case .mic: _ = await AVAudioApplication.requestRecordPermission()
+        case .photos: _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
+        case .camera: _ = await AVCaptureDevice.requestAccess(for: .video)
+        case .notifications: _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
+        case .screen: defaults.set(true, forKey: "perm.screen.primed")
         }
     }
 
@@ -132,13 +162,7 @@ final class PermissionCoordinator {
     /// 条上的「继续」：触发系统弹框。
     func continueTapped(_ p: HiPermission) {
         Task {
-            switch p {
-            case .mic: _ = await AVAudioApplication.requestRecordPermission()
-            case .photos: _ = await PHPhotoLibrary.requestAuthorization(for: .readWrite)
-            case .camera: _ = await AVCaptureDevice.requestAccess(for: .video)
-            case .notifications: _ = try? await UNUserNotificationCenter.current().requestAuthorization(options: [.alert, .sound, .badge])
-            case .screen: defaults.set(true, forKey: "perm.screen.primed")
-            }
+            await request(p)
             let st = await state(p)
             states[p] = st
             switch st {

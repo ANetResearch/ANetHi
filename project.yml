@@ -131,6 +131,9 @@ targets:
         ITSAppUsesNonExemptEncryption: true  # 草案，规格 9.3 第 6 项由 owner 决定；不能留空
         NSMicrophoneUsageDescription: ANet Hi uses the microphone to record what you say, transcribe it, and save it as your memory. Recordings stay on this phone.
         NSSpeechRecognitionUsageDescription: ANet Hi turns your recordings into text on this phone so you can find them later.
+        # Round 5: Siri / App Shortcuts also answer to "Hi" ("Ask Hi", "用 Hi 记一下"), not only the full display name.
+        INAlternativeAppNames:
+          - INAlternativeAppName: Hi
         NSPhotoLibraryUsageDescription: ANet Hi reads your new screenshots and saves them as memories. Screenshots stay on this phone.
         NSCameraUsageDescription: ANet Hi uses the camera to capture documents, whiteboards, devices and more, and saves them as memories, and to scan a pairing code.
         NSFaceIDUsageDescription: ANet Hi asks for Face ID to confirm high-risk actions, such as letting an agent act on its own.

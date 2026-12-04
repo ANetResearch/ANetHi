@@ -21,7 +21,7 @@ enum FasterEntry: String, CaseIterable, Identifiable {
         switch self {
         case .controls: L("Control Center, then Add a Control, then ANet Hi")
         case .screenshots: L("Photos access, read-only")
-        case .backTap: L("Settings, Accessibility, Touch, Back Tap, then the Record shortcut")
+        case .backTap: L("In Shortcuts, add Ask Hi. Then Settings > Accessibility > Touch > Back Tap > Double Tap > Ask Hi")
         }
     }
     var checkable: Bool { self != .backTap }
@@ -52,7 +52,10 @@ final class FasterEntries {
 
     /// 截屏自动入库：先预热相册权限，授权后立即补扫一次。
     func enableScreenshots(model: AppModel?) {
-        PermissionCoordinator.shared.gate(.photos) { [weak model] in
+        // Off: say so with Open Settings instead of a switch that silently does nothing (round 5 review).
+        PermissionCoordinator.shared.gate(.photos, onDenied: { [weak model] in
+            model?.toaster.show(HiPermission.photos.offLine, action: (V4.home("openSettings"), { PermissionCoordinator.shared.openSettings() }))
+        }) { [weak model] in
             guard let model else { return }
             Task {
                 _ = try? await model.screenshots.ingestNew(prompt: false)

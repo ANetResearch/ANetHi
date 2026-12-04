@@ -61,6 +61,8 @@ enum SessionNotice: Equatable, Sendable {
     case saveFailed
     case nothingToPaste
     case micDenied
+    /// The camera is off for Hi (+ > Camera): the Stage shows "Camera is off." with Open Settings (round 5 review).
+    case cameraDenied
     case cameraUnavailable
     case voiceStartFailed
     case noSpace
@@ -71,6 +73,7 @@ enum SessionNotice: Equatable, Sendable {
         case .saveFailed: "err.save"
         case .nothingToPaste: "nothing.paste"
         case .micDenied: "perm.mic.denied"
+        case .cameraDenied: nil
         case .noSpace: "err.nospace"
         case .voiceStartFailed: "err.voice"
         case .cameraUnavailable: "err.camera"

@@ -91,11 +91,13 @@ final class NoteSession {
     func start() async {
         if let t = startingTask { await t.value; return }
         guard !isLoaded else { return }
+        installListen()
         let t = Task { @MainActor in
             _ = await store.window(around: now, filter: .all)
             isLoaded = true
             lastFocusToken = model.focusInputToken
             observeEngine()
+            engineChanged()          // "Ask Hi" may have started the mic before this view existed (cold launch): adopt it
             if greeting == nil { evaluateGreeting(trigger: .coldOpen) }
             requestScroll("bottom", anchor: .bottom, animated: false)
         }
@@ -505,6 +507,8 @@ final class NoteSession {
     var warmUpHandler: (() -> Void)?
     var cancelWarmUpHandler: (() -> Void)?
     var voiceStartPending = false
+    /// Bumped on every press while the microphone is off: the Stage shows the mic line + Open Settings again each time.
+    var micDeniedTick = 0
     var startTask: Task<Void, Never>?
     var holdTask: Task<Void, Never>?
     var undoTask: Task<Void, Never>?

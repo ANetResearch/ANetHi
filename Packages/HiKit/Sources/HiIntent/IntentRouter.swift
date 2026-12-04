@@ -344,6 +344,20 @@ public final class IntentRouter {
 
     // MARK: 发送
 
+    /// Something said, not the draft ("Ask Hi", round 5): judged with no hand-picked mode, because a mode picked for the draft being
+    /// typed is not a choice about what was just said. The draft's own choice (`manual`) and mode word (`shown`) are left as they are.
+    public func resolveSaid(_ input: ContextInput) async -> Resolution {
+        await resolve(input, manual: nil)
+    }
+
+    /// Sends something said (see `resolveSaid`) without touching the draft's hand-picked mode or its mode word.
+    @discardableResult
+    public func sendSaid(_ input: SendInput) async -> IntentOutcome {
+        let r = await resolve(input.context, manual: nil)
+        changeChoices = r.shown.choices
+        return await execute(input, r.resolved, r.context)
+    }
+
     /// 按（已显示的）模式词发送：同一上下文已有判定就直接用（所见即所得），否则当场判别。手选永远赢。
     @discardableResult
     public func send(_ input: SendInput, manual forced: ManualIntent? = nil) async -> IntentOutcome {

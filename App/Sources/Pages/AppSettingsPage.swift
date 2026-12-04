@@ -27,6 +27,8 @@ struct AppSettingsPage: View {
     @State private var node = NodeModel.shared
     // Watercolor cards (doc 31 3.6): the key drawer and "Remove all cards".
     @State private var keyDrawer = false
+    /// The Ask Hi control has started listening on this phone (`ListenCapture.controlRanKey`); updates while Settings is open.
+    @AppStorage(ListenCapture.controlRanKey) private var askHiControlRan = false
     @State private var keyDraft = ""
     @State private var keyFieldID = UUID()
     @State private var keyPasteCount: Int?
@@ -188,11 +190,25 @@ struct AppSettingsPage: View {
             SettingsSwitch(label: V4.pages("set.live"), description: V4.pages("set.live.d"), isOn: flag(.liveCaptions))
             ShSeparator()
             SettingsSwitch(label: V4.pages("set.smart"), description: V4.pages("set.smart.d"), isOn: flag(.smartFix))
+            if DeviceTraits.hasActionButton {
+                ShSeparator()
+                actionButtonRow
+            }
             ForEach(FasterEntry.allCases) { e in
                 ShSeparator()
                 fasterRow(e)
             }
         }
+    }
+
+    /// Round 5 (doc 20 section 3): one step to put "Ask Hi" on the Action Button, and "press it now to test". The value turns to
+    /// "Control reached Hi" only after the Ask Hi control itself started listening on this phone (not Siri, Back Tap or a link),
+    /// and it updates live: press the button with Settings open and Hi comes to the front listening (round 5 review).
+    private var actionButtonRow: some View {
+        SettingsRow(V4.pages("set.action"), description: V4.pages("set.action.d")) {
+            SettingsValue(askHiControlRan ? V4.pages("set.action.ok") : V4.pages("set.action.untried"))
+        }
+        .accessibilityIdentifier("settings.actionButton")
     }
 
     @ViewBuilder private func fasterRow(_ e: FasterEntry) -> some View {

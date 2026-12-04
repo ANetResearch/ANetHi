@@ -9,6 +9,7 @@ struct HiWidgetBundle: WidgetBundle {
     init() { HiDesign.bootstrap() }
     var body: some Widget {
         // 控制中心 / 锁屏控件（§10.1）
+        AskHiControl()           // the Action Button's entry (round 5)
         RecordControl()
         TellControl()
         NoteControl()

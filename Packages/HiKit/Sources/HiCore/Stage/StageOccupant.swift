@@ -131,7 +131,7 @@ public struct StageAnswer: Equatable, Sendable {
 /// Stage 上的通知类占用者（失败 / 排队诚实 / 权限 / 任务草稿）。
 public struct StageNotice: Equatable, Sendable {
     public enum Kind: String, Sendable {
-        case askOffline, askFailed, askNone, micDenied, taskDraft, taskQueued, saveFailed, transcribeFailed, taskFailed, setup
+        case askOffline, askFailed, askNone, micDenied, cameraDenied, taskDraft, taskQueued, saveFailed, transcribeFailed, taskFailed, setup
     }
     /// 一个动作按钮：文案 + 路由标识（WP2 解释；如 `retry` `pair` `openSettings` `send` `edit`）。
     public struct Action: Equatable, Sendable {
