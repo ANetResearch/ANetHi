@@ -30,8 +30,17 @@ public struct HiToolEnv: Sendable {
     public var redactionOriginals: @Sendable () -> [String] = { [] }
     /// The app language now (`en` | `zh-Hans`): the language a card title must be in.
     public var cardLanguage: @Sendable () -> String = { "en" }
+    /// `web_search` / `web_fetch` (round 5). nil = no web tools.
+    public var web: WebToolsConfig? = nil
+    /// What `web_fetch` may read: the owner's request plus this run's `web_search` results (the URLs they list). Read at call time from
+    /// the run's transcript, so it survives a kill. Default: the goal only.
+    public var webEvidence: @Sendable () -> String
+    /// The run's redaction findings (its guard's snapshot, kinds included): credentials and identity numbers never go into a query or URL.
+    public var redactionFindings: @Sendable () -> [PrivacyFinding] = { [] }
     public init(vault: Vault, host: any HiHost, signals: SignalStore, wakes: WakeScheduler, clock: @escaping @Sendable () -> Date, run: RunContext, sendTaskReplaySafe: Bool = false) {
         self.vault = vault; self.host = host; self.signals = signals; self.wakes = wakes; self.clock = clock; self.run = run; self.sendTaskReplaySafe = sendTaskReplaySafe
+        let goal = run.goal
+        self.webEvidence = { goal }
     }
 }
 
@@ -42,6 +51,8 @@ public enum HiToolSet {
         if case .peer = env.run.origin { all.removeAll { $0.name == "ask" } }
         // Cards (doc 31 2.5): only the owner's own, untainted runs without attached content, and only when cards are on.
         if env.cards != nil, case .user = env.run.origin, !env.run.tainted, !env.run.goal.contains(attachedContentMarker), let t = paintCard(env) { all.append(t) }
+        // Web (round 5): owner-started runs; never peer runs (doc 17 "Web tools and trust").
+        all += webTools(env)
         return all
     }
 
@@ -54,7 +65,8 @@ public enum HiToolSet {
 
     /// Tools that cannot change anything: they read, or only ask the owner. A run that has started any other tool may already have had an
     /// effect (`LocalAgent.cancel` answers "stopped before any effect" from this).
-    public static let effectFreeTools: Set<String> = ["memory_search", "memory_read", "check_approvals", "ask", "request_approval"]
+    /// `web_search` / `web_fetch` send a query or a GET off the phone but change nothing anywhere (a Stop after them is still "before any effect").
+    public static let effectFreeTools: Set<String> = ["memory_search", "memory_read", "check_approvals", "ask", "request_approval", "web_search", "web_fetch"]
 
     /// What an approval for `tool` says ("Allow Hi to save a note"): the owner never reads an internal tool name.
     public static func phrase(for tool: String) -> String {
@@ -64,6 +76,8 @@ public enum HiToolSet {
         case "send_task": "send a task to your computer"
         case "schedule_wake": "look at something again later"
         case "paint_card": "paint a picture card"
+        case "web_search": "search the web"
+        case "web_fetch": "read a web page"
         default: "run " + tool.replacingOccurrences(of: "_", with: " ")
         }
     }
@@ -134,7 +148,7 @@ public enum HiToolSet {
     // MARK: writes (idempotent by key)
 
     static func captureNote(_ e: HiToolEnv) -> HiClosureTool {
-        HiClosureTool(name: "capture_note", description: "Save a short note to the owner's memory.",
+        HiClosureTool(name: "capture_note", description: "Save a note to the owner's memory: a short note, or a whole report with its numbered sources at the end.",
                       parameters: .object(["text": .string("Note text", minLength: 1), "title": .string("Short title", maxLength: 16), "url": .string("Related link")], required: ["text"]),
                       annotations: writes, replay: .safe, minTrust: .askEveryStep) { c in
             let id = "mem_" + suffix(c.idempotencyKey)

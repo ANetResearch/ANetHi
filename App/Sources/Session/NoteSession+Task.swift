@@ -78,6 +78,12 @@ extension NoteSession {
         model.toaster.show(V4.home("toast.kept"))
     }
 
+    /// `Open` on a finished run that saved its own note (a research report): the note's Peek, like a Trace row.
+    func openRunNote(_ memoryID: String) {
+        HiHaptics.selection()
+        stage.open(.peek(entryID: memoryID))
+    }
+
     func copyRun(_ id: String) {
         guard let r = localAgent.run(id), !r.result.isEmpty else { return }
         UIPasteboard.general.string = r.result

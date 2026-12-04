@@ -1,6 +1,7 @@
 import CryptoKit
 import Foundation
 import HiCore
+import HiAgent
 import Security
 
 /// What Settings may say about the image key. Never the key itself.
@@ -8,13 +9,15 @@ nonisolated enum CardKeyStatus: Equatable, Sendable {
     case builtIn, own, none, rejected
 }
 
-/// The image service key (doc 31 section 3.5). Dev builds inject a built-in key into Info.plist (`HiGravitexKey`, from the gitignored
-/// `Config/Secrets.xcconfig`); the first launch copies it into the Keychain. The owner can paste their own key and go back.
+/// The Gravitex service key, shared by the watercolor cards (doc 31 section 3.5) and the local agent's `web_search` (round 5): one account,
+/// one key, one Settings row. Dev builds inject a built-in key into Info.plist (`HiGravitexKey`, from the gitignored `Config/Secrets.xcconfig`);
+/// the first launch copies it into the Keychain. The owner can paste their own key and go back. `CardKey` is the old name (an alias).
 ///
-/// Rules: no API returns the key to UI code (only `activeKey()`, read by `CardPainterSession` when it builds a request); the key is never put
-/// in UserDefaults (only a SHA-256 of the bundled value, the source and the hash of a rejected key), logs, toasts, exports or the ledger.
-/// A key in a binary can be extracted: before a public release the image call moves behind our relay (no key on the phone).
-nonisolated struct CardKey: Sendable {
+/// Rules: no API returns the key to UI code (only `activeKey()`, read when a request is built: `CardPainterSession`, and the web tools'
+/// key closure from `GravitexKey.webTools`); the key is never put in UserDefaults (only a SHA-256 of the bundled value, the source and the hash
+/// of a rejected key), logs, toasts, exports or the ledger. A key in a binary can be extracted: before a public release these calls move
+/// behind our relay (no key on the phone).
+nonisolated struct GravitexKey: Sendable {
     static let service = "chat.anet.hi"
     static let infoKey = "HiGravitexKey"
 
@@ -23,9 +26,9 @@ nonisolated struct CardKey: Sendable {
     /// UserDefaults suite (nil = standard).
     var suite: String?
     /// The bundled value as found in Info.plist (`$(…)` or empty = none).
-    var bundled: @Sendable () -> String? = { Bundle.main.object(forInfoDictionaryKey: CardKey.infoKey) as? String }
+    var bundled: @Sendable () -> String? = { Bundle.main.object(forInfoDictionaryKey: GravitexKey.infoKey) as? String }
 
-    static let shared = CardKey()
+    static let shared = GravitexKey()
 
     private var defaults: UserDefaults { suite.flatMap(UserDefaults.init(suiteName:)) ?? .standard }
     static let hashKey = "cards.key.builtinHash"
@@ -106,6 +109,15 @@ nonisolated struct CardKey: Sendable {
     static var serviceURL: String { (Bundle.main.object(forInfoDictionaryKey: "HiGravitexURL") as? String) ?? "" }
     static var serviceModel: String? { Bundle.main.object(forInfoDictionaryKey: "HiGravitexModel") as? String }
     static var client: GravitexClient? { GravitexClient(baseURL: serviceURL, model: serviceModel) }
+    /// The Responses model for `web_search` (`HiGravitexSearchModel`); empty / unexpanded = `WebToolsConfig.defaultSearchModel` (gpt-5.4-mini).
+    static var searchModel: String? { Bundle.main.object(forInfoDictionaryKey: "HiGravitexSearchModel") as? String }
+
+    /// The local agent's web tools over this key (round 5). nil when the build has no service URL: then the agent has no `web_search`
+    /// (it keeps `web_fetch`, which needs no key). The key is read per call; a 401 / 403 marks it rejected for the cards too.
+    static func webTools(transport: @escaping WebTransport) -> WebToolsConfig {
+        WebToolsConfig(search: client, searchModel: searchModel, key: { GravitexKey.shared.activeKey() }, keyRejected: { GravitexKey.shared.markRejected() },
+                       transport: transport)
+    }
 
     // MARK: Keychain (this device only, after first unlock: a background completion may need it)
 
@@ -132,6 +144,9 @@ nonisolated struct CardKey: Sendable {
 
     private func delete(_ account: String) { SecItemDelete(query(account) as CFDictionary) }
 }
+
+/// The cards' name for the shared key (doc 31 code and tests use it).
+typealias CardKey = GravitexKey
 
 /// The Paint cards switch (Settings > Privacy, `SettingKey.paintCards`). On by default. Thread-safe (UserDefaults).
 nonisolated enum CardSettings {

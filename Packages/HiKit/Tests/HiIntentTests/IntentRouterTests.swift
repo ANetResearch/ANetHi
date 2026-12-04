@@ -174,9 +174,12 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         let (r, env, _) = make([.task: 0.95, .note: 0.05], place: [.phone: 0.1, .computer: 0.9])
         let o = await r.send(input("在我电脑上跑一下测试", env: env, phone: true, computer: true))
         #expect(o.kind == .task(.computer) && env.taskCalls.last?.1 == .computer)
-        // 没配对：想去电脑，本机能做且 p(phone) >= 0.2? 这里 0.1 < 0.2 -> 排队，仍交给电脑草稿（诚实的 queued 文案由 startTask 负责）
+        // 没配对：想去电脑，本机能做 -> 本机立刻做（round 5；以前 p(phone) < 0.2 时排队，什么都没跑）。
         let o2 = await r.send(input("在我电脑上跑一下测试", env: env, phone: true, computer: false))
-        #expect(o2.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
+        #expect(o2.kind == .task(.phoneUnpaired) && o2.place == .phone && env.taskCalls.last?.1 == .phone)
+        // 本机也做不了：仍交给电脑草稿，排队等配对（诚实的 queued 文案由 startTask 负责）。
+        let o3 = await r.send(input("在我电脑上跑一下测试", env: env, phone: false, computer: false))
+        #expect(o3.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
     }
 
     @Test func taskWithNoAgentFailsAndStartsNothing() async {
@@ -472,9 +475,28 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.shown?.mode == .task && r.shown?.place == .computer)
         let tasks = r.shown?.choices.filter { $0.mode == .task }
         #expect(tasks?.map(\.place) == [.phone, .computer])
-        // 只有手机：只有一行
+        // 只有手机、模型却想去电脑（round 5）：本机做，模式词说 phone；Change 菜单仍列 Task · computer（选了就排队等配对）。
+        await r.refresh(input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false).context)
+        #expect(r.shown?.mode == .task && r.shown?.place == .phone && r.shown?.route == .phoneUnpaired)
+        #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone, .computer])
+        // 只有手机、模型也想用手机：只有一行
+        r.decider = FixedDecider(mode: [.task: 0.9, .note: 0.1], place: [.phone: 0.9, .computer: 0.1])
         await r.refresh(input("帮我整理周报", env: env, phone: true, computer: false).context)
         #expect(r.shown?.choices.filter { $0.mode == .task }.map(\.place) == [.phone])
+    }
+
+    @Test func researchWithNoComputerRunsOnThePhoneAndChangeCanStillQueueIt() async {
+        // The owner's case (2026-12-04): Jev says task p 0.999, where = computer; no computer is paired.
+        let (r, env, _) = make([.task: 0.999, .chat: 0.001], place: [.phone: 0.01, .computer: 0.99])
+        let inp = input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false)
+        let o = await r.send(inp)
+        #expect(o.mode == .task && o.kind == .task(.phoneUnpaired) && o.place == .phone)
+        #expect(env.taskCalls.count == 1 && env.taskCalls[0].1 == .phone)
+        // Manual Task · computer from the menu: honoured, queued for pairing, never silently run here.
+        let again = input("帮我调研一下康冠科技，形成一份报告", env: env, phone: true, computer: false)
+        r.choose(ModeChoice(mode: .task, place: .computer), for: again.context)
+        let q = await r.send(again)
+        #expect(q.kind == .task(.queuedForPairing) && env.taskCalls.last?.1 == .computer)
     }
 
     @Test func sendUsesTheDisplayedDecisionForTheSameContextAndAsksAgainForANewOne() async {

@@ -176,8 +176,10 @@ public struct StageRun: Equatable, Sendable, Identifiable {
     public var result: String
     /// 已经「记下」（Keep 之后只剩 Copy）。
     public var kept: Bool
-    public init(id: String, task: String, step: V4Sentence? = nil, phase: Phase = .working, result: String = "", kept: Bool = false) {
-        self.id = id; self.task = task; self.step = step; self.phase = phase; self.result = result; self.kept = kept
+    /// 这次运行自己用 `capture_note` 存下的笔记（调研报告，round 5）：完成时卡上是 Open（打开它）而不是 Keep。
+    public var noteID: String?
+    public init(id: String, task: String, step: V4Sentence? = nil, phase: Phase = .working, result: String = "", kept: Bool = false, noteID: String? = nil) {
+        self.id = id; self.task = task; self.step = step; self.phase = phase; self.result = result; self.kept = kept; self.noteID = noteID
     }
     /// 还在进行（会被审批 / 录音挤到队列里，而不是被 Trace 取代）。
     public var isActive: Bool { switch phase { case .working, .waiting, .asking, .paused: true; default: false } }

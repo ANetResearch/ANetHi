@@ -123,7 +123,8 @@ enum RouterReview {
         guard r.mode == .task else { return r.mode.rawValue }
         switch r.route {
         case .phone: return "task.phone"
-        case .computer, .queuedForPairing: return "task.computer"
+        // The label is where the model wanted it: `phoneUnpaired` runs on the phone only because no computer is paired.
+        case .computer, .queuedForPairing, .phoneUnpaired: return "task.computer"
         default: return "task.none"
         }
     }

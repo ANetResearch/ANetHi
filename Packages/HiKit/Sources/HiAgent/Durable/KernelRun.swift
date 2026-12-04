@@ -27,7 +27,12 @@ extension HarnessKernel {
 
         let trust = await services.effectiveTrust(ctx)
         let visible = services.tools(ctx).filter { $0.minTrust <= trust }
-        let tools: [any AgentTool] = visible.map { DurableTool(inner: $0, journal: journal, runID: run.id, crash: crashHook) }
+        let runKey = run.id
+        let tools: [any AgentTool] = visible.map { t in
+            var d = DurableTool(inner: t, journal: journal, runID: runKey, crash: crashHook)
+            if config.interruptibleTools.contains(t.name) { d.pausedNow = { [weak self] in self?.isPaused(runKey) ?? false } }
+            return d
+        }
         let sessionID = run.sessionID
         let idem: @Sendable (String) -> String = { Journal.idempotencyKey(session: sessionID, toolCallID: $0) }
         let gate = services.gate(ctx)
@@ -81,9 +86,14 @@ extension HarnessKernel {
                     var first = true
                     for await e in s {
                         if first { first = false; if case .start = e { do { try await crash?(.midRequest) } catch { cont.finish(); return } } }
+                        // Which call the model is writing (the long part of a research task is writing the report into `capture_note`).
+                        if case .toolcallStart(let i, let m) = e, i < m.content.count, case .toolCall(let c) = m.content[i], !c.name.isEmpty,
+                           self.withLive(runID, { l in let changed = l.composing != c.name; l.composing = c.name; return changed }) {
+                            self.publishStatus(runID)
+                        }
                         cont.yield(e)
                     }
-                    self.withLive(runID) { $0.inRequest = false }
+                    self.withLive(runID) { $0.inRequest = false; $0.composing = nil }
                     cont.finish()
                 }
                 cont.onTermination = { _ in t.cancel() }
@@ -271,6 +281,8 @@ extension HarnessKernel {
             }
             // A call cancelled by quiesce keeps its intent (no result is recorded), so the next attempt replays it under the same key.
             if isQuiescing(), Task.isCancelled, case .finished(_, let isErr, _) = outcome!, isErr { return .quiesced }
+            // Same for an interruptible call cut by a pause (`DurableTool.pausedNow`).
+            if isPaused(run.id), case .finished(let r, true, _) = outcome!, r.content.joinedText == Self.pausedMarker { return .quiesced }
             switch outcome! {
             case .parked(let p):
                 withLive(run.id) { $0.tool = nil }

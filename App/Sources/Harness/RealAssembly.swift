@@ -75,7 +75,8 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
                     return try? HiKernelFactory.make(directory: HiPaths.harnessDirectory(), vault: hub.vault, host: CommandHubHost(hub: hub),
                                                      auth: HarnessHost.gatewayAuth, transport: HarnessHost.modelTransport,
                                                      configuration: HarnessHost.kernelConfiguration, privacy: HarnessHost.privacyProvider,
-                                                     cards: CardWiring.live)       // `paint_card` in the owner's task runs (doc 31 2.5)
+                                                     cards: CardWiring.live,       // `paint_card` in the owner's task runs (doc 31 2.5)
+                                                     web: HarnessHost.webTools)    // `web_search` / `web_fetch` (round 5)
                 }
                 guard let k = made else { return nil }
                 lock.withLock {
@@ -112,6 +113,14 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
 
     /// The built kernel, without building it (nil until something used the harness).
     var builtKernel: HarnessKernel? { lock.withLock { kernel } }
+
+    /// The last note `run` saved with `capture_note` that is still in the vault (not deleted): a research run's report (round 5).
+    func savedNote(_ run: HarnessRunID) async -> String? {
+        guard let k = await ensure() else { return nil }
+        let ids = k.savedNotes(run: run)
+        guard !ids.isEmpty, let vault = try? HarnessHost.shared.vault() else { return nil }
+        return ids.reversed().first { id in ((try? vault.get(id: id)) ?? nil).map { $0.deletedAt == nil } ?? false }
+    }
 
     /// The owner's own runs from the journal, newest first (the Tasks page after a relaunch). Builds the kernel.
     func userRuns(limit: Int) async -> [RunRecord] {

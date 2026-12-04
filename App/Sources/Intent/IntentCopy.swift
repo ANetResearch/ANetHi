@@ -76,6 +76,8 @@ enum IntentCopy {
         case .task(let r):
             switch r {
             case .phone: return .home("intent.out.task.phone")
+            // The model wanted the computer; none is paired, so this phone does it now (spec 8.2 rule 2). Said honestly.
+            case .phoneUnpaired: return .home("intent.out.task.unpaired")
             case .computer: return .home("intent.out.task.computer")
             case .queuedForPairing: return .home("intent.out.task.queued")
             case .unavailable: return nil

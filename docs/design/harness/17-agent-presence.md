@@ -520,6 +520,33 @@ Simulator E2E (real kernel, journal, bridge and Live Activity; scripted model, n
 - Both runs were repeated on the final code of the branch (2026-12-03 17:07 UTC): the paused card goes straight to "Stopped at a safe point", the completed card has no second "Done", and Home says "Kept: E2E check: the weekly plan i..." (it said "Kept:" before the stream fix).
 - Races: the ordering, two-tap, bridge, controller, coalescer, network-resume and pause/redirect suites (41 tests) passed 8 runs in a row.
 
+### 14.9 Round 5: web tools for research, and the trust they need (branch `p5/research`)
+
+The owner asked for "帮我调研一下康冠科技，形成一份报告" to run on the phone by itself. The local agent now has two web tools (`HiAgent/Tools/WebTools.swift`):
+
+| Tool | What leaves the phone | Annotations | Replay | Trust floor |
+|---|---|---|---|---|
+| `web_search` | the query, to Gravitex (`POST {GRAVITEX_URL}/v1/responses`, built-in `web_search` tool, model `gpt-5.4-mini` by default, `HiGravitexSearchModel`) | read-only, open-world | safe | T1 (absent at T0 and while Hi is locked) |
+| `web_fetch` | one GET of an http(s) URL (no cookies, `NoStoreSession`, 1.5 MB cap, text only) | read-only, open-world | safe | T1 |
+
+Trust rules (`PolicyEngine.authorize`, `HiToolSet.webTools`):
+
+- **Owner-started runs** (`origin .user`, untainted): no approval at the default trust T1. The query leaving the phone is the point of a research task; the owner started it. This is the same answer as G16 for `capture_note`.
+- **Runs started by content from another party** (attached OCR or shared text, and scheduled wakes, which the kernel marks `tainted`): every web call needs an approval (category `send`, reason "Started by content from another party"), with the query or URL in the preview. A planted instruction in a screenshot cannot send the owner's data out in a query.
+- **Peer-origin runs** (a task from a computer over ANet): the tools are absent, whatever the peer's role or trust cap. A computer has its own browser; a peer must not be able to make the phone fetch arbitrary URLs.
+- **Locked Hi / T0**: absent from the tool array and blocked by the gate (minTrust T1).
+
+Guards inside the tools, whatever the trust:
+
+- `web_fetch` reads only URLs that appear in the owner's own request or in a `web_search` result of the same run (read from the run's transcript, so it survives a kill). A fetched page's links are not enough: a page can carry instructions, and an arbitrary URL is a channel out.
+- No local or private hosts (loopback, RFC 1918, link-local, `.local`, single-label names, any IP literal), before and after redirects.
+- A query or URL that contains a redacted credential, ID card, passport, bank card or account number (the run's redaction findings, rehydrated by the guard) is refused. Amounts, names and phone numbers are not, because a research query legitimately repeats what it read on the web.
+- `web_search` refuses URLs in the query (a search engine might open them).
+
+Durability: both tools are replay-safe and **interruptible** (`HarnessKernelConfig.interruptibleTools`). A pause cancels the call in flight within 150 ms instead of waiting 20-40 s for it; the call records no result, keeps its intent row, and resume repeats it under the same idempotency key. Completed calls are never repeated (kernel test `KernelResearchTests.pauseCancelsTheWebCallInFlightAndResumeRepeatsOnlyThatCall`, simulator E2E `PresenceE2EUITests.testResearchStartsByItselfPausesKillsResumesAndOpensTheReport`). Transient failures (timeout, offline, 429, 5xx) are retried twice (2 s, 6 s) inside the call; a 401 / 403 marks the shared Gravitex key rejected (Settings and the cards say so too).
+
+Presence: the step line says "Searching the web", "Reading a page", and "Writing the report" while the model writes the `capture_note` call of a run that used the web tools (`RunStepNames.writingReport`, derived from the streaming tool-call name; a status-only step, no tool runs). At the end the Stage shows the short answer with **Open** (the saved report, `HarnessKernel.savedNotes`) and Copy.
+
 ## 12a. Sibling work in this worktree (read, not changed)
 
 While this change was made, another worker added the app-side presence UI to the same worktree (untracked at the time of writing: `Shared/AgentPresence.swift`, `Shared/PresenceViews.swift`, `Shared/AnetSmiley.swift`, `Extensions/Widgets/HiPresenceActivity.swift`, `App/Sources/Intents/Shared/PresenceIntents.swift`, `ANetHiTests/PresenceTests.swift`, `Packages/HiDesign/.../BrandTokens.swift`) and wrote its own `17-agent-presence.md` over this file; both texts are kept in this file (that one as Appendix A). I read `AgentPresence.swift` and `PresenceIntents.swift` to keep the contracts aligned and did not edit them. How they meet the kernel types:

@@ -6,7 +6,8 @@ import Foundation
 //   ManualIntent         用户手选的模式词（可带 place）；永远优先。
 //   IntentPolicy.resolve(decision:context:bias:manual:) -> ResolvedIntent
 //     1. 个人偏置加到 mode 的 logit（logit = ln p，等价于 p * e^bias 再归一化）；
-//     2. 硬约束：stage = none 时 reply 不可能（重新归一化）；没有已配对电脑时 where = computer 不可能；
+//     2. 硬约束：stage = none 时 reply 不可能（重新归一化）；没有已配对电脑时 where = computer 不可能：本机能做就立刻在本机做
+//        （`phoneUnpaired`，Trace 诚实地说「没有配对的电脑」），本机也做不了才排队等配对（round 5，owner 反馈 1）；
 //     3. p(top) >= 阈值(top) 就做 top；否则取前二里更安全的（recall, chat, note, remind, reply, app, task）。task 低于阈值永远不启动；
 //        猜测不会落在 app 上，除非文字能被命令解析器解析（app 的动作就是那条命令；解析不了的 app 只会变成一次对话，不如次选）；
 //     4. 手选永远赢（唯一例外：stage = none 时手选 reply 无对象，降为 chat）。
@@ -16,18 +17,14 @@ public struct IntentPolicyConfig: Sendable, Equatable {
     /// 每个模式的“可以直接执行”阈值。
     public var thresholds: [IntentMode: Double]
     public var safetyOrder: [IntentMode]
-    /// 电脑不可用、模型却想去电脑时，phone 头的概率至少这么高才改走本机（否则排队等配对）。
-    public var phoneFallbackMin: Double
     /// affirm 头的 top（yes / no）至少这么高才预选。
     public var affirmPreselectMin: Double
 
     public init(thresholds: [IntentMode: Double] = IntentPolicyConfig.defaultThresholds,
                 safetyOrder: [IntentMode] = IntentMode.safetyOrder,
-                phoneFallbackMin: Double = 0.2,
                 affirmPreselectMin: Double = 0.6) {
         self.thresholds = thresholds
         self.safetyOrder = safetyOrder
-        self.phoneFallbackMin = phoneFallbackMin
         self.affirmPreselectMin = affirmPreselectMin
     }
 
@@ -64,7 +61,10 @@ public enum TaskRoute: Sendable, Equatable {
     case phone
     /// 已配对电脑（ANet hand-over）。
     case computer
-    /// 想去电脑但没配对，本机也做不了：入队，配对后发送。
+    /// 模型想去电脑，但没有已配对（且在用）的电脑：本机立刻做（round 5：以前这里排队等配对，什么都不发生）。
+    /// Trace 说「On this phone · no computer paired」；Change 菜单仍列出 Task · computer。
+    case phoneUnpaired
+    /// 想去电脑但没配对，本机也做不了（或用户手选了电脑）：入队，配对后发送。
     case queuedForPairing
     /// 没有任何 agent 可用（本机未配置模型且没配对）。
     case unavailable
@@ -147,7 +147,8 @@ public struct IntentPolicy: Sendable {
         case .computer:
             if computerOK { return .computer }
             // 手选 computer 时尊重手选：本机能做也不改道，只排队。
-            if preferred == nil, phoneOK, decision.place.probability(of: .phone) >= config.phoneFallbackMin { return .phone }
+            // 否则没有电脑就不等：本机能做就本机做，不看 phone 头的概率（「帮我调研一下康冠科技」where = computer p 0.99，以前排队，什么都没跑）。
+            if preferred == nil, phoneOK { return .phoneUnpaired }
             return .queuedForPairing
         }
     }

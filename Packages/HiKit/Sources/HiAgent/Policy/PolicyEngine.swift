@@ -34,6 +34,12 @@ public enum PolicyEngine {
         if effectiveTrust < tool.minTrust { return .block(reason: "Tool \(tool.name) not found") }
         if selfParking.contains(tool.name) { return .allow }
         if ownerConsented.contains(tool.name) { return .allow }
+        // Web tools (round 5, doc 17 "Web tools and trust"): the owner's own request needs no approval (the query leaving the phone is the
+        // point of a research task). A run started by content from another party (attached OCR, a shared page) asks for every call, so a
+        // planted instruction cannot send the owner's data out in a query or a URL. Peer runs never have them.
+        if HiToolSet.webTools.contains(tool.name) {
+            return tainted ? .needsApproval(ApprovalSpec(summary: "Allow Hi to \(HiToolSet.phrase(for: tool.name))", category: "send", reason: "Started by content from another party")) : .allow
+        }
         if ann.readOnly { return .allow }
         if ann.openWorld {
             return .needsApproval(ApprovalSpec(summary: "Allow Hi to \(HiToolSet.phrase(for: tool.name))", category: "send", reason: tainted ? "Started by content from another party" : "Sends data off this phone"))

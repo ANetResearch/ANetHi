@@ -50,6 +50,8 @@ public struct HarnessKernelConfig: Sendable {
     public var transientRetryCap: TimeInterval = 900
     /// Tools whose execution is a hand-over to another ANet agent (presence `delegating` while they run).
     public var delegatingTools: Set<String> = ["send_task"]
+    /// Read-only, replay-safe and slow (20-40 s): a pause cancels a call of these at once instead of waiting for it (round 5).
+    public var interruptibleTools: Set<String> = ["web_search", "web_fetch"]
     public var maxTokens: Int? = 4096
     public init(model: ModelInfo) { self.model = model }
 }

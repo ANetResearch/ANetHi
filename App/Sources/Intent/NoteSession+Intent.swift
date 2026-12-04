@@ -31,6 +31,14 @@ extension NoteSession {
         router.refreshSoon { [weak self] in self?.contextInput() ?? ContextInput() }
     }
 
+    /// Jev finished loading (or was unloaded): the decision cached for the text in the composer came from the rules, which guess Keep below
+    /// the task threshold. Drop it and decide again, so the mode word and the send agree with Jev (round 5: a request typed in the first
+    /// seconds after a cold launch was kept as a note instead of starting the task).
+    func intentEngineChanged() {
+        router.invalidate()
+        if !trimmedDraft.isEmpty || !attachments.isEmpty { refreshModeWord() }
+    }
+
     /// 模式词菜单里选了一个（发送前手改）：记入纠正日志，词立刻换成它。
     func chooseMode(_ c: ModeChoice) {
         router.choose(c, for: contextInput())

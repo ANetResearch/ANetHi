@@ -76,6 +76,23 @@ public struct GravitexClient: Sendable, Equatable {
         return r
     }
 
+    // MARK: Responses API (web search for the local agent, round 5)
+
+    /// `POST {base}/v1/responses` (OpenAI Responses API; the account's built-in `web_search` tool). Same service, same key as the cards.
+    public var responsesEndpoint: URL { base.appendingPathComponent("v1").appendingPathComponent("responses") }
+
+    /// A Responses request with its JSON body. Never logged. The key only lands in the `Authorization` header.
+    public func responsesRequest(key: String, body: Data, timeout: TimeInterval) -> URLRequest {
+        var r = URLRequest(url: responsesEndpoint)
+        r.httpMethod = "POST"
+        r.setValue("Bearer " + key, forHTTPHeaderField: "Authorization")
+        r.setValue("application/json", forHTTPHeaderField: "Content-Type")
+        r.setValue("application/json", forHTTPHeaderField: "Accept")
+        r.timeoutInterval = timeout
+        r.httpBody = body
+        return r
+    }
+
     // MARK: response
 
     public enum Parsed: Sendable, Equatable {

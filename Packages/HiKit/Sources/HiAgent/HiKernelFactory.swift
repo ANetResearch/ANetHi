@@ -24,19 +24,29 @@ public enum HiKernelFactory {
     /// `auth` reads the user's LLM settings on each request (never cached, never logged).
     public static func make(directory: URL, vault: Vault, host: any HiHost, auth: @escaping GatewayAuth, transport: @escaping HTTPTransport = DeepSeekProvider.urlSessionTransport(),
                             configuration: Configuration = .init(), privacy: @escaping @Sendable () -> PrivacyInputs = { PrivacyInputs() }, clock: @escaping @Sendable () -> Date = { Date() },
-                            cards: (any CardPainting)? = nil) throws -> HarnessKernel {
+                            cards: (any CardPainting)? = nil, web: WebToolsConfig? = nil) throws -> HarnessKernel {
         let database = try HarnessDatabase(url: directory.appendingPathComponent("harness.sqlite"))
         let signals = SignalStore(database: database, clock: clock)
         let wakes = WakeScheduler(database: database, clock: clock)
         let provider = DeepSeekProvider(auth: auth, transport: transport)
         let cfg = configuration
         let guards = GuardCache()
+        let sessions = SessionStore(database: database, clock: clock)
         @Sendable func env(_ ctx: RunContext) -> HiToolEnv {
             var e = HiToolEnv(vault: vault, host: host, signals: signals, wakes: wakes, clock: clock, run: ctx, sendTaskReplaySafe: cfg.sendTaskReplaySafe)
             // Cards (doc 31 2.5): the painter, the run's redaction originals (read at call time from its guard) and the app language.
             e.cards = (cards?.isEnabled ?? false) ? cards : nil
             e.redactionOriginals = { guards.existing(ctx)?.guardValue?.session.snapshot.map(\.original) ?? [] }
             e.cardLanguage = { (cfg.promptEnvironment?().languageTag ?? "en").hasPrefix("zh") ? "zh-Hans" : "en" }
+            // Web tools (round 5): what `web_fetch` may read comes from the run's own transcript (survives a kill); the redaction findings
+            // keep credentials and identity numbers out of queries and URLs.
+            if var w = web {
+                w.language = { cfg.promptEnvironment?().languageTag ?? "en" }
+                e.web = w
+                let goal = ctx.goal, session = ctx.sessionID
+                e.webEvidence = { HiToolSet.webEvidence(goal: goal, messages: (try? sessions.buildContext(SessionHandle(id: session)).messages) ?? []) }
+                e.redactionFindings = { guards.existing(ctx)?.guardValue?.session.snapshot ?? [] }
+            }
             return e
         }
         let services = KernelServices(

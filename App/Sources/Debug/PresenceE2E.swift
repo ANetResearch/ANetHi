@@ -103,6 +103,14 @@ nonisolated enum DebugNetFault {
         private final class Box: @unchecked Sendable { let lock = NSLock(); var path = true; var cut = false }
     }
 
+    /// The web tools' requests fail as offline while the switch is on.
+    static func wrapWeb(_ inner: @escaping WebTransport) -> WebTransport {
+        { req, max in
+            if DebugNetFault.isOn { throw URLError(.notConnectedToInternet) }
+            return try await inner(req, max)
+        }
+    }
+
     /// Model requests fail as offline while the switch is on (before and during the request, like a real loss).
     static func wrap(_ inner: @escaping HTTPTransport) -> HTTPTransport {
         { req in
@@ -125,13 +133,14 @@ nonisolated enum DebugNetFault {
     }
 }
 
-/// The scripted model for `-HiHarnessScript e2e`.
+/// The scripted model for `-HiHarnessScript e2e` (and `research`, `ResearchScript`).
 nonisolated enum ScriptedModelTransport {
     static let noteText = "E2E check: the weekly plan is ready"
     static let answer = "Saved the note and found it in your notes."
 
     static func make(_ name: String) -> HTTPTransport {
-        { req in
+        if name == "research" { return ResearchScript.model() }
+        return { req in
             let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
             let results = body.components(separatedBy: "\"role\":\"tool\"").count - 1
             let steered = body.contains("The owner changed your instructions")
@@ -154,19 +163,134 @@ nonisolated enum ScriptedModelTransport {
         }
     }
 
-    private static func chunk(_ delta: String, finish: String?) -> String {
+    static func chunk(_ delta: String, finish: String?) -> String {
         let f = finish.map { "\"\($0)\"" } ?? "null"
         return #"data: {"id":"e2e","object":"chat.completion.chunk","created":1,"model":"deepseek-flash","choices":[{"index":0,"delta":\#(delta),"finish_reason":\#(f)}],"usage":null}"#
     }
 
-    private static func toolCall(id: String, name: String, args: String) -> [String] {
+    static func toolCall(id: String, name: String, args: String) -> [String] {
         let escaped = args.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"")
         return [chunk(#"{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"\#(id)","type":"function","function":{"name":"\#(name)","arguments":"\#(escaped)"}}]}"#, finish: nil),
                 chunk("{}", finish: "tool_calls")]
     }
 
-    private static func text(_ s: String) -> [String] {
+    static func text(_ s: String) -> [String] {
         [chunk(#"{"role":"assistant","content":"\#(s)"}"#, finish: nil), chunk("{}", finish: "stop")]
+    }
+}
+
+/// `-HiHarnessScript research` (round 5): the owner's research request, scripted end to end with no network.
+///   model request 1 -> `web_search` · 2 -> `web_fetch` of a source the search returned · 3 -> `capture_note` with the report, streamed slowly
+///   (the card says "Writing the report") · 4 -> the short answer. Stateless (counts tool results), so it survives a kill and relaunch.
+///   The web is `ScriptedWeb`: the search answers in 7 s, the page in 8 s (room to pause mid-call: the pause cancels it, resume repeats it);
+///   the report streams for 8 s. Each step outlasts the card's 5 s step budget, so the Live Activity shows every step line.
+nonisolated enum ResearchScript {
+    static let request = "帮我调研一下康冠科技，形成一份报告"
+    static let pageURL = "https://ir.example.com/ktc/annual-2025"
+    static let reportTitle = "康冠科技调研报告"
+    static let report = """
+    康冠科技调研报告
+
+    一、公司概况
+    康冠科技是一家智能显示产品制造商，主营智能交互平板与智能电视 [1]。
+
+    二、经营情况
+    2025 年营业收入约 150 亿元，境外收入占比超过一半 [2]。
+
+    三、看点与风险
+    交互平板出货稳居行业前列；面板价格与汇率波动是主要风险 [2]。
+
+    Sources
+    [1] https://news.example.com/ktc-profile
+    [2] https://ir.example.com/ktc/annual-2025
+    """
+    static let answer = "报告已写好并保存为一条笔记：康冠科技调研报告（营收、业务、风险，附 2 个来源）。"
+
+    static func model() -> HTTPTransport {
+        { req in
+            let body = req.httpBody.flatMap { String(data: $0, encoding: .utf8) } ?? ""
+            let results = body.components(separatedBy: "\"role\":\"tool\"").count - 1
+            typealias T = ScriptedModelTransport
+            // Another kind of request (the cards' light "consider" run has no web tools): a plain short answer, not the research script.
+            guard body.contains("web_search") else { PresenceTrace.note("MODEL other request -> text"); return lines(T.text("No card this time.")) }
+            PresenceTrace.note("MODEL request toolResults=\(results)")
+            func esc(_ s: String) -> String {
+                s.replacingOccurrences(of: "\\", with: "\\\\").replacingOccurrences(of: "\"", with: "\\\"").replacingOccurrences(of: "\n", with: "\\n")
+            }
+            switch results {
+            case 0:
+                try await Task.sleep(for: .seconds(1.5))
+                PresenceTrace.note("MODEL reply toolResults=0 -> web_search")
+                return lines(T.toolCall(id: "call_r5_search", name: "web_search", args: #"{"query":"康冠科技 主营业务 2025年 营收"}"#))
+            case 1:
+                try await Task.sleep(for: .seconds(1.5))
+                PresenceTrace.note("MODEL reply toolResults=1 -> web_fetch")
+                return lines(T.toolCall(id: "call_r5_fetch", name: "web_fetch", args: #"{"url":"\#(pageURL)"}"#))
+            case 2:
+                try await Task.sleep(for: .seconds(1))
+                PresenceTrace.note("MODEL reply toolResults=2 -> capture_note (streamed)")
+                // The call's name first, then the long report after a pause: the card says "Writing the report" while it streams.
+                let args = "{\"title\":\"\(reportTitle)\",\"text\":\"\(esc(report))\",\"url\":\"\(pageURL)\"}"
+                let start = T.chunk(#"{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_r5_report","type":"function","function":{"name":"capture_note","arguments":""}}]}"#, finish: nil)
+                let rest = T.chunk("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\(esc(args))\"}}]}", finish: nil)
+                let end = T.chunk("{}", finish: "tool_calls")
+                return HTTPExchange(status: 200, lines: AsyncThrowingStream { c in
+                    let t = Task {
+                        c.yield(start); c.yield("")
+                        do { try await Task.sleep(for: .seconds(8)) } catch { c.finish(throwing: error); return }
+                        for l in [rest, "", end, "", "data: [DONE]", ""] { c.yield(l) }
+                        c.finish()
+                    }
+                    c.onTermination = { _ in t.cancel() }
+                })
+            default:
+                try await Task.sleep(for: .seconds(1))
+                PresenceTrace.note("MODEL reply toolResults=\(results) -> answer")
+                return lines(T.text(answer))
+            }
+        }
+    }
+
+    private static func lines(_ ls: [String]) -> HTTPExchange {
+        HTTPExchange(status: 200, lines: AsyncThrowingStream { c in
+            for l in ls { c.yield(l); c.yield("") }
+            c.yield("data: [DONE]"); c.yield("")
+            c.finish()
+        })
+    }
+}
+
+/// The web for `-HiHarnessScript research`: a Gravitex Responses answer with citations, and one HTML page. Every call is traced (`WEB …`),
+/// so the evidence shows how many times each ran.
+nonisolated enum ScriptedWeb {
+    static func config() -> WebToolsConfig {
+        WebToolsConfig(search: GravitexClient(baseURL: "https://gravitex.example", model: nil), searchModel: nil, key: { "e2e-fixture" }, transport: transport)
+    }
+
+    static let searchJSON = #"""
+    {"output":[{"type":"web_search_call","status":"completed","action":{"type":"search","queries":["康冠科技 主营业务 2025年 营收"]}},
+    {"type":"message","role":"assistant","content":[{"type":"output_text","text":"康冠科技主营智能交互平板和智能电视（[news.example.com](https://news.example.com/ktc-profile?utm_source=openai)）。2025 年营业收入约 150 亿元，境外收入过半（[ir.example.com](https://ir.example.com/ktc/annual-2025?utm_source=openai)）。",
+    "annotations":[{"type":"url_citation","url":"https://news.example.com/ktc-profile?utm_source=openai","title":"康冠科技公司简介"},
+    {"type":"url_citation","url":"https://ir.example.com/ktc/annual-2025?utm_source=openai","title":"康冠科技 2025 年年度报告摘要"}]}]}]}
+    """#
+
+    static let pageHTML = """
+    <!doctype html><html><head><title>康冠科技 2025 年年度报告摘要</title><style>body{}</style><script>var x=1;</script></head>
+    <body><nav>首页 | 投资者关系</nav><h1>2025 年年度报告摘要</h1><p>营业收入约 150 亿元，境外收入占比超过一半。</p>
+    <ul><li>智能交互平板出货居行业前列</li><li>智能电视以 ODM 为主</li></ul><p>风险：面板价格、汇率波动。</p><footer>版权所有</footer></body></html>
+    """
+
+    static let transport: WebTransport = { req, _ in
+        if req.url?.path.hasSuffix("/v1/responses") == true {
+            PresenceTrace.note("WEB search start")
+            try await Task.sleep(for: .seconds(7))          // long enough for the card's 5 s step budget (PresenceCoalescer.stepInterval)
+            PresenceTrace.note("WEB search done")
+            return WebResponse(status: 200, headers: ["content-type": "application/json"], body: Data(searchJSON.utf8), finalURL: req.url)
+        }
+        PresenceTrace.note("WEB fetch start \(req.url?.host ?? "")")
+        do { try await Task.sleep(for: .seconds(8)) } catch { PresenceTrace.note("WEB fetch cancelled"); throw error }
+        PresenceTrace.note("WEB fetch done")
+        return WebResponse(status: 200, headers: ["content-type": "text/html; charset=utf-8"], body: Data(pageHTML.utf8), finalURL: req.url)
     }
 }
 

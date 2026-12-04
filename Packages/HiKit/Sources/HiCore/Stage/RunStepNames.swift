@@ -14,7 +14,14 @@ public enum RunStepNames {
         "check_approvals": "approvals",
         "request_approval": "approval",
         "schedule_wake": "wake",
+        "web_search": "web",
+        "web_fetch": "fetch",
+        // Not a tool: the model is writing a `capture_note` call after web research (`HarnessKernel` reports it as this step).
+        writingReport: "report",
     ]
+
+    /// The step "Writing the report": a run that used the web tools is composing its `capture_note` call (the long part of a research task).
+    public static let writingReport = "write_report"
 
     /// `tool == nil`：此刻没有工具（模型在回答）。
     public static func sentence(tool: String?) -> V4Sentence {
