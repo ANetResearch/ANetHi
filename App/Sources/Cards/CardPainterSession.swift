@@ -261,6 +261,11 @@ nonisolated final class BackgroundTransfer: NSObject, CardTransfer, URLSessionDa
         c.httpMaximumConnectionsPerHost = 1
         c.timeoutIntervalForRequest = 150
         c.timeoutIntervalForResource = 86_400
+        // Nothing of a request (its Authorization header included) may land in Caches/Cache.db or the cookie store.
+        c.urlCache = nil
+        c.requestCachePolicy = .reloadIgnoringLocalCacheData
+        c.httpCookieStorage = nil
+        c.httpShouldSetCookies = false
         let q = OperationQueue()
         q.maxConcurrentOperationCount = 1
         session = URLSession(configuration: c, delegate: self, delegateQueue: q)

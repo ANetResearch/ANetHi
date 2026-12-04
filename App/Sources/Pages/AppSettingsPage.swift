@@ -268,10 +268,11 @@ struct AppSettingsPage: View {
         SettingsSwitch(label: V4.pages("set.paint"), description: paintLine, isOn: flag(.paintCards))
             .accessibilityIdentifier("settings.paintCards")
         ShSeparator()
-        VStack(alignment: .leading, spacing: 4) {
-            SettingsRow(V4.pages("set.paint.key")) { SettingsValue(keyStatusText).accessibilityIdentifier("settings.imageKey.status") }
-            HStack(spacing: 8) {
-                Spacer(minLength: 0)
+        // The status is the row's description (never any part of the key); the actions sit where a row's control sits.
+        SettingsRow(V4.pages("set.paint.key"), description: keyStatusText) {
+            VStack(alignment: .trailing, spacing: 8) {
+                ShButton(V4.pages("set.paint.key.replace"), variant: .outline, size: .sm) { keyDraft = ""; keyFieldID = UUID(); keyPasteCount = nil; keyDrawer = true }
+                    .accessibilityIdentifier("settings.imageKey.replace")
                 if CardKey.shared.source == "own" {
                     ShButton(V4.pages("set.paint.key.reset"), variant: .outline, size: .sm) {
                         // No Undo: the own key is deleted, there is nothing to go back to. The ledger records the source only.
@@ -281,11 +282,9 @@ struct AppSettingsPage: View {
                     }
                     .accessibilityIdentifier("settings.imageKey.reset")
                 }
-                ShButton(V4.pages("set.paint.key.replace"), variant: .outline, size: .sm) { keyDraft = ""; keyFieldID = UUID(); keyPasteCount = nil; keyDrawer = true }
-                    .accessibilityIdentifier("settings.imageKey.replace")
             }
-            .padding(.bottom, 8)
         }
+        .accessibilityIdentifier("settings.imageKey")
     }
 
     /// The statement, or (when cards cannot work) the reason. The switch keeps its own value.

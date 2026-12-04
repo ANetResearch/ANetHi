@@ -13,6 +13,8 @@ import HiCore
 
     @Test func inflectionsMatchTheirBase() {
         for w in ["umbrellas", "windows", "brushes", "candles", "berries", "sleeping", "painted", "warmer", "quietest"] { #expect(CardLexicon.contains(w), "\(w)") }
+        // British spellings and everyday compounds the live model writes (a live consider run was rejected on "blue-grey colour").
+        for w in ["colour", "grey", "harbour", "paintbrushes", "sketchbook", "houseplants", "candlelight"] { #expect(CardLexicon.contains(w), "\(w)") }
         // A deny word stays out in its inflected forms too.
         #expect(!CardLexicon.contains("hospitals"))
     }

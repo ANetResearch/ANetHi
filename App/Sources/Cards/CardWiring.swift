@@ -35,7 +35,22 @@ enum CardWiring {
         nc.addObserver(forName: UIApplication.didEnterBackgroundNotification, object: nil, queue: .main) { _ in
             MainActor.assumeIsolated { CardTrigger.shared?.sceneChanged(active: false) }
         }
+        #if DEBUG
+        liveNoteIfRequested(model: model)
+        #endif
     }
+
+    #if DEBUG
+    /// `-HiCardsLiveNote "<text>"` (Debug, the 6.1 live acceptance run without UI): saves the text as a note in the real vault and
+    /// considers it like the Developer row "Consider last note" (random gate bypassed). The consider run starts once the app is active.
+    private static func liveNoteIfRequested(model: AppModel) {
+        let args = ProcessInfo.processInfo.arguments
+        guard let i = args.firstIndex(of: "-HiCardsLiveNote"), i + 1 < args.count else { return }
+        let id = "mem_live_" + UUID().uuidString.prefix(8).lowercased()
+        guard (try? model.vault.upsert(MemoryItem(id: id, kind: .text, entry: .hiInput, userText: args[i + 1]))) != nil else { return }
+        CardTrigger.shared?.considerNow(itemID: id)
+    }
+    #endif
 
     /// The session the triggers read chat turns and the router from (set by the first `NoteSession` that sends).
     static weak var session: NoteSession?

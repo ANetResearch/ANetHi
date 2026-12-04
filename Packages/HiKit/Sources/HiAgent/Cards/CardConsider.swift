@@ -84,9 +84,12 @@ public enum CardConsider {
         public var sentRequest: Bool
         public var calls: Int
         public var turns: Int
-        public init(outcome: Outcome, sentRequest: Bool, calls: Int, turns: Int) {
-            self.outcome = outcome; self.sentRequest = sentRequest; self.calls = calls; self.turns = turns
+        /// The validation reasons the tool returned (fixed strings from `CardGuard` / `PaintCardTool`, never owner text). For the log.
+        public var reasons: [String] = []
+        public init(outcome: Outcome, sentRequest: Bool, calls: Int, turns: Int, reasons: [String] = []) {
+            self.outcome = outcome; self.sentRequest = sentRequest; self.calls = calls; self.turns = turns; self.reasons = reasons
         }
+        public var logLine: String { reasons.isEmpty ? outcome.logLine : outcome.logLine + " (" + reasons.joined(separator: "; ") + ")" }
     }
 
     public static let maxCalls = 2
@@ -175,14 +178,16 @@ public enum CardConsider {
         }
         timer.cancel()
         let state = await agent.state
-        return Result(outcome: tracker.outcome(error: state.errorMessage), sentRequest: tracker.didSend, calls: tracker.calls, turns: tracker.turns)
+        return Result(outcome: tracker.outcome(error: state.errorMessage), sentRequest: tracker.didSend, calls: tracker.calls, turns: tracker.turns,
+                      reasons: tracker.reasons)
     }
 
     /// Run bookkeeping, shared with the loop's hooks.
     final class Tracker: @unchecked Sendable {
         private let lock = NSLock()
         private var _sent = false, _calls = 0, _turns = 0, _timedOut = false
-        private var painted: String?, skipped: String?, rejectedOnce = false
+        private var painted: String?, skipped: String?, rejectedOnce = false, _reasons: [String] = []
+        var reasons: [String] { lock.withLock { _reasons } }
         var finished: Bool { lock.withLock { painted != nil || skipped != nil } }
         var didSend: Bool { lock.withLock { _sent } }
         var calls: Int { lock.withLock { _calls } }
@@ -195,7 +200,10 @@ public enum CardConsider {
             lock.withLock {
                 for prefix in ["painting: ", "exists: ", "ready: ", "failed: "] where text.hasPrefix(prefix) { painted = String(text.dropFirst(prefix.count)) }
                 if text.hasPrefix("skipped: ") { skipped = String(text.dropFirst("skipped: ".count)) }
-                if text.hasPrefix("rejected: ") || isError { rejectedOnce = true }
+                if text.hasPrefix("rejected: ") || isError {
+                    rejectedOnce = true
+                    if text.hasPrefix("rejected: ") { _reasons.append(String(text.dropFirst("rejected: ".count).prefix(120))) }
+                }
             }
         }
         func outcome(error: String?) -> Outcome {

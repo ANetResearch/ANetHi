@@ -101,6 +101,9 @@ private let plan = CardMoment(trigger: .note, itemID: "mem_plan", offered: [.ide
         #expect(rig.painter.enqueued.isEmpty)
         #expect(r.outcome == .rejected)
         #expect(r.turns <= CardConsider.maxTurns)
+        // The log line carries the fixed reasons only, never the scene.
+        #expect(r.reasons.first == CardGuard.noNames)
+        #expect(!r.logLine.contains("Paris") && !r.logLine.contains("tokyo") && r.logLine.hasPrefix("rejected ("))
     }
 
     @MainActor @Test func promptsCarryNoMomentInTheSystemAndNoMonth() async throws {

@@ -225,7 +225,7 @@ final class CardTrigger {
         guard gen == generation else { return }
         if let result {
             if result.sentRequest { env.countSent() }
-            triggerLog.info("cards consider \(result.outcome.logLine, privacy: .public)")
+            triggerLog.info("cards consider \(result.logLine, privacy: .public)")
         }
         if p.trigger != .chat { env.removePending(p.itemID) }
         inFlight = nil
