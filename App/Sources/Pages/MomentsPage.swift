@@ -11,8 +11,7 @@ struct MomentsPage: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         PageScaffold(session: session, title: V4.menu("moments")) {
-            // Pictures do not scale; titles scale up to AX1 and wrap to two lines from xxxLarge (larger sizes broke words mid-way).
-            MomentsContent(session: session).dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            MomentsContent(session: session)
         }
     }
 }
@@ -21,10 +20,8 @@ struct MomentsPage: View {
 private struct MomentsContent: View {
     let session: NoteSession
 
-    @Environment(\.dynamicTypeSize) private var dts
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.accessibilityReduceMotion) private var reduce
-    @ScaledMetric(relativeTo: .footnote) private var titleLine = HomeMetrics.cardTitleHeight
     @State private var width: CGFloat = 0
     @State private var seen = CardSeen()
     @State private var menuFor: String?
@@ -43,8 +40,11 @@ private struct MomentsContent: View {
                     LazyVStack(alignment: .leading, spacing: 0) {
                         ForEach(Array(days.enumerated()), id: \.element.id) { d, day in
                             Section {
-                                MomentsDay(day: day, dayIndex: d, metrics: metrics, revealBase: revealBase(d),
+                                // Pictures do not scale; tile titles scale up to AX1 and wrap to two lines from xxxLarge (beyond AX1
+                                // they broke words mid-way). Only the tiles are capped: day headers and the empty state scale fully.
+                                MomentsDay(day: day, dayIndex: d, width: width > 0 ? width : 428, revealBase: revealBase(d),
                                            seen: seen, menuFor: $menuFor, session: session)
+                                    .dynamicTypeSize(...DynamicTypeSize.accessibility1)
                             } header: {
                                 header(day, index: d)
                             }
@@ -64,10 +64,6 @@ private struct MomentsContent: View {
     }
 
     private var paintingKey: [String] { days.flatMap(\.cards).filter { $0.state == .painting }.map(\.id) }
-
-    var metrics: MomentsMetrics {
-        MomentsMetrics(width: width > 0 ? width : 428, titleLine: titleLine, lines: dts >= .xxxLarge ? 2 : 1)
-    }
 
     /// Tile order of the first tile of day `d` (Texts reveal: first 12 tiles only).
     private func revealBase(_ d: Int) -> Int { days.prefix(d).reduce(0) { $0 + $1.cards.count } }
@@ -121,7 +117,7 @@ private struct MomentsContent: View {
 }
 
 /// Grid numbers (1.7): 3 columns, gap 12, cell `s = floor((W - 48 - 24) / 3)`, large `L = 2s + 12`, title block `t = lines x titleLine`.
-struct MomentsMetrics: Equatable {
+nonisolated struct MomentsMetrics: Equatable {
     var width: CGFloat
     var titleLine: CGFloat
     var lines: Int
@@ -133,19 +129,27 @@ struct MomentsMetrics: Equatable {
     var t: CGFloat { CGFloat(lines) * titleLine }
     /// Block A = max(L + 6 + t, 2 (s + 6 + t) + 12); the large tile is top-aligned and the leftover is paper.
     var blockA: CGFloat { max(large + HomeMetrics.cardTitleGap + t, 2 * (s + HomeMetrics.cardTitleGap + t) + Self.gap) }
+
+    /// Titles wrap to two lines from xxxLarge.
+    static func lines(for dts: DynamicTypeSize) -> Int { dts >= .xxxLarge ? 2 : 1 }
 }
 
 /// One day: Block A (large + side column of two, mirrored on odd days), then Row B (cards 4-6, leading-aligned).
+/// Its metrics are read under the tiles' own (capped) Dynamic Type size, so the title block matches the titles drawn.
 private struct MomentsDay: View {
     let day: CardDay
     let dayIndex: Int
-    let metrics: MomentsMetrics
+    let width: CGFloat
     let revealBase: Int
     let seen: CardSeen
     @Binding var menuFor: String?
     let session: NoteSession
 
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var dts
+    @ScaledMetric(relativeTo: .footnote) private var titleLine = HomeMetrics.cardTitleHeight
+
+    private var metrics: MomentsMetrics { MomentsMetrics(width: width, titleLine: titleLine, lines: MomentsMetrics.lines(for: dts)) }
 
     var body: some View {
         let cards = day.cards
@@ -169,7 +173,21 @@ private struct MomentsDay: View {
                 }
             }
         }
+        #if DEBUG
+        .overlay(alignment: .topLeading) { if dayIndex == 0 { probe } }
+        #endif
     }
+
+    #if DEBUG
+    /// UI tests read the grid numbers of the first day from here.
+    private var probe: some View {
+        Color.clear.frame(width: 1, height: 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("moments.probe")
+            .accessibilityValue("lines=\(metrics.lines) s=\(Int(metrics.s)) L=\(Int(metrics.large)) blockA=\(Int(metrics.blockA.rounded()))")
+            .allowsHitTesting(false)
+    }
+    #endif
 
     /// With one card there is no side column (the large tile alone); its slot keeps the rhythm only when cards exist.
     @ViewBuilder private func sideColumn(_ cards: [HiCard]) -> some View {

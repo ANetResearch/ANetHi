@@ -1,6 +1,5 @@
 import HiCore
 import HiDesign
-import HiIntent
 import SwiftUI
 
 /// Tap and long-press routing for a watercolor card (doc 31, 1.5). Home's shelf and the Moments page share it; existing APIs only.
@@ -28,10 +27,14 @@ enum CardActions {
             guard !id.hasPrefix("mem_fixture_") else { return }
             session.stage.open(.peek(entryID: id))
         case .chat:
-            // No API shows an older turn (the conversation is memory only): preset the mode word and focus the composer. The Stage is unchanged.
-            // `requestFocus` (not `focusInputToken`, whose capture entry clears the greeting and with it the chosen mode).
+            // No API shows an older turn (the conversation is memory only): focus the composer. The Stage is unchanged.
+            // `requestFocus` (not `focusInputToken`, whose capture entry clears the greeting).
+            // Doc 31 1.5 also presets the chat mode word, but the only API for it (`chooseMode` -> `IntentRouter.choose`) writes a
+            // correction ("the owner chose chat over the prediction") into the CorrectionLog and PersonalBias, so every tap on a picture
+            // would train the router toward chat, and it fires a second selection haptic. Requested a non-logging
+            // `IntentRouter.preset(_:for:)` (requests.md, cards-home); when it lands, add here:
+            // `session.router.preset(ModeChoice(mode: .chat, place: nil), for: session.contextInput())`.
             session.requestFocus()
-            session.chooseMode(ModeChoice(mode: .chat, place: nil))
         case .run(let id):
             if let raw = LocalAgent.shared.run(id)?.runID?.raw, LocalAgent.shared.focus(runID: raw) { return }
             session.menu.select(.tasks)
@@ -42,7 +45,14 @@ enum CardActions {
     static func paintAgain(_ card: HiCard) {
         guard let s = store, s.canPaint, card.state != .painting else { return }
         HiHaptics.selection()
+        WashClock.forget(card.id)       // a new painting blooms once more (1.4)
         s.paintAgain(card.id)
+    }
+
+    /// VoiceOver "Paint again" (1.8): paints when it can; otherwise says why, as the disabled menu item and its reason label do (1.5).
+    static func paintAgainByVoiceOver(_ card: HiCard) {
+        if store?.canPaint == true { paintAgain(card); return }
+        if let r = reason(store?.availability ?? .off) { AccessibilityNotification.Announcement(r).post() }
     }
 
     /// Remove card (`x`): the card leaves; toast "Card removed" with Undo. The item is never touched.

@@ -68,6 +68,7 @@ public struct ShPictureCard: View {
         .overlay(shape.strokeBorder(Color.sh.border, lineWidth: 1))
         .task(id: imageURL) { await load() }
         .onChange(of: state) { old, new in
+            if old == .painting { WashClock.forget(seed) }
             guard old == .painting, new == .ready, reveals else { return }
             pendingReveal = true
             fadingWash = true

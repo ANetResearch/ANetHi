@@ -80,3 +80,31 @@ public enum WashTokens {
         return Double(h % 10_000) / 10_000
     }
 }
+
+/// When each painting card's wash started (doc 31, 1.4: the bloom happens once, when painting begins). Lives outside the view, so a
+/// wash whose view is recreated (back to Home from a page, a Moments tile scrolling back in) continues in the breath, or at rest after
+/// `breathLimit`, instead of blooming again (A8: no motion without a cause). Keyed by card id (`seed`).
+@MainActor
+public enum WashClock {
+    private static var starts: [String: Date] = [:]
+
+    /// The wash start for `seed`: the recorded one, or `now` (a first sight: it blooms) recorded from here on.
+    public static func start(for seed: String, now: Date = Date()) -> Date {
+        if let s = starts[seed] { return s }
+        starts[seed] = now
+        return now
+    }
+
+    /// The app became active again: every known wash skips the bloom and restarts its 2-minute breath (the limit counts per
+    /// foreground session).
+    public static func activated(now: Date = Date()) {
+        let s = now.addingTimeInterval(-WashTokens.bloomDuration)
+        for k in starts.keys { starts[k] = s }
+    }
+
+    /// The card left `painting` (or is painted again): its next painting blooms once more.
+    public static func forget(_ seed: String) { starts[seed] = nil }
+
+    /// Tests only.
+    public static func reset() { starts = [:] }
+}

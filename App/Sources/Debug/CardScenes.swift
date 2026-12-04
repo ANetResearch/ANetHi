@@ -8,10 +8,11 @@ import SwiftUI
 /// Watercolor card scenes (doc 31, 6.2). `V4HomeScenes.register()` calls `CardScenes.register()` once, inside `DebugScenes.bootstrap()`:
 /// that is also where the fixture store is installed, before Home first reads `CardStores.shared.current`.
 ///
-/// `-HiCards <variant>` picks the fixture (`FixtureCardStore`); a `cards-*` scene without it uses the variant in this table.
-/// Shots: `scripts/shots.sh cards-home <scene> <en|zh-Hans> <light|dark> -HiFixture <fixture>`.
+/// `-HiCards <variant>` is the one switch for the fixture store (`FixtureCardStore`), the same argument cards-core reads to skip the live
+/// store (3.4). A `cards-*` scene **without** it runs against the live store (the 7.3 live-card check), so pass the variant from this table:
+/// `scripts/shots.sh cards-home <scene> <en|zh-Hans> <light|dark> -HiFixture <fixture> -HiCards <variant>`.
 ///
-/// | Scene | `-HiFixture` | Cards variant | What it shows |
+/// | Scene | `-HiFixture` | `-HiCards` | What it shows |
 /// |---|---|---|---|
 /// | `cards-home` | typical-day | fixture | evening greeting, three cards |
 /// | `cards-one` | typical-day | fixture-one | one card |
@@ -30,17 +31,10 @@ import SwiftUI
 /// | `cards-moments-many` | typical-day | fixture-many | 60 days (performance) |
 @MainActor
 enum CardScenes {
-    private static let defaults: [String: String] = [
-        "cards-home": "fixture", "cards-one": "fixture-one", "cards-painting": "fixture-painting", "cards-answer-tall": "fixture",
-        "cards-answer-short": "fixture", "cards-typing": "fixture", "cards-menu": "fixture", "cards-cap": "fixture-cap",
-        "cards-nokey": "fixture-nokey", "cards-stream": "fixture", "cards-moments": "fixture", "cards-moments-failed": "fixture-failed",
-        "cards-moments-empty": "fixture-empty", "cards-moments-off": "fixture-off", "cards-moments-many": "fixture-many",
-    ]
-
-    /// The fixture variant for this launch: `-HiCards <variant>`, else the `cards-*` scene's default.
+    /// The fixture variant for this launch: `-HiCards <variant>` only (no per-scene default, so "fixture requested" has one source).
     static var variant: String? {
-        if let v = DebugScenes.arg("-HiCards"), FixtureCardStore.variants.contains(v) { return v }
-        return DebugScenes.sceneName.flatMap { defaults[$0] }
+        guard let v = DebugScenes.arg("-HiCards"), FixtureCardStore.variants.contains(v) else { return nil }
+        return v
     }
 
     static var fixture: FixtureCardStore? { CardStores.shared.current as? FixtureCardStore }

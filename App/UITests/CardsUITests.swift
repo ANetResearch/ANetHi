@@ -85,21 +85,50 @@ final class CardsUITests: XCTestCase {
     func testTapEntryCardOpensPeek() {
         launch()
         XCTAssertTrue(card(0).waitForExistence(timeout: 8))
+        // The fixture binds each card to a vault item of its own kind (3.4); the tap must open that item.
+        XCTAssertTrue(waitFor { !(self.probe()["items"] ?? "mem_fixture_").hasPrefix("mem_fixture_") }, "bound, probe: \(probe())")
+        let item = (probe()["items"] ?? "").split(separator: ",").first.map(String.init) ?? "?"
         card(0).tap()
-        XCTAssertTrue(waitFor { (self.probe()["drawer"] ?? "").hasPrefix("peek:") }, "Peek drawer, probe: \(probe())")
+        XCTAssertTrue(waitFor { self.probe()["drawer"] == "peek:" + item }, "Peek of \(item), probe: \(probe())")
         XCTAssertTrue(waitFor { self.probe()["visible"] == "0" }, "the shelf rests while a drawer is open")
     }
 
-    func testTalkCardFocusesComposerInChatMode() {
+    /// The talk card focuses the composer and leaves the Stage and the intent router's correction log alone: a tap on a picture is not
+    /// the owner correcting the router. (The chat mode-word preset waits for a non-logging `IntentRouter.preset`, requests.md.)
+    func testTalkCardFocusesComposerWithoutCorrection() {
         launch()
         XCTAssertTrue(card(2).waitForExistence(timeout: 8))
         let before = probe()["drawer"]
+        let corrections = probe()["corrections"]
+        XCTAssertNotNil(corrections)
         card(2).tap()
         let field = app.textViews.firstMatch
         XCTAssertTrue(waitFor { (field.value(forKey: "hasKeyboardFocus") as? Bool) == true }, "composer focused")
-        let mode = app.buttons["home.mode"]
-        XCTAssertTrue(waitFor { mode.label == (self.zh ? "聊聊" : "Chat") }, "mode word: \(mode.label)")
         XCTAssertEqual(probe()["drawer"], before, "the Stage is unchanged")
+        sleep(1)
+        XCTAssertEqual(probe()["corrections"], corrections, "a card tap wrote a correction")
+    }
+
+    // MARK: Dynamic Type (1.2)
+
+    func testXXXLargeTwoCardsNoOverlap() {
+        launch(extra: ["-HiDynamicType", "xxxl"])
+        XCTAssertTrue(card(0).waitForExistence(timeout: 8))
+        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "probe: \(probe())")
+        XCTAssertEqual(probe()["count"], "2")
+        XCTAssertFalse(card(2).exists)
+        XCTAssertEqual(probe()["titles"], "1")
+        XCTAssertGreaterThanOrEqual(probeInt("contentTop"), probeInt("rowBottom") + 24, "probe: \(probe())")
+    }
+
+    func testAX3AtMostTwoCardsNoTitles() {
+        launch(extra: ["-HiDynamicType", "ax3"])
+        XCTAssertTrue(waitFor { self.probeElement.exists })
+        let p = probe()
+        XCTAssertLessThanOrEqual(Int(p["count"] ?? "") ?? 99, 2, "probe: \(p)")
+        XCTAssertEqual(p["titles"], "0")
+        XCTAssertFalse(card(2).exists)
+        if p["visible"] == "1" { XCTAssertGreaterThanOrEqual(probeInt("contentTop"), probeInt("rowBottom") + 24, "probe: \(p)") }
     }
 
     // MARK: Long-press menu
@@ -179,6 +208,42 @@ final class CardsUITests: XCTestCase {
         // A tap returns Home and acts there.
         big.tap()
         XCTAssertTrue(waitFor { (self.probe()["drawer"] ?? "").hasPrefix("peek:") }, "Peek over Home, probe: \(probe())")
+    }
+
+    /// xxxL: titles wrap to two lines and Block A (large tile + column of two) never overlaps the column or the next day (1.7).
+    func testMomentsXXXLargeBlockA() {
+        launch("cards-moments", extra: ["-HiDynamicType", "xxxl"], home: false)
+        let mp = app.descendants(matching: .any)["moments.probe"]
+        XCTAssertTrue(mp.waitForExistence(timeout: 8))
+        XCTAssertTrue((mp.value as? String ?? "").hasPrefix("lines=2 "), "\(mp.value ?? "")")
+        let big = app.buttons["moments.card.0.0"].frame, a = app.buttons["moments.card.0.1"].frame, b = app.buttons["moments.card.0.2"].frame
+        XCTAssertGreaterThanOrEqual(b.minY, a.maxY + 11, "column tiles overlap")
+        XCTAssertGreaterThanOrEqual(a.minX, big.maxX + 11, "large tile overlaps the column")
+        let day1 = app.descendants(matching: .any)["moments.day.1"]
+        XCTAssertTrue(day1.waitForExistence(timeout: 4))
+        XCTAssertGreaterThanOrEqual(day1.frame.minY, max(big.maxY, b.maxY), "Block A runs into the next day")
+    }
+
+    func testMomentsFailedCardLabel() {
+        launch("cards-moments-failed", cards: "fixture-failed", home: false)
+        let failed = app.buttons["moments.card.0.1"]
+        XCTAssertTrue(failed.waitForExistence(timeout: 8))
+        XCTAssertEqual(failed.label, zh ? "卡片没画成：一个小念头" : "Card not painted: A small idea")
+    }
+
+    /// 60 days of cards scroll; every picture decodes off the main thread (`CardImageLoader.decode` asserts it under DEBUG, so a
+    /// main-thread decode would crash the app here).
+    func testMomentsManyScrollsOffMain() {
+        launch("cards-moments-many", cards: "fixture-many", home: false)
+        XCTAssertTrue(app.descendants(matching: .any)["moments.day.0"].waitForExistence(timeout: 8))
+        let scroll = app.scrollViews.firstMatch
+        for _ in 0..<10 { scroll.swipeUp(velocity: .fast) }
+        XCTAssertEqual(app.state, .runningForeground)
+        let days = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'moments.day.'"))
+        let deepest = days.allElementsBoundByIndex.compactMap { Int($0.identifier.split(separator: ".").last ?? "") }.max() ?? 0
+        XCTAssertGreaterThanOrEqual(deepest, 5, "scrolled into older days")
+        for _ in 0..<4 { scroll.swipeDown(velocity: .fast) }
+        XCTAssertEqual(app.state, .runningForeground)
     }
 
     func testMomentsEmptyByAvailability() {

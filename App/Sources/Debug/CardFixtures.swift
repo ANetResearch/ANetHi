@@ -8,7 +8,7 @@ import Observation
 /// (`App/Resources/DebugCards/card-fixture-*.jpg`, excluded from Release by cards-core's `EXCLUDED_SOURCE_FILE_NAMES`).
 ///
 /// Item ids bind lazily: the fixture vault does not exist yet at bootstrap, so cards start with `mem_fixture_<n>` placeholders
-/// (they tap to nothing) and `bind(_:)` swaps in the newest notes of the open vault the first time a view reads the store.
+/// (they tap to nothing) and `bind(_:)` swaps in notes of the open vault with a matching kind the first time a view reads the store.
 /// The talk card binds to a `chat_` id. `paintAgain` paints for 3 s, then shows the same picture under a new versioned URL.
 ///
 /// | Variant | Content |
@@ -99,17 +99,31 @@ final class FixtureCardStore: CardStore {
 
     // MARK: Lazy binding
 
-    /// Swaps the `mem_fixture_<n>` placeholders for the newest notes in the open vault (once; no-op until the vault has notes).
+    /// Swaps the `mem_fixture_<n>` placeholders for notes in the open vault with a matching kind (3.4), once; no-op until the vault
+    /// has notes. The fixture vaults keep reminders and ideas as text lines, so the kind is read from the words: a remind card binds to
+    /// a line that asks to be reminded, an idea card to an idea line, a note card to any other line; with no match, any unused line.
     func bind(_ session: NoteSession) {
         guard !bound else { return }
-        let notes: [String] = session.entries.compactMap { if case .line(let l) = $0 { l.id } else { nil } }
-        guard !notes.isEmpty else { return }
+        let lines: [(id: String, text: String)] = session.entries.compactMap { if case .line(let l) = $0 { (l.id, l.text) } else { nil } }
+        guard !lines.isEmpty else { return }
         bound = true
-        var i = 0
+        var used: Set<String> = []
         for (k, c) in cards.enumerated() where c.itemID.hasPrefix("mem_fixture_") {
-            cards[k].itemID = notes[i % notes.count]
-            i += 1
+            let pick = lines.first { Self.kind(ofLine: $0.text) == c.kind && !used.contains($0.id) }
+                ?? lines.first { Self.kind(ofLine: $0.text) == c.kind }
+                ?? lines.first { !used.contains($0.id) }
+                ?? lines[k % lines.count]
+            cards[k].itemID = pick.id
+            used.insert(pick.id)
         }
+    }
+
+    /// The card kind a fixture line reads as (Debug binding only).
+    static func kind(ofLine text: String) -> CardKind {
+        let t = text.lowercased()
+        if t.contains("remind") || t.contains("提醒") { return .remind }
+        if t.hasPrefix("idea") || t.hasPrefix("想法") { return .idea }
+        return .note
     }
 
     // MARK: CardStore

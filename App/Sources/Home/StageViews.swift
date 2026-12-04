@@ -32,8 +32,9 @@ struct StageZone: View {
     var dimsAnswer: Bool? = nil
 
     @State private var contentHeight: CGFloat = 0
-    /// The occupant's own frame (global), before it is stretched to the zone: what the card shelf's fit rule measures (doc 31, 1.1).
-    @State private var occupantFrame: CGRect = .zero
+    /// The occupant's own frame (global), before it is stretched to the zone, with the identity it was measured for: what the card
+    /// shelf's fit rule measures (doc 31, 1.1). Right after the occupant changes the key is still the old one until the new content is laid out.
+    @State private var occupantFrame = OccupantFrame()
     /// The Stage zone's frame (global).
     @State private var zoneFrame: CGRect = .zero
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -59,7 +60,7 @@ struct StageZone: View {
                     .id(identity)
                     .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
                     .padding(.horizontal, HomeMetrics.contentInset)
-                    .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { occupantFrame = $0 }
+                    .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
                     .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
                     .keyboardDismissArea(session: session)
                     .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
@@ -554,4 +555,10 @@ extension StageDriver {
         vc.popoverPresentationController?.sourceView = top.view
         top.present(vc, animated: true)
     }
+}
+
+/// The Stage occupant's frame (global) and the occupant identity it belongs to (`StageOccupant.identityKey`).
+nonisolated struct OccupantFrame: Equatable, Sendable {
+    var key: String = ""
+    var rect: CGRect = .zero
 }

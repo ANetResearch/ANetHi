@@ -9,10 +9,11 @@ struct CardShelf: View {
     let session: NoteSession
     /// Stage zone frame (global).
     let zone: CGRect
-    /// The occupant's own frame (global), before the zone stretches it.
-    let content: CGRect
+    /// The occupant's own frame (global), before the zone stretches it, and the occupant it was measured for.
+    let content: OccupantFrame
 
     @Environment(\.dynamicTypeSize) private var dts
+    @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var scenePhase
     @ScaledMetric(relativeTo: .footnote) private var titleLine = HomeMetrics.cardTitleHeight
     /// The occupant (identity key) the fit rule hid the shelf for; nil = the fit rule allows the shelf.
@@ -80,15 +81,14 @@ struct CardShelf: View {
                 .opacity(shown ? 1 : 0)
                 .allowsHitTesting(shown)
                 .accessibilityHidden(!shown)
-                .motion(Motion.td.easeInOut(Motion.td.quick), value: shown)
+                // Opacity only, so it stays under Reduce Motion too (1.4 "same (no movement)").
+                .animation(Motion.td.easeInOut(Motion.td.quick), value: shown)
             }
             #if DEBUG
             probeView(shown: shown)
             #endif
         }
-        .onChange(of: FitInput(occupant: stage.occupant.identityKey, content: content.height, zone: zone.height, reserve: reserve, streaming: streaming), initial: true) { _, f in
-            updateFit(f)
-        }
+        .onChange(of: fitInput, initial: true) { _, f in updateFit(f) }
         .onChange(of: scenePhase) { _, p in if p == .active { seen.activated { CardStores.shared.current?.today ?? [] } } }
         .onChange(of: cards.map { "\($0.id):\($0.state.rawValue)" }, initial: true) { _, _ in seen.observe(cards) }
         // The one-time privacy line leaves on the owner's next act after the first card is ready (1.6.1): send, open the menu, record.
@@ -112,12 +112,15 @@ struct CardShelf: View {
         HStack(alignment: .top, spacing: HomeMetrics.cardGap) {
             ForEach(Array(cards.enumerated()), id: \.element.id) { i, card in
                 tile(card, index: i)
-                    .transition(.asymmetric(
-                        insertion: AnyTransition.blurFade(blur: Motion.td.blur3, dy: Motion.td.d12).animation(Motion.td.smoothOut(Motion.td.verySlow)),
-                        removal: .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8)))
+                    .transition(reduce
+                        ? AnyTransition.opacity.animation(Motion.td.easeInOut(Motion.td.quick))
+                        : .asymmetric(
+                            insertion: AnyTransition.blurFade(blur: Motion.td.blur3, dy: Motion.td.d12).animation(Motion.td.smoothOut(Motion.td.verySlow)),
+                            removal: .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8)))
             }
         }
-        .motion(Motion.td.smoothOut(0.3), value: cards.map(\.id))
+        // Reduce Motion: arrival and removal are a 150 ms opacity fade (1.4), not an instant cut.
+        .animation(reduce ? Motion.td.easeInOut(Motion.td.quick) : Motion.td.smoothOut(0.3), value: cards.map(\.id))
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { rowFrame = $0 }
         .accessibilityElement(children: .contain)
         .accessibilityLabel(V4.home("card.shelf.a11y"))
@@ -148,24 +151,13 @@ struct CardShelf: View {
 
     // MARK: Fit rule (1.1)
 
-    struct FitInput: Equatable {
-        var occupant: String
-        var content: CGFloat
-        var zone: CGFloat
-        var reserve: CGFloat
-        var streaming: Bool
+    private var fitInput: CardFit.Input {
+        CardFit.Input(occupant: stage.occupant.identityKey, measured: content.key, content: content.rect.height, zone: zone.height,
+                      reserve: reserve, streaming: streaming)
     }
 
-    /// Hide when `content + reserve > zone`. Once hidden for an occupant, show again only when the occupant changes,
-    /// or when it is no longer streaming **and** there are 24 pt of slack.
-    private func updateFit(_ f: FitInput) {
-        guard f.zone > 0 else { return }
-        if let h = hiddenFor, h != f.occupant { hiddenFor = nil }
-        if hiddenFor != nil {
-            if !f.streaming, f.content + f.reserve <= f.zone - HomeMetrics.cardsHysteresis { hiddenFor = nil }
-        } else if f.content + f.reserve > f.zone {
-            hiddenFor = f.occupant
-        }
+    private func updateFit(_ f: CardFit.Input) {
+        hiddenFor = CardFit.hiddenFor(after: hiddenFor, f)
         #if DEBUG
         probe.record(fitHidden: hiddenFor != nil, streaming: f.streaming)
         #endif
@@ -191,10 +183,12 @@ struct CardShelf: View {
         let value = [
             "visible=\(shown ? 1 : 0)", "count=\(shown ? cards.count : 0)", "side=\(Int(side))", "titles=\(showsTitles ? 1 : 0)",
             "zoneTop=\(Int(zone.minY.rounded()))", "rowTop=\(Int(rowFrame.minY.rounded()))", "rowBottom=\(Int(rowFrame.maxY.rounded()))",
-            "contentTop=\(Int((zone.maxY - content.height).rounded()))", "reserve=\(Int(reserve.rounded()))",
+            "contentTop=\(Int((zone.maxY - content.rect.height).rounded()))", "reserve=\(Int(reserve.rounded()))",
             "fitHides=\(probe.fitHides)", "showsWhileStreaming=\(probe.showsWhileStreaming)", "trunc=\(truncated)",
             "drawer=\(stage.topDrawer?.id ?? "-")", "note=\(showsNote ? 1 : 0)",
             "urls=" + cards.map { $0.imageURL?.lastPathComponent ?? "-" }.joined(separator: ","),
+            "items=" + cards.map(\.itemID).joined(separator: ","),
+            "corrections=\(session.router.log.records().count)",
         ].joined(separator: " ")
         return Color.clear.frame(width: 1, height: 1)
             .accessibilityElement(children: .ignore)
@@ -220,6 +214,37 @@ final class ShelfProbe {
     }
 }
 #endif
+
+/// The fit rule (doc 31, 1.1) as a pure function: hide the shelf when `content + reserve > zone`. Once hidden for an occupant it comes
+/// back only when the occupant changes, or when that occupant is no longer streaming **and** leaves `cardsHysteresis` of slack.
+/// Right after the occupant changes, the measured height still belongs to the previous one (`measured != occupant`): nothing is
+/// decided until the new occupant has been measured, so a short answer after a tall one does not inherit the hide.
+nonisolated enum CardFit {
+    struct Input: Equatable {
+        /// `StageOccupant.identityKey` now.
+        var occupant: String
+        /// The occupant the height was measured for.
+        var measured: String
+        var content: CGFloat
+        var zone: CGFloat
+        var reserve: CGFloat
+        var streaming: Bool
+    }
+
+    /// The occupant the fit rule hides the shelf for after this input (nil = the fit rule allows the shelf).
+    static func hiddenFor(after hidden: String?, _ f: Input) -> String? {
+        guard f.zone > 0 else { return hidden }
+        var h = hidden
+        if let x = h, x != f.occupant { h = nil }
+        guard f.measured == f.occupant else { return h }
+        if h != nil {
+            if !f.streaming, f.content + f.reserve <= f.zone - HomeMetrics.cardsHysteresis { h = nil }
+        } else if f.content + f.reserve > f.zone {
+            h = f.occupant
+        }
+        return h
+    }
+}
 
 /// One card: the picture, and its title one line under it (Moments: up to `titleLines`). Tap and long-press (0.4 s) as doc 31 1.5;
 /// VoiceOver gets the same two actions by name. Shared by the shelf and Moments.
@@ -273,7 +298,8 @@ struct CardTile: View {
         .accessibilityLabel(CardActions.label(card))
         .accessibilityIdentifier(identifier)
         .accessibilityActions {
-            if card.state != .painting { Button(V4.home("card.paintAgain")) { CardActions.paintAgain(card) } }
+            // Offered whenever the menu shows the item; when painting is not possible now it says why (the sighted reason label, 1.5).
+            if card.state != .painting { Button(V4.home("card.paintAgain")) { CardActions.paintAgainByVoiceOver(card) } }
             Button(V4.home("card.remove")) { onRemove() }
         }
         .shDropdownMenu(isPresented: $menuOpen, anchor: .trigger) { menuItems }

@@ -2,7 +2,7 @@ import HiCore
 import SwiftUI
 
 /// The painting placeholder's wash (doc 31, 1.3 / 1.4): two soft radial washes in the card's palette on blank paper.
-/// Bloom 2.4 s once, then a slow breath (3 s each way) for at most 2 minutes after the card became visible in this foreground
+/// Bloom 2.4 s once per painting (`WashClock`), then a slow breath (3 s each way) for at most 2 minutes after the card became visible in this foreground
 /// session, then static at 0.30. Gradients only (no `.blur`, spec 9.3). Reduce Motion: static at 0.30.
 /// Centres come from a hash of the card id, so the same card always looks the same (screenshots are stable).
 public struct ShPaintingWash: View {
@@ -15,13 +15,15 @@ public struct ShPaintingWash: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var scenePhase
-    /// When the card became visible in this foreground session (the 2-minute breath limit counts from here).
-    @State private var start = Date()
+    /// When this card's wash started in this foreground session (the 2-minute breath limit counts from here). Shared per card through
+    /// `WashClock`, so a recreated view does not bloom again.
+    @State private var start: Date
     /// Bumped once when the breath limit passes, so the timeline stops ticking.
     @State private var expired = 0
 
     public init(palette: CardPalette, seed: String, animates: Bool = true, pause: Double? = nil) {
         self.palette = palette; self.seed = seed; self.animates = animates; self.pause = pause
+        _start = State(initialValue: WashClock.start(for: seed))
     }
 
     public var body: some View {
@@ -33,13 +35,17 @@ public struct ShPaintingWash: View {
         }
         .allowsHitTesting(false)
         .accessibilityHidden(true)
-        .onAppear { start = Date() }
+        .onAppear { start = WashClock.start(for: seed) }
         .task(id: start) {
             let left = WashTokens.breathLimit - Date().timeIntervalSince(start)
             if left > 0 { try? await Task.sleep(for: .seconds(left + 0.1)) }
             if !Task.isCancelled { expired += 1 }
         }
-        .onChange(of: scenePhase) { _, p in if p == .active { start = Date().addingTimeInterval(-WashTokens.bloomDuration) } }
+        .onChange(of: scenePhase) { _, p in
+            guard p == .active else { return }
+            WashClock.activated()
+            start = WashClock.start(for: seed)
+        }
     }
 
     private func layer(scale: Double, alpha: Double) -> some View {
