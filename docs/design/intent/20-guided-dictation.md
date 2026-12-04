@@ -34,10 +34,13 @@ open / Action Button / Back Tap / Control / Siri
 ## 3. Entry points (try all; measure which people use)
 
 - **Open the app = listening** (new default "Open to: Listen", with Keyboard as the alternative; reuses the existing launch setting). The first time, a one-line explanation and the mic permission.
-- **Action Button** (iPhone 15 Pro and later). An App Intent / Control "Capture with Hi":
-  - The first press starts listening, even from the Lock Screen (AudioRecordingIntent with a Live Activity, as iOS requires for recording from the Lock Screen).
-  - The second press ends the capture.
-  - Settings suggests assigning it.
+- **Action Button / 操作按钮** (iPhone 15 Pro and later; the owner's main entry point, 2026-12-04). Call it "Action Button" in English and "操作按钮" in Chinese (Apple's names). One App Intent / Control, "Ask Hi / 问 Hi", is the core; the button is one trigger of it (rumours say 2027 Pro models may fold the button into Camera Control, so nothing may depend on the button itself).
+  - Press → the app opens straight into listening: the mic starts before any UI, with a haptic. Locked: Face ID as the phone is raised, then the same. Target ≤ 1 s from press to listening.
+  - Speech ends on its own (section 4), or with a second press, which always wins. A press within about 10 s after an answer continues the same conversation.
+  - Once listening has started in the foreground, it keeps going if the screen locks (background audio plus a Live Activity). The answer is shown in the app, or spoken when headphones or CarPlay are connected.
+  - **Start while locked, without Face ID: not available to third-party apps.** Apple DTS, forum 856176 (Nov 2026): background recording activation was disabled outside CallKit and PushToTalk; any other route "would be considered a bug". AudioRecordingIntent from the Lock Screen fails with `setActive` 561015905 (forum 836958) or "Target is not foreground" (815725). PushToTalk works while locked, but App Review acceptance for an assistant is doubtful.
+    - Plan: ship open-to-listen. Try AudioRecordingIntent on a device for each iOS release. Ask App Review about PushToTalk only if the owner wants it.
+  - Settings suggests assigning the button, with a one-step guide (Settings > Action Button > Controls > Hi) and a "press it now to test" check.
 - **The owner's iPhone 13 Pro Max has no Action Button.** On that phone:
   - **Back Tap** (Accessibility > Touch > Back Tap: double tap -> the "Capture with Hi" shortcut). Settings shows a one-step guide.
   - The Control Center / Lock Screen control (HiControls already has "录一段").
