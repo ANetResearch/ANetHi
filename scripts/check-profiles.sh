@@ -23,7 +23,8 @@ for id in chat.anet.hi chat.anet.hi.widgets chat.anet.hi.share chat.anet.hi.noti
   # Xcode resolves PROVISIONING_PROFILE_SPECIFIER by name; with several installed copies it may take a stale one.
   [ "$count" -gt 1 ] && echo "WARN     $name: $count installed copies (checking the newest, $newest); asc_provision.py now removes the stale ones"
   plist="$(security cms -D -i "$f" 2>/dev/null)"
-  ent() { printf '%s' "$plist" | plutil -extract "Entitlements.$1" json -o - - 2>/dev/null || echo "-"; }
+  # json for arrays; a plain string (aps-environment) cannot be written as JSON by plutil, so fall back to raw
+  ent() { printf '%s' "$plist" | plutil -extract "Entitlements.$1" json -o - - 2>/dev/null || printf '%s' "$plist" | plutil -extract "Entitlements.$1" raw -o - - 2>/dev/null || echo "-"; }
   exp="$(printf '%s' "$plist" | plutil -extract ExpirationDate raw -o - - 2>/dev/null)"
   devs="$(printf '%s' "$plist" | plutil -extract ProvisionedDevices raw -o - - 2>/dev/null || echo 0)"
   aps="$(ent aps-environment)"; groups="$(ent com\\.apple\\.security\\.application-groups)"; kc="$(ent keychain-access-groups)"
