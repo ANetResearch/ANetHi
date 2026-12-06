@@ -119,18 +119,72 @@ private let repoRoot = URL(fileURLWithPath: #filePath).deletingLastPathComponent
         #expect(name(28, .light, .dark) == "AnetSmileyLight")
         #expect(name(24.5, .dark, .dark) == "AnetSmiley")               // the full mark is drawn only above 24
         #expect(name(8, .light, .light) == "AnetSmileySmall")           // clamps to 16, still small
+        // The island exception (owner approval 2026-12-05): the full light face at every size, never the small mark, whatever the scheme.
+        for size: CGFloat in [16, 20, 24, 28] {
+            for scheme: ColorScheme in [.light, .dark] { #expect(name(size, .island, scheme) == "AnetSmileyLight") }
+        }
     }
 
-    /// Doc 31 4.3 placement table: island compact leading and minimal draw the small mark, the lock screen keeps the full mark and follows
-    /// the appearance.
+    /// Doc 31 4.3 placement table (round 6): the island (compact leading, minimal, expanded leading) draws the full white face; the lock screen
+    /// keeps the full mark and follows the appearance.
     @Test func smileyPlacementTable() {
-        #expect(PresenceMark.size == 24 && PresenceMark.face == .dark)
+        #expect(PresenceMark.size == 20 && PresenceMark.expandedSize == 28 && PresenceMark.face == .island)
         for scheme: ColorScheme in [.light, .dark] {
-            #expect(AnetSmiley.assetName(size: PresenceMark.size, face: PresenceMark.face, colorScheme: scheme) == "AnetSmileySmall")
+            #expect(AnetSmiley.assetName(size: PresenceMark.size, face: PresenceMark.face, colorScheme: scheme) == "AnetSmileyLight")
+            #expect(AnetSmiley.assetName(size: PresenceMark.expandedSize, face: PresenceMark.face, colorScheme: scheme) == "AnetSmileyLight")
         }
         #expect(PresenceLockView.smileySize == 28 && PresenceLockView.smileyFace == .auto)
         #expect(AnetSmiley.assetName(size: PresenceLockView.smileySize, face: PresenceLockView.smileyFace, colorScheme: .light) == "AnetSmileyLight")
         #expect(AnetSmiley.assetName(size: PresenceLockView.smileySize, face: PresenceLockView.smileyFace, colorScheme: .dark) == "AnetSmiley")
+    }
+
+    /// Owner 2026-12-06: "the island got bigger, bad". The compact island stays as narrow as it can be (doc 33, island): the mark and its 1/4
+    /// clear space fit the 36.7 pt pill height, the mark clears the pill's rounded end by its clear space, and the trailing side is one 16 pt
+    /// glyph, no wider than the leading side (the pill grows by the wider of the two contents on each side).
+    @Test func theCompactIslandStaysSmall() {
+        let pill: CGFloat = 36.7, systemInset: CGFloat = 7.3
+        let mark = PresenceMark.size, clear = mark * AnetSmiley.clearSpaceRatio
+        #expect(mark / AnetSmiley.aspect + 2 * clear <= pill, "the mark and its clear space fit the pill height")
+        // The corner of the mark's bounding box, measured from the centre of the pill's left end, stays at least 4.5 pt inside the end's
+        // radius (4.8 pt; the drawn corner is rounded about 1 pt further in, so the 5 pt clear space holds). The 24 pt mark was 2 pt inside.
+        let r = pill / 2, x = systemInset + PresenceMark.compactInset, halfH = mark / AnetSmiley.aspect / 2
+        #expect(((r - x) * (r - x) + halfH * halfH).squareRoot() <= r - 4.5)
+        #expect(clear == 5)
+        #expect(PresenceMark.compactInset + mark <= 24, "no wider than the 24 pt mark it replaced")
+        #expect(PresenceCompactTrailing.glyphSize == 16)
+    }
+
+    /// No text, ticker, dot or number in the compact island: the compact closures of the presence activity name only the mark and the glyph view.
+    @Test func theCompactIslandShowsNoText() throws {
+        let src = try String(contentsOf: repoRoot.appendingPathComponent("Extensions/Widgets/HiPresenceActivity.swift"), encoding: .utf8)
+        let compact = try #require(src.range(of: "compactLeading:")).lowerBound
+        let end = try #require(src.range(of: ".keylineTint", range: compact..<src.endIndex)).lowerBound
+        let body = String(src[compact..<end]).replacingOccurrences(of: ".accessibilityLabel(Text(", with: "")
+        for banned in ["Text(", "PresenceTicker", "PresenceStateBadge", "PresenceAccentDot", "stepLine", "progress", "taskTitle"] {
+            #expect(!body.contains(banned), "compact / minimal must not show \(banned)")
+        }
+        let views = try String(contentsOf: repoRoot.appendingPathComponent("Shared/PresenceViews.swift"), encoding: .utf8)
+        let trailing = try #require(views.range(of: "struct PresenceCompactTrailing")).lowerBound
+        let next = try #require(views.range(of: "\n}\n", range: trailing..<views.endIndex)).upperBound
+        let t = String(views[trailing..<next]).replacingOccurrences(of: ".accessibilityLabel(Text(", with: "")   // VoiceOver words are not drawn
+        #expect(!t.contains("Text(") && !t.contains("PresenceAccentDot"))
+    }
+
+    /// An enum `.id` in a Live Activity view cross-fades it on every update (simulator 2026-12-06: the white mark dipped to grey at each
+    /// step; no id or a String id did not). Only the ticker's String id is allowed.
+    @Test func presenceViewsUseNoEnumID() throws {
+        for f in ["Shared/PresenceViews.swift", "Extensions/Widgets/HiPresenceActivity.swift"] {
+            let src = try String(contentsOf: repoRoot.appendingPathComponent(f), encoding: .utf8)
+            let ids = src.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") && $0.contains(".id(") }
+            #expect(ids.allSatisfy { $0.contains(".id(text)") }, "\(f): \(ids)")
+        }
+    }
+
+    /// The mark moves only on two state changes (nod: needs you; bounce: done), and every move ends opaque at rest.
+    @Test func theMarkMovesOnlyWhenItNeedsYouOrIsDone() {
+        #expect(PresenceMarkBeat(.needsAttention) == .needsYou)
+        #expect(PresenceMarkBeat(.completed) == .done)
+        for s: PresenceState in [.thinking, .working, .delegating, .waiting, .paused, .failed] { #expect(PresenceMarkBeat(s) == .still) }
     }
 
     @Test func smileyGeometryRules() {

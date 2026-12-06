@@ -536,7 +536,7 @@ The pixel draft is **not** an imageset (it would ship in the Release app and the
 
 ```swift
 struct AnetSmiley: View {
-    enum Face { case auto, dark, light }          // auto: colorScheme light -> light face, dark -> dark face
+    enum Face { case auto, dark, light, island }  // auto: colorScheme light -> light face, dark -> dark face; island: see 4.3
     static let smallThreshold: CGFloat = 24       // size <= 24 -> AnetSmileySmall (face ignored: dark only)
     static let minimumSize: CGFloat = 16          // small mark minimum; the full mark is only drawn above 24
     init(size: CGFloat = 28, face: Face = .auto, clearSpace: Bool = true)
@@ -548,15 +548,48 @@ The header comment changes with the code: "minimum 24 pt" becomes "full mark abo
 
 ### 4.3 Where
 
+Revised in round 6 (owner approval 2026-12-05 for the white face and motion in the island; owner feedback 2026-12-06 "the island got bigger, bad"):
+on the black island the dark face's black network lines vanished, so the island draws the official LIGHT face (white body, black lines and
+eyes, red ring and nodes) with its full pattern at every size, never the small mark. `AnetSmiley(face: .island)` is that exception and is used
+nowhere else.
+
 | Place | Size | Face | Asset |
 |---|---|---|---|
-| Dynamic Island compact leading (`PresenceMark`) | 24 | dark | `AnetSmileySmall` |
-| Dynamic Island minimal (`PresenceMark`) | 24 | dark | `AnetSmileySmall` |
-| Dynamic Island expanded leading (`HiPresenceActivity`) | 28 | `.dark` | `AnetSmiley` |
-| Lock screen / banner (`PresenceLockView`) | **28** (was 24) | `.auto` | light appearance `AnetSmileyLight`, dark `AnetSmiley` |
+| Dynamic Island compact leading (`PresenceMark`, inset 2 pt from the rounded end) | **20** (was 24) | `.island` | `AnetSmileyLight` (was `AnetSmileySmall`) |
+| Dynamic Island minimal (`PresenceMark`) | **20** | `.island` | `AnetSmileyLight` |
+| Dynamic Island expanded leading (`PresenceMark`) | 28 | `.island` | `AnetSmileyLight` (was `AnetSmiley`) |
+| Lock screen / banner (`PresenceLockView`) | 28 | `.auto` | light appearance `AnetSmileyLight`, dark `AnetSmiley` |
 | Home, menu | none (A10, menu header is text only) | | |
 
-`PresenceMark` passes `face: .dark` explicitly (the island is always black; do not trust the environment there).
+Why 20 pt: the compact pill is 36.7 pt high; 20 pt plus its 1/4 clear space above and below is 30.3 pt. Each side of the pill grows by its
+content plus 7.3 pt (at least 23.4 pt), so the 24 pt mark made the left side 31 pt; 20 pt plus the 2 pt inset makes it 29.3 pt and keeps the
+corner of its box 4.8 pt inside the pill's rounded end (the drawn corner is rounded about 1 pt further in) (the 24 pt mark sat 7.3 pt from the end: its corner nodes touched the curve, the "clipped
+smiley" the owner saw). Measured on the iPhone 18 Pro Max simulator (doc 33, island): compact 147 pt (before: 149 working, 158.7 needs
+attention; a plain system timer activity is 163; the bare island 94.7). The small mark (`AnetSmileySmall`) stays for <= 24 pt outside the
+island; nothing uses it today.
+
+### 4.4 Motion in the island (round 6, owner approval 2026-12-05)
+
+The mark stays a still brand mark everywhere except the island, where it moves on two state changes only:
+
+| Change | Motion | How |
+|---|---|---|
+| any state -> needs attention | a nod: anchored at its top, the face grows 12 % downward (the chin dips) and settles past its size | branch `.needsYou`, insertion `.scale(1.12, anchor: .top)` |
+| any state -> completed | a gentle bounce: anchored at its tail, the face hops up 12 % and lands | branch `.done`, insertion `.scale(1.12, anchor: .bottom)` |
+| everything else | none | same branch, nothing changes |
+
+Built-in transitions on the branches of a `switch` over `PresenceMarkBeat` (a Live Activity animates only between two updates the app
+sends, nothing runs in between), animation `Motion.td.bounce(0.5)`, no loop, no rotation, no recolour, uniform scale only, fully opaque.
+Reduce Motion: no movement. The Lock Screen smiley never moves.
+
+Simulator findings that shaped this (iPhone 18 Pro Max, 2026-12-06): (1) an enum `.id(...)` made the system cross-fade the view on EVERY
+update, so the white mark dipped to grey at each step (no id, or a String id, did not); (2) the system stops drawing a transition a few frames
+before its end and keeps that frame until the next update: an offset left the mark up to 1.1 pt off its place, a fade left a grey or doubled
+mark, a grow-in from smaller left it 3 % small; a shrink-in from 112 % ends at most about 1.5 % large, which is invisible.
+The step line is a ticker (`PresenceTicker`): each new step pushes the previous one up and out (transitions.dev "Text states swap"), in the
+expanded island and on the Lock Screen only, never in the compact island.
+
+`PresenceMark` passes `face: .island` explicitly (the island is always black; do not trust the environment there).
 
 Device check: the owner's iPhone 13 Pro Max has a notch and **no Dynamic Island**, and agents never use the real iPhone. Compact and minimal are judged on the iPhone 18 Pro simulator (`PresenceGallery` and a real Live Activity via `-HiPresenceLive working`) at 1x screenshots plus 3x crops; the owner then confirms simplified vs pixel16 on an island device of their choice. Simplified ships by default.
 

@@ -104,6 +104,31 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         }
     }
 
+    /// Round 6 step ticker: "Reading page 1" -> "Reading page 2", counted from the statuses the bridge sees; a run adopted part-way is not numbered.
+    @Test func theTickerCountsThePagesARunReads() {
+        var t = PresenceStepTally()
+        let search = makeStatus("r1", .working, step: .tool(name: "web_search"), done: 0, planned: 5)
+        let fetch = makeStatus("r1", .working, step: .tool(name: "web_fetch"), done: 1, planned: 5)
+        let think = makeStatus("r1", .thinking, done: 2, planned: 5)
+        t.note(search); #expect(t.ordinal(search) == nil, "only reading pages is counted")
+        t.note(fetch); #expect(t.ordinal(fetch) == 1)
+        t.note(fetch); #expect(t.ordinal(fetch) == 1, "the same status twice is one page")
+        t.note(think); #expect(t.ordinal(think) == nil)
+        t.note(fetch); #expect(t.ordinal(fetch) == 2)
+        // A run first seen part-way (after a relaunch) would count from the wrong place: no number.
+        var late = PresenceStepTally()
+        let adopted = makeStatus("r2", .working, step: .tool(name: "web_fetch"), done: 3, planned: 5)
+        late.note(adopted); #expect(late.ordinal(adopted) == nil)
+        t.forget("r1"); #expect(t.ordinal(fetch) == nil)
+        // The words: the numbered form exists in both languages and carries the number; without a number the plain step stays.
+        let two = PresenceCopy.step(fetch, place: .localForeground, networkLost: false, ordinal: 2)
+        #expect(two.contains("2") && two != V4.home("run.step.fetch"))
+        #expect(PresenceCopy.step(fetch, place: .localForeground, networkLost: false) == V4.home("run.step.fetch"))
+        #expect(PresenceCopy.step(search, place: .localForeground, networkLost: false, ordinal: 3) == V4.home("run.step.web"), "no numbered form, no number")
+        var c = PresenceMapper.Context(); c.stepOrdinal = { _ in 2 }
+        #expect(PresenceMapper.content(for: fetch, others: 0, c).stepLine == two)
+    }
+
     @Test func theTwoPresenceStatesHaveTheSameCases() {
         #expect(Set(ANetHi.PresenceState.allCases.map(\.rawValue)) == Set(HiCore.PresenceState.allCases.map(\.rawValue)))
     }
@@ -347,6 +372,21 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         clock.now = t0.addingTimeInterval(10)               // a text-only change waits for the five-second slot
         b.settingsChanged(); await pump()
         #expect(b.current?.taskTitle == "Pay the electricity bill")
+    }
+
+    @Test func theCardNumbersThePagesOfAResearchRun() async {
+        let (b, host, clock) = rig()
+        b.ingest(makeStatus("r1", .working, step: .tool(name: "web_search"), done: 0, planned: 5))
+        for (i, done) in [1, 2].enumerated() {
+            clock.now = t0.addingTimeInterval(Double(i) * 20 + 10)
+            b.ingest(makeStatus("r1", .working, step: .tool(name: "web_fetch"), done: done, planned: 5))
+            clock.now = t0.addingTimeInterval(Double(i) * 20 + 20)
+            b.ingest(makeStatus("r1", .thinking, done: done, planned: 5))
+        }
+        clock.now = t0.addingTimeInterval(60)
+        b.ingest(makeStatus("r1", .working, step: .tool(name: "web_fetch"), done: 3, planned: 5))
+        await pump()
+        #expect(host.requested[0].state.stepLine == V4.home("run.step.fetch.n", 3))
     }
 
     @Test func theMirrorGetsTheSameWordsAsTheCard() async {

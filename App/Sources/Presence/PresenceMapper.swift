@@ -47,6 +47,8 @@ nonisolated enum PresenceMapper {
         var approvalRisk: (String) -> Int? = { _ in nil }
         /// The run whose Stop was tapped once and waits for the second tap (doc 17 s7.4).
         var stopArmedRun: String?
+        /// "Reading page 2": which time the run is in its current counted step (`PresenceStepTally`); nil = say it without a number.
+        var stepOrdinal: (RunStatus) -> Int? = { _ in nil }
         var now = Date()
     }
 
@@ -81,7 +83,7 @@ nonisolated enum PresenceMapper {
         let thinkingOnly = (state == .thinking && (s.step == .model || Self.queuedInForeground(s, c))) || s.step == .finished(.done)
         return AgentPresenceAttributes.ContentState(
             state: state, taskTitle: PresenceCopy.title(s, state: state, showTask: c.showTask),
-            stepLine: thinkingOnly ? "" : PresenceCopy.step(s, place: c.place, networkLost: c.networkLost),
+            stepLine: thinkingOnly ? "" : PresenceCopy.step(s, place: c.place, networkLost: c.networkLost, ordinal: c.stepOrdinal(s)),
             progress: progress, place: place, runID: s.run.raw, updatedAt: c.now,
             controls: .all, approvalID: approval, risk: risk, others: others,
             stopArmed: c.stopArmedRun == s.run.raw && !s.isFinished)
@@ -131,9 +133,42 @@ nonisolated enum PresenceCopy {
         }
     }
 
-    static func step(_ s: RunStatus, place: ExecutionPlace, networkLost: Bool) -> String {
+    /// `ordinal`: the step's count in this run (`PresenceStepTally`), said only where the catalog has a numbered form ("Reading page 2").
+    static func step(_ s: RunStatus, place: ExecutionPlace, networkLost: Bool, ordinal: Int? = nil) -> String {
         // A run the system no longer lets execute says so, whatever the kernel last did.
         if place == .suspendedCheckpointed, [.thinking, .working, .delegating, .waiting].contains(s.presence) { return V4.home("presence.step.later") }
-        return V4.home(stepKey(s, place: place, networkLost: networkLost))
+        let key = stepKey(s, place: place, networkLost: networkLost)
+        if let n = ordinal, n > 0, let numbered = numberedKeys[key] { return V4.home(numbered, n) }
+        return V4.home(key)
     }
+
+    /// Steps that repeat within one research run and read better counted. Keep it short: only steps the owner watches repeat.
+    static let numberedKeys: [String: String] = ["run.step.fetch": "run.step.fetch.n"]
+}
+
+/// Counts how many times each run has entered a counted step (`PresenceCopy.numberedKeys`: today `web_fetch`), from the statuses the
+/// bridge sees, so the ticker can say "Reading page 1" -> "Reading page 2". Pure, no clock. A run first seen part-way (adopted after a
+/// relaunch: `progress.done > 0`) is never numbered: a count that started late would be wrong, and the plain "Reading a page" is not.
+/// The payload does not grow: the number is part of the step text the card already carries.
+nonisolated struct PresenceStepTally {
+    static let countedTools: Set<String> = ["web_fetch"]
+
+    private struct Run { var exact: Bool; var last: RunStep?; var counts: [String: Int] = [:] }
+    private var runs: [String: Run] = [:]
+
+    mutating func note(_ s: RunStatus) {
+        let id = s.run.raw
+        var r = runs[id] ?? Run(exact: s.progress.done == 0, last: nil)
+        // A repeated status of the same step is not a new entry; tool -> model -> tool is.
+        if s.step != r.last, case .tool(let name) = s.step, Self.countedTools.contains(name) { r.counts[name, default: 0] += 1 }
+        r.last = s.step
+        runs[id] = r
+    }
+
+    func ordinal(_ s: RunStatus) -> Int? {
+        guard let r = runs[s.run.raw], r.exact, case .tool(let name) = s.step, Self.countedTools.contains(name) else { return nil }
+        return r.counts[name]
+    }
+
+    mutating func forget(_ runID: String) { runs[runID] = nil }
 }
