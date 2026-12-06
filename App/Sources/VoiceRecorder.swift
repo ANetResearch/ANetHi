@@ -67,6 +67,7 @@ final class VoiceRecorder {
     @ObservationIgnored private var levelSinks: [UUID: AsyncStream<Float>.Continuation] = [:]
     #if DEBUG
     @ObservationIgnored fileprivate var isFake = false
+    @ObservationIgnored fileprivate var fakeSpeechTask: Task<Void, Never>?
     #endif
 
     enum RecError: Error, CustomStringConvertible {
@@ -286,6 +287,7 @@ final class VoiceRecorder {
     private func teardown() {
         #if DEBUG
         if Self.fakeMic { isFake = false }
+        fakeSpeechTask?.cancel(); fakeSpeechTask = nil
         #endif
         isRecording = false; isLocked = false
         engine = nil; pipeline = nil; fileURL = nil; currentID = nil; startedAt = nil; level = 0
@@ -345,11 +347,13 @@ final class VoiceRecorder {
             // `-HiFakeFinalize <s>`: the real recorder keeps `isRecording` while the live transcript finalizes; the fake one waits
             // as long, so UI tests can press again inside that window.
             if let d = Self.fakeFinalize { try? await Task.sleep(for: .seconds(d)) }
+            let said = liveText.fullText.trimmingCharacters(in: .whitespacesAndNewlines)
             teardown()
             if Self.fakeMic, var item = try? vault.get(id: id) {
-                // Saved, then "transcribed": the silent fake mic heard nothing (`-HiListenSay` supplies words downstream).
+                // Saved, then "transcribed": the silent fake mic heard nothing (`-HiListenSay` supplies words downstream), unless a
+                // `-HiFakeSpeech` script spoke: then its words are the transcript (round 7).
                 onFinished?(item)
-                item.status = .ready
+                if said.isEmpty { item.status = .ready } else { item.contentText = said; item.userText = said; item.status = .captured }
                 try? vault.upsert(item)
                 onFinished?(item)
             }
@@ -581,6 +585,44 @@ extension VoiceRecorder {
         level = 0
         log.info("voice recording started (fake mic) entry=\(self.entry.rawValue)")
         onChange?()
+        if let script = Self.fakeSpeech { playFakeSpeech(script) }
+    }
+
+    /// `-HiFakeSpeech "<words>|<pause s>|<words>…"` (round 7): the fake mic "speaks" — the live words grow at a speaking pace
+    /// (English a word per 180 ms, Chinese a character per 120 ms) with a speaking level, then the level drops for each pause. A
+    /// leading empty segment is a pause before the first word. Drives the end of the utterance in VoiceUITests and the screenshots.
+    static var fakeSpeech: String? {
+        let a = ProcessInfo.processInfo.arguments
+        guard let i = a.firstIndex(of: "-HiFakeSpeech"), i + 1 < a.count else { return nil }
+        return a[i + 1]
+    }
+
+    fileprivate func playFakeSpeech(_ script: String) {
+        let parts = script.components(separatedBy: "|")
+        fakeSpeechTask?.cancel()
+        fakeSpeechTask = Task { [weak self] in
+            var said = ""
+            for (i, part) in parts.enumerated() {
+                if i % 2 == 1 {
+                    self?.level = 0.02
+                    try? await Task.sleep(for: .seconds(Double(part.trimmingCharacters(in: .whitespaces)) ?? 1))
+                    continue
+                }
+                let english = part.contains(" ")
+                let units = english ? part.split(separator: " ").map(String.init) : part.map(String.init)
+                let base = said.isEmpty ? "" : said + (english ? " " : "")
+                for k in units.indices {
+                    guard !Task.isCancelled, let self, self.isRecording else { return }
+                    self.level = k % 2 == 0 ? 0.6 : 0.45
+                    said = base + units.prefix(k + 1).joined(separator: english ? " " : "")
+                    var st = StableText()
+                    _ = st.volatile(said)
+                    self.liveText = st
+                    try? await Task.sleep(for: .milliseconds(english ? 180 : 120))
+                }
+                self?.level = 0.02
+            }
+        }
     }
     func debugSetLevel(_ l: Float) { level = l }
     func debugSetLive(_ s: LiveStatus) { liveStatus = s }

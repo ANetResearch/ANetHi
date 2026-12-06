@@ -344,33 +344,114 @@ struct RecordingStage: View {
     let session: NoteSession
     let recording: StageRecording
     let size: StageSize
+    @Environment(\.accessibilityReduceMotion) private var reduce
+    /// Round 7: "Understanding" shows 150 ms after the words froze, so a router that answers at once never flashes it.
+    @State private var understandingShown = false
+
+    private var understanding: Bool { recording.phase == .understanding }
+
+    /// One short line per state (round 7): listening / listening until you stop / understanding.
+    private var line: String {
+        if recording.isShowAndTell { return V4.home("watching") }
+        if understanding { return understandingShown ? V4.home("voice.understanding") : V4.home("listening") }
+        return V4.home(recording.ending == .kept ? "voice.kept" : "listening")
+    }
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        let live = session.capture != .idle
+        let live = session.capture != .idle && !understanding
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
-                ShDot(size: 8, pulsing: live).accessibilityLabel(V4.home(recording.isShowAndTell ? "watching" : "listening"))
-                HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening"))      // 计时只在输入区里出现（一个计时器）
+                // The red dot means "listening to you"; it leaves the moment the recording does (no red while understanding).
+                ShDot(size: 8, pulsing: live)
+                    .opacity(understanding ? 0 : 1)
+                    .accessibilityHidden(true)
+                ZStack(alignment: .leading) {
+                    HiMetaText(line).id(line).transition(.opacity)       // 计时只在输入区里出现（一个计时器）
+                }
+                .motion(Motion.td.easeInOut(Motion.td.quick), value: line)
             }
             if !recording.isShowAndTell { transcript }
+            if recording.ending == .auto, !understanding, !recording.isShowAndTell { keepListening.transition(.opacity) }
         }
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: recording.ending)
+        .motion(Motion.td.easeInOut(Motion.td.quick), value: understanding)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .combine)
+        .accessibilityElement(children: .contain)
+        .task(id: understanding) {
+            guard understanding else { understandingShown = false; return }
+            #if DEBUG
+            if DebugScenes.pauseFraction("understanding") != nil { understandingShown = true; return }
+            #endif
+            try? await Task.sleep(for: .milliseconds(150))
+            guard !Task.isCancelled else { return }
+            understandingShown = true
+            session.stage.understandingShownCount += 1
+            AccessibilityNotification.Announcement(V4.home("voice.understanding")).post()
+        }
     }
 
     /// 已确认的字 foreground；最后还没定的一段 muted（Shimmer 的静态版）。大小只降不升。
+    /// Round 7: understanding = the frozen words in muted ink with a highlight sweeping through them (2 s, linear, looping), as if
+    /// Hi were reading them. Reduce Motion: the muted words, still.
     @ViewBuilder private var transcript: some View {
         if !(recording.transcript + recording.pendingTail).isEmpty {
-            (Text(recording.transcript).foregroundStyle(Color.sh.foreground) + Text(recording.pendingTail).foregroundStyle(Color.sh.mutedForeground))
-                .font(HiStageFont.font(size))
-                .tracking(size.points * size.trackingEm)
-                .lineSpacing(size.leading - size.points * 1.2)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+            if understanding, understandingShown {
+                ZStack(alignment: .topLeading) {
+                    words(Text(recording.transcript + recording.pendingTail).foregroundStyle(Color.sh.mutedForeground))
+                    if !reduce { ReadingSweep { words(Text(recording.transcript + recording.pendingTail).foregroundStyle(Color.sh.foreground)) } }
+                }
+                .accessibilityElement(children: .ignore)
+                .accessibilityLabel(recording.transcript + recording.pendingTail)
+            } else {
+                words(Text(recording.transcript).foregroundStyle(Color.sh.foreground) + Text(recording.pendingTail).foregroundStyle(Color.sh.mutedForeground))
+            }
         }
+    }
+
+    private func words(_ t: Text) -> some View {
+        t.font(HiStageFont.font(size))
+            .tracking(size.points * size.trackingEm)
+            .lineSpacing(size.leading - size.points * 1.2)
+            .multilineTextAlignment(.leading)
+            .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility1)
+    }
+
+    /// Round 7: one quiet word under the live words. Tapped: this recording no longer ends when you pause; Stop ends it.
+    private var keepListening: some View {
+        Button { session.micKeepListening() } label: {
+            Text(V4.home("voice.keep"))
+                .font(.sh(.sm13, .medium))
+                .foregroundStyle(Color.sh.mutedForeground)
+                .frame(minHeight: 44, alignment: .leading)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityIdentifier("voice.keep")
+        .accessibilityHint(V4.home("voice.keep.hint"))
+    }
+}
+
+/// Round 7, understanding: `content` (the same words in foreground ink) shown only through a soft band that moves left to right over
+/// 2 s and loops (the Shimmer text of transitions.dev, `ShimmerSweep`, over a block of any height).
+private struct ReadingSweep<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+    var body: some View {
+        TimelineView(.animation) { ctx in
+            let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
+            content()
+                .mask {
+                    GeometryReader { g in
+                        LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
+                            .frame(width: g.size.width * 0.5)
+                            .offset(x: -g.size.width * 0.5 + (g.size.width * 1.5) * t)
+                    }
+                }
+        }
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
 

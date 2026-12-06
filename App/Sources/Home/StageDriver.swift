@@ -23,6 +23,8 @@ final class StageDriver {
     private var handoffTask: Task<Void, Never>?
     private var pulseTask: Task<Void, Never>?
     private var recordingEntryID: String?
+    /// Round 7: the voice memory being recorded (its words may be on their way to the router after the stop).
+    private var recordingVoiceID: String?
     private var lastIdentity = ""
     private var micNoticeShown = false
     private var micDeniedTick = 0
@@ -58,6 +60,8 @@ final class StageDriver {
             _ = session.entries
             _ = session.capture
             _ = session.model.listen.following
+            _ = session.model.listen.autoEnds
+            _ = session.model.listen.turn
             _ = session.voiceTraces
             _ = session.model.voice.liveText
             _ = session.model.voice.liveStatus
@@ -177,9 +181,22 @@ final class StageDriver {
         if live {
             handoffTask?.cancel(); handoffTask = nil
             stage.handoffActive = false
+            traceFrozen = false
             let r = currentRecording(isTell: cap == .showAndTell)
-            if case .recording = stage.occupant { stage.occupant = .recording(r) } else { apply(.recordingStarted(r)) }
+            if case .recording = stage.occupant { if stage.occupant != .recording(r) { stage.occupant = .recording(r) } } else {
+                stage.displacedByRecording = stage.occupant == .none ? nil : (stage.occupant, stage.occupantSince)
+                apply(.recordingStarted(r))
+            }
+            if let id = session.model.voice.currentID { recordingVoiceID = id }
             if recordingEntryID == nil { recordingEntryID = session.entries.reversed().compactMap { e -> String? in if case .slip(let s) = e, case .voice(let p) = s.payload, p.state == .live { s.id } else { nil } }.first }
+        } else if cap == .heard, case .recording(var r) = stage.occupant {
+            // Round 7: it ended by itself. The words freeze where they were and Hi is understanding them; the mic still runs for the
+            // resume window, and talking on brings the live words back (the branch above).
+            handoffTask?.cancel(); handoffTask = nil
+            if r.phase != .understanding {
+                r.phase = .understanding; r.transcript = Self.frozen(r); r.pendingTail = ""
+                stage.occupant = .recording(r)
+            }
         } else if case .recording = stage.occupant, !stage.handoffActive {
             beginHandoff()
         }
@@ -191,16 +208,42 @@ final class StageDriver {
         let tail = String(live.shown.dropFirst(live.firmCount))
         let prior: TimeInterval = { if case .recording(let r) = stage.occupant { r.elapsed } else { 0 } }()
         let el = session.recordingStartedAt != nil ? session.recordingElapsed() : prior
-        return StageRecording(isShowAndTell: isTell, transcript: live.committed + firm, pendingTail: tail, elapsed: el)
+        // Kept = "Keep listening" was tapped (the capture is watched, listening, and no longer ends by itself). While it is ending the
+        // line stays as it was, so it never flips to "until you stop" in the beat before the Stage turns to understanding.
+        let l = session.model.listen
+        let watched = l.activeID != nil && l.activeID == session.model.voice.currentID
+        let ending: StageRecording.Ending = session.capture == .recording(locked: false) ? .held
+            : (watched && (l.autoEnds || l.turn != .listening) ? .auto : .kept)
+        return StageRecording(isShowAndTell: isTell, transcript: live.committed + firm, pendingTail: tail, elapsed: el, phase: .listening, ending: ending)
     }
 
     /// 松手：转写在 Stage 上再停 1.2 s（原因 = 松手），然后交给 Trace。丢弃则立即清掉并出 Toast。
+    /// Round 7: words on their way to the router (a Home mic recording or an Ask Hi capture) stay on the Stage, frozen, as
+    /// "Understanding" until the router has acted, then hand off at once (the result is what follows: the receipt, the answer, the
+    /// run). At most `understandLimit`; the Trace keeps saying "Understanding…" after that.
     private func beginHandoff() {
         stage.handoffActive = true
         traceFrozen = true
         let entryID = recordingEntryID
+        let voiceID = recordingVoiceID
         handoffTask = Task { @MainActor [weak self] in
             guard let self else { return }
+            if let id = voiceID, self.session.model.listen.isOnItsWay(id) {
+                if case .recording(var r) = self.stage.occupant, r.phase != .understanding {
+                    r.phase = .understanding; r.pendingTail = ""; r.transcript = Self.frozen(r)
+                    self.stage.occupant = .recording(r)
+                }
+                let deadline = Date().addingTimeInterval(Self.understandLimit)
+                while self.session.model.listen.isOnItsWay(id), Date() < deadline {
+                    try? await Task.sleep(for: .milliseconds(50))
+                    if Task.isCancelled { return }
+                }
+                #if DEBUG
+                if DebugScenes.pauseFraction("understanding") != nil { return }      // screenshots: hold "Understanding"
+                #endif
+                self.finishHandoff(pulse: true)
+                return
+            }
             try? await Task.sleep(for: .milliseconds(250))
             if Task.isCancelled { return }
             #if DEBUG
@@ -211,15 +254,27 @@ final class StageDriver {
                 try? await Task.sleep(for: .seconds(HomeMetrics.handoffDelay - 0.25))
                 if Task.isCancelled { return }
             }
-            self.recordingEntryID = nil
-            self.stage.handoffActive = false
-            self.traceFrozen = false
-            self.apply(.recordingHandedOff)
-            self.syncTrace()
-            if !discarded { self.pulse() }
-            self.updateScale()
+            self.finishHandoff(pulse: !discarded)
         }
     }
+
+    private func finishHandoff(pulse doPulse: Bool) {
+        recordingEntryID = nil
+        recordingVoiceID = nil
+        stage.handoffActive = false
+        stage.displacedByRecording = nil
+        traceFrozen = false
+        apply(.recordingHandedOff)
+        syncTrace()
+        if doPulse { pulse() }
+        updateScale()
+    }
+
+    /// The longest the Stage says "Understanding" (a whole-file transcription after a failed live caption can take this long).
+    static let understandLimit: TimeInterval = 20
+
+    /// The words as they were when it ended: the unconfirmed tail joins them (it is what was said).
+    static func frozen(_ r: StageRecording) -> String { r.transcript + r.pendingTail }
 
     // MARK: 审批
 
