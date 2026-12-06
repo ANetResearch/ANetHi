@@ -75,6 +75,7 @@ private struct ShToggleGroupLayout<Seg: View>: View {
     let size: ShToggleSize
     let count: Int
     @ViewBuilder let seg: (Int) -> Seg
+    @Environment(\.dynamicTypeSize) private var dts
     init(variant: ShToggleVariant, size: ShToggleSize, count: Int, @ViewBuilder seg: @escaping (Int) -> Seg) {
         self.variant = variant; self.size = size; self.count = count; self.seg = seg
     }
@@ -86,7 +87,8 @@ private struct ShToggleGroupLayout<Seg: View>: View {
                 seg(i)
             }
         }
-        .frame(height: size.height)                      // 视觉 32 / 36；每段热区向上下扩到 44
+        // 视觉 32 / 36（随 callout 的 Dynamic Type 曲线放大，封顶 AX3，文字不被裁）；每段热区向上下扩到 44
+        .frame(height: HiFont.scaled(size.height, .callout, at: min(dts, .accessibility3)))
         .clipShape(shape)
         .overlay { if variant == .outline { shape.strokeBorder(Color.sh.input, lineWidth: 1) } }
         .frame(minHeight: 44)

@@ -280,7 +280,7 @@ doc 35 section 7 as written. Branch `p8/type` (base `harness/resident-node` 83a7
   localized copy, concatenations and timers (nil script = the UI language); `HiFont.ui/font/lineBox/lineSpacing/tracking` for UIKit and
   attributed runs; `MarkdownStyle` (App, the Markdown stream's table, rows in `HiType` roles) is the one table for documents; `.stageBlock()` (App) for Stage text.
 - **Mixed zh/en.** Every role font is `Geist-Regular|Medium` with an explicit `cascadeList` to `PingFangSC-Regular|Medium` (paired by
-  weight), scaled with `UIFontMetrics` for the environment's `dynamicTypeSize` and rebuilt when it changes (one cache). Line spacing is
+  weight), sized from the system's own table for the role's text style at the environment's `dynamicTypeSize` (`UIFontMetrics.scaledValue` ran 1.7-2 pt small at AX1) and rebuilt when it changes (one cache). Line spacing is
   the scaled line box minus the natural line height of the face that sets the string (Geist 1.30 em, PingFang 1.40 em; never
   `size * 1.2`). `.typesettingLanguage(zh-Hans)` when the string is CJK. `TextScript` (HiCore) is the one CJK test.
 - **The Stage.** `StageRole` (HiCore) = `display` / `title` / `body`; `StageScale.role(for:measure:)` is the line budget: 3 lines at
@@ -288,7 +288,7 @@ doc 35 section 7 as written. Branch `p8/type` (base `harness/resident-node` 83a7
   `HomeStage`), fallback `latin + 1.9 x CJK` with 80 / 200 when not measured (tests). Only steps down. Greeting, approval, notice,
   transcript start at `display`; answers and run results at `title`; the run's live step and the thinking line are `title` muted
   (the shimmer takes the role). Weight is always 400. Peek: same rule from `title` on the drawer's width.
-- **Every audited usage mapped** (doc 35 section 5): 234 call sites in product code (App, Shared, Extensions, HiDesign components,
+- **Every audited usage mapped** (doc 35 section 5): about 230 call sites in product code (App, Shared, Extensions, HiDesign components,
   charts, notes) plus the debug galleries. Retired: `HiStageText`, `HiMetaText`, `HiMonoCaption`, `HiStageFont`, `StageSize`,
   `HiTextRole` / `.hi(...)`, `hiMarginPlus` and the "Margin text +1" setting (and its ledger key), `Geist-SemiBold.ttf`,
   `Geist-Bold.ttf`. `Font.sh` / `.shMono` / `ShSize` / `ShWeight` remain only as deprecated shims mapped onto the roles so the other
@@ -304,8 +304,8 @@ doc 35 section 7 as written. Branch `p8/type` (base `harness/resident-node` 83a7
 
 ### 2. Decisions the spec did not foresee
 
-1. **Inline code in prose** is Geist Mono one step below the run (body -> 15, callout -> 13, caption -> 12): `meta` 12 inside 17 pt
-   reading text was too small. Still only the six sizes (`HiFont.font(role, mono: true)`).
+1. **Inline code in prose** is Geist Mono one role below the run (body -> 15, callout -> 13, caption -> 12, Stage display -> 22): `meta`
+   12 inside 17 pt reading text was too small. Still only the six sizes (`HiFont.font(role, mono: true)`).
 2. **Code blocks** keep an 18 pt line box (`MDRole.code`), as the spec's report table says, though `meta`'s own box is 16.
 3. **Composer field box stays 24 pt in both scripts** (the UITextView uses one fixed line height): switching to 26 on the first
    Chinese character would make the pill jump. Placeholder and ghost text use the field box of their own script.
@@ -314,7 +314,13 @@ doc 35 section 7 as written. Branch `p8/type` (base `harness/resident-node` 83a7
 5. **Memory day groups** are `caption` strong; "Today" keeps the foreground ink (the current group), older ones muted.
 6. **Controls cap at AX3** (`ShButton`, segmented controls, calendar days) as spec 2.5 says; rows that are built as ghost `ShButton`s
    (history rows) inherit that cap.
-7. **Markdown emphasis** stays italic (synthesized oblique: content semantics), allowed by a `lint-type:allow` comment; strong is 500.
+7. **Markdown emphasis** stays slanted (content semantics): `HiFont.font(..., oblique: true)` slants Geist 12 degrees (no italic face;
+   Han stays upright); strong is 500, and on the Stage (always Regular) strong runs are Medium, never SemiBold.
+8. **Segmented controls grow with their labels** up to the AX3 cap (height and the language picker's width on the callout curve); from
+   AX2 the Settings language row stacks like the speech row. Before, the 32 pt segment clipped its text at AX3 and the picker showed
+   "..." for both languages.
+9. **The blank part of the Stage takes the fold swipe** (`contentShape`): results set at `title` leave the top of the Stage empty, and a
+   swipe starting there fell through to the disabled scroll (it already failed in zh on the base).
 
 ### 3. Markdown role mapping
 
@@ -349,8 +355,35 @@ etc., doc 35 section 2.6) is open.
 
 ### 4. Evidence
 
-RESULTS_PLACEHOLDER
+Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream c0002f8, voice stream + Home scroll fix ff1a5e4).
+
+- Lints: lint-type (and `--self-test`), lint-copy (926 keys, with the zh-Hans punctuation check), lint-bg, lint-icons, lint-keys,
+  lint-ui: all ok. `check-device`: BUILD SUCCEEDED.
+- `test kit` PASS; `test design` 105 tests pass (TypeTokensTests: six sizes, 1:1 text styles, line boxes per script, tracking only on
+  Latin display, two weights + PingFang cascade, measured face metrics, AX1 sizes equal the system's); `test app` 306 tests pass
+  (MarkdownRendererTests: every row of the table is a HiType role).
+- UI tests, full suite, `KB_LANG=en` 101 pass / 4 fail, `KB_LANG=zh` (now really Chinese) 98 pass / 7 fail; after the two fixes in
+  section 2 (fold swipe, cards-stream scene) every failure left also fails on the base ff1a5e4 in the same language:
+  `KeyboardUITests` testPinyinComposing / testPlusWhileComposingKeepsTextAndOpensMenuAbove / testTapBlankWhileComposingCommitsAndDismisses
+  (the simulator has no Pinyin keyboard: "globe not found"), and in zh `CardKeyDrawerUITests.testDismissWithoutSaveClearsTheDraftAndThePasteboard`
+  ("the image key row"). `HistoryUITests.testOlderPagesLoadAsYouScroll` failed once in zh and passed on the rerun.
+- Dynamic Type AX1 / AX3 and the 375 pt phone: shots below; nothing clips or goes vertical after the segmented-control fix; the Stage
+  caps at AX1 (display 38).
+- Island (real system island, app in the background, round 6 method, same simulator before and after): compact 140.7 x 36.7 pt in
+  working / needs attention / completed both before and after; expanded (alert) 110.7 pt both. The compact island has no words.
+- Screenshots: `/data/projs/anet-ios/artifacts/r7/type/` (`before/`, `after/`, `after/375/`, `*/island-real/`; index in its README):
+  Home greeting, answer short and long, chat with keyboard, card shelf, task working / done, report, approval, approvals page, memory,
+  moments, settings, menu, Peek, source drawer, what was sent, a document, history, island gallery, Lock Screen cards; en + zh, light,
+  dark where relevant, AX1 and AX3.
 
 ### 5. Open
 
-OPEN_PLACEHOLDER
+- `Font.sh` / `.shMono` / `ShSize` / `ShWeight` shims: delete once every round 7 branch is merged (nothing uses them; lint-type fails on use).
+- HTML reports (`HiCore/Documents/MarkdownInline.swift` CSS) still set their own sizes; move to the scale (`--hi-body: 17px` etc.).
+- Stack-gap tokens (`HiType.gap(above:)`, paragraph gaps) exist as API and are used by the Stage answer and documents; other stacks
+  still use their own spacing values.
+- At AX3 the three-segment speech picker still truncates "English" ("Engl..."), as it did before; a two-line or menu control is the fix.
+- Han text with curly quotes or an ellipsis: Geist has those glyphs, so they set narrow (Latin) instead of PingFang's full-width forms.
+- The kept-trace line can show a raw heading marker ("Kept: # Kangguan Technology: ...", scene run-report-done): the trace line is not
+  passed through `MarkdownPlain.line` (markdown stream).
+- Device check of the PingFang cascade and line boxes on a real phone (the simulator's PingFang metrics were used).

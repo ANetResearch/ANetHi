@@ -149,16 +149,26 @@ struct AppSettingsPage: View {
 
     private var general: some View {
         SettingsGroup(V4.pages("settings.general")) {
-            SettingsRow(V4.pages("settings.language")) {
-                ShToggleGroup(selection: Binding(get: { LanguageModel.shared.current }, set: { session.setLanguage($0) }),
-                              items: [(AppLanguage.en, V4.menu("lang.en"), nil), (AppLanguage.zhHans, V4.menu("lang.zh"), nil)],
-                              variant: .outline, size: .sm)
-                .frame(width: 132)
-            }
+            languageRow
             ShSeparator()
             speechRow
             ShSeparator()
             SettingsSwitch(label: V4.pages("settings.greeting"), description: nil, isOn: flag(.quietGreeting, on: "off", off: "on"))
+        }
+    }
+
+    @ViewBuilder private var languageRow: some View {
+        let picker = ShToggleGroup(selection: Binding(get: { LanguageModel.shared.current }, set: { session.setLanguage($0) }),
+                                   items: [(AppLanguage.en, V4.menu("lang.en"), nil), (AppLanguage.zhHans, V4.menu("lang.zh"), nil)],
+                                   variant: .outline, size: .sm)
+        if dts >= .accessibility2 {
+            // Like the speech row: at the largest sizes the label and the control stack, so neither truncates nor goes vertical.
+            VStack(alignment: .leading, spacing: 8) { ShFieldLabel(V4.pages("settings.language")); picker }
+                .padding(.vertical, 8)
+        } else {
+            SettingsRow(V4.pages("settings.language")) {
+                picker.frame(width: HiFont.scaled(132, .callout, at: dts))      // grows with its labels
+            }
         }
     }
 
