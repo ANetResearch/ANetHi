@@ -28,7 +28,8 @@ policy, spec 8.2), `probs`, `where` (phone|computer, for task), `affirm` (yes|no
 
 ## Limits (config.json `inbound.public_capabilities`)
 
-10 calls per caller per minute, 500 per caller per day, 120 per minute in total; 4 at once, 1 per caller;
+100 calls per caller per minute, 20000 per caller per day, 600 per minute in total; 8 at once, 4 per caller
+(raised 2026-12-06 at the owner's request; was 10 / 500 / 120, 4 / 1);
 arguments at most 2048 bytes; `discard: true` (the node clears arguments and result when the task ends).
 Over the limit a call is refused with `quota_caller_per_min` (tested). The backend also answers 429 / busy
 when 8 requests are queued.

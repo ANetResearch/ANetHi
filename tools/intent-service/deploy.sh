@@ -150,8 +150,8 @@ c["summary"] = ("Free intent recognition for one short request (Chinese or Engli
                 "Rate-limited; the text is not stored.")
 c.setdefault("inbound", {})["policy"] = "closed"
 c["inbound"]["public_capabilities"] = [{
-    "id": "intent.classify", "per_caller_per_min": 10, "per_caller_per_day": 500, "global_per_min": 120,
-    "max_inflight": 4, "per_caller_inflight": 1, "max_args_bytes": 2048, "discard": True}]
+    "id": "intent.classify", "per_caller_per_min": 100, "per_caller_per_day": 20000, "global_per_min": 600,
+    "max_inflight": 8, "per_caller_inflight": 4, "max_args_bytes": 2048, "discard": True}]
 c.setdefault("modules", {})["service"] = {
     "token_file": "/var/lib/anet-intent/svc.token",
     "capabilities": [{
