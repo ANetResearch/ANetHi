@@ -105,6 +105,8 @@ final class LocalAgent {
         var now: () -> Date
         /// The last note this run saved with `capture_note` that still exists (a research run's report), nil when none.
         var savedNote: (HarnessRunID) async -> String? = { _ in nil }
+        /// The owner's runs in the journal, newest first, up to this many (Home's history, round 6). Never builds a kernel for an unused agent.
+        var archive: (Int) async -> [RunRecord] = { _ in [] }
 
         static let unconfigured = Environment(engine: { nil }, isConfigured: { false }, trustCap: { 1 }, history: { [] },
                                               answer: { _, _ in false }, backgroundTime: nil, now: { Date() })
@@ -460,6 +462,10 @@ extension LocalAgent {
             clearSystemPause: { SystemPauses.shared.remove($0) },
             resumeRun: { rid in await HiRuntime.shared.presence?.resume(runID: rid.raw) ?? false },
             now: { Date() },
-            savedNote: { rid in await host.kernelEngine.savedNote(rid) })
+            savedNote: { rid in await host.kernelEngine.savedNote(rid) },
+            archive: { limit in
+                guard let dir = try? HiPaths.harnessDirectory(), FileManager.default.fileExists(atPath: dir.appendingPathComponent("harness.sqlite").path) else { return [] }
+                return await host.kernelEngine.userRuns(limit: limit)
+            })
     }
 }

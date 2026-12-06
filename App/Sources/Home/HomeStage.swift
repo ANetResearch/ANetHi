@@ -5,10 +5,13 @@ import SwiftUI
 
 /// UX v4 Home：Stage + Trace + Composer（**WP2 拥有**；`init(session:)` 签名冻结）。
 /// 顶栏（`ShSidebarTrigger`）由 Home 自己画。版面见规格 3.1：顶栏 44、Trace 行 44、Stage 区（底部锚定）、输入区。
-/// 不是滚动的日志：Home 只显示现在（Stage）与至多一行过去（Trace）；其余在 Peek / Memory。
+/// 静止时 Home 只显示现在（Stage）与至多一行过去（Trace）。Round 6 (owner item 5): scrolling up shows the past above the present
+/// (`HomeHistory`, `StageZone`); at rest nothing of it is in view.
 struct HomeStage: View {
     let session: NoteSession
     @State private var driver: StageDriver
+    /// Home's past above the present (round 6, owner item 5).
+    @State private var history = HomeHistory()
     @State private var lastDrawer: HomeDrawer?
     @Environment(\.dynamicTypeSize) private var dts
 
@@ -38,7 +41,7 @@ struct HomeStage: View {
             let keyboardUp = HomeMetrics.keyboardUp(overlap: ShWindow.bounds.height - g.frame(in: .global).maxY)
             VStack(spacing: 0) {
                 topBar
-                StageZone(session: session, driver: driver, typing: typing, dimsAnswer: !session.trimmedDraft.isEmpty)
+                StageZone(session: session, driver: driver, history: history, typing: typing, dimsAnswer: !session.trimmedDraft.isEmpty)
                     .padding(.top, 9)
                 traceRow.padding(.bottom, 4)
                     .keyboardDismissArea(session: session)
@@ -53,12 +56,15 @@ struct HomeStage: View {
                        action: ShAlertAction(V4.home("approve")) { confirmApprove() })
         .task {
             driver.start()
+            history.start(session: session)
             consumeRoute()
             #if DEBUG
             await applyLaunchDrawer()
             #endif
         }
         .onChange(of: session.route) { _, _ in consumeRoute() }
+        // A row forgotten from its Peek leaves the history at once (by itself the history re-reads only its newest page).
+        .onChange(of: stage.topDrawer) { old, new in if case .peek(let id)? = old, new != old { history.revalidate(id) } }
         // Change 菜单开着时 5 秒窗口不关（否则菜单会在手指下消失）；关上之后再给一小段时间。
         .onChange(of: stage.changeMenuOpen) { _, open in session.router.holdChangeWindow(open) }
         .accessibilityAction(named: V4.menu("trigger")) { session.menu.open() }
@@ -170,6 +176,7 @@ struct HomeStage: View {
                     case .peekList(let ids)?: PeekList(session: session, ids: ids)
                     case .source(let a, let i)?: SourceDrawerContent(session: session, askID: a, index: i)
                     case .sent(let a)?: SentDrawerContent(session: session, askID: a)
+                    case .record(let id)?: RecordPeek(session: session, id: id, history: history)
                     case nil: Color.clear
                     }
                 }

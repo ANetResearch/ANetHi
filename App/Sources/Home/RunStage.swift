@@ -11,10 +11,28 @@ struct RunStage: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduce
 
+    private var stage: StageState { session.stage }
+    /// Read and folded (round 6, owner item 4): one row, title + Open.
+    private var folded: Bool { run.phase == .done && stage.isFolded(run.id) }
+
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 16) {
-            label
+            if folded {
+                FoldedResult(icon: run.noteID != nil ? .fileText : .smartphone, title: foldedTitle) { openResult() }
+            } else {
+                label
+                phaseView
+            }
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .accessibilityElement(children: .contain)
+        .onChange(of: run.phase) { _, p in
+            if p == .done { AccessibilityNotification.Announcement(V4.home("run.a11y.done")).post() }
+        }
+    }
+
+    @ViewBuilder private var phaseView: some View {
             switch run.phase {
             case .working, .waiting: working
             case .paused: paused
@@ -23,12 +41,18 @@ struct RunStage: View {
             case .failed(let reason): failed(reason)
             case .stopped: HiStageText(V4.home("run.stopped"), size: .m, muted: true)
             }
-        }
-        .frame(maxWidth: .infinity, alignment: .leading)
-        .accessibilityElement(children: .contain)
-        .onChange(of: run.phase) { _, p in
-            if p == .done { AccessibilityNotification.Announcement(V4.home("run.a11y.done")).post() }
-        }
+    }
+
+    /// The folded row's title: the report's title when the run saved one, else the owner's own words for the task.
+    private var foldedTitle: String {
+        if let id = run.noteID, let m = (try? session.store.vault.get(id: id)) ?? nil, !m.title.isEmpty { return m.title }
+        return run.task
+    }
+
+    /// Open: the report through its Peek (the one entry point for a note), else the run's own drawer.
+    private func openResult() {
+        HiHaptics.selection()
+        if let note = run.noteID { session.openRunNote(note) } else { stage.open(.record(id: run.id)) }
     }
 
     // MARK: 小标签：在哪儿做
@@ -121,7 +145,10 @@ struct RunStage: View {
                         .disabled(true).opacity(0).accessibilityHidden(true)
                 } else if let note = run.noteID {
                     // The run saved its own note (a research report, round 5): Open reads it; there is nothing left to Keep.
-                    ShButton(V4.home("run.open"), variant: .default, size: .sm) { session.openRunNote(note) }
+                    ShButton(V4.home("run.open"), variant: .default, size: .sm) {
+                        stage.foldSignal(.opened, id: run.id)      // read: folds when the Stage is back in view
+                        session.openRunNote(note)
+                    }
                         .accessibilityIdentifier("run.open")
                 } else if run.kept {
                     ShButton(V4.home("run.kept"), variant: .ghost, size: .sm) {}.disabled(true)
@@ -131,6 +158,10 @@ struct RunStage: View {
             }
             .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: 0))
             ShButton(V4.home("run.copy"), variant: .outline, size: .sm) { session.copyRun(run.id) }
+            if stage.foldableID == run.id {
+                Spacer(minLength: 0)
+                FoldButton { withAnimation(reduce ? nil : Motion.td.layout) { stage.foldSignal(.fold, id: run.id) } }
+            }
         }
         .motion(Motion.td.easeInOut(Motion.td.quick), value: run.noteLookupPending)
     }

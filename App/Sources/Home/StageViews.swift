@@ -22,24 +22,39 @@ struct HiTopFade: ViewModifier {
 
 // MARK: - Stage 区
 
-/// 底部锚定的滚动区：内容向上长，贴底；比区域高时才可滚、顶部渐隐。只滚当前这一个占用者（Home 不滚历史，A2）。
+/// 底部锚定的滚动区：现在（Stage 上唯一的占用者）贴底，至少占满整个区域，所以静止时 Home 只显示现在。
+/// Round 6 (owner item 5): above the present lies the past. Scrolling up shows the history (`HomeHistory`), day by day with sticky date
+/// chips, loaded a page at a time as it nears the top. The scroll view stays anchored to the bottom, so an older page arriving above,
+/// or a row measuring taller than estimated, never moves what is on screen.
 struct StageZone: View {
     let session: NoteSession
     let driver: StageDriver
+    let history: HomeHistory
     /// 输入中：问候淡出，答案压到 40 %（规格 5.1）。
     let typing: Bool
     /// 答案压暗（规格 5.1）只在草稿里已有字时；只是键盘起来（对话继续）时答案保持原样，用户要边读边写。
     var dimsAnswer: Bool? = nil
 
-    @State private var contentHeight: CGFloat = 0
+    /// The present block's height (the occupant, at least the zone's height).
+    @State private var presentHeight: CGFloat = 0
     /// The occupant's own frame (global), before it is stretched to the zone, with the identity it was measured for: what the card
     /// shelf's fit rule measures (doc 31, 1.1). Right after the occupant changes the key is still the old one until the new content is laid out.
     @State private var occupantFrame = OccupantFrame()
     /// The Stage zone's frame (global).
     @State private var zoneFrame: CGRect = .zero
+    /// Where the scroll is, in a few coarse facts (they change rarely, so scrolling does not re-render the Stage every frame).
+    @State private var spot = ScrollSpot()
+    @State private var scrollPhase: ScrollPhase = .idle
+    /// The content offset where the owner's drag began (keyboard dismissal by dragging down).
+    @State private var dragStart: CGFloat?
+    @State private var position = ScrollPosition(edge: .bottom)
+    /// The swipe down that folds a large result (follows the finger, resets on its own when the gesture ends or is cancelled).
+    @GestureState private var swipe: CGFloat = 0
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.scenePhase) private var scenePhase
 
     private var stage: StageState { session.stage }
+    static let presentID = "stage.present"
 
     private var identity: String {
         switch stage.occupant {
@@ -55,33 +70,84 @@ struct StageZone: View {
 
     var body: some View {
         GeometryReader { g in
+            let zone = g.size.height
             ScrollView {
-                // Hi's mark (doc 32, motion c) sits above whatever Hi is saying. It is outside the occupant's identity, so it never takes
-                // part in the occupant swap (no blur, no offset on the brand): it only moves with the layout and fades as a container.
-                // While your own voice (recording) or a decision (approval) holds the Stage the mark is not in the layout at all: an
-                // invisible 44 pt block there pushed an approval into scrolling and hid the cards sooner (round 5 review).
-                VStack(alignment: .leading, spacing: HiStageMark.gap) {
-                    if markOccupies { HiStageMark(shown: markShown).transition(.opacity) }
-                    occupantView
-                        .id(identity)
-                        .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
+                LazyVStack(alignment: .leading, spacing: 0, pinnedViews: [.sectionHeaders]) {
+                    HistorySections(session: session, history: history)
+                    present(zone: zone)
+                        .id(Self.presentID)
                 }
-                    .padding(.horizontal, HomeMetrics.contentInset)
-                    .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
-                    .frame(maxWidth: .infinity, minHeight: g.size.height, alignment: .bottomLeading)
-                    .keyboardDismissArea(session: session)
-                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { contentHeight = $0 }
             }
+            .scrollPosition($position)
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
             .scrollBounceBehavior(.basedOnSize)
-            .modifier(HiTopFade(active: contentHeight > g.size.height + 1))
+            // A large result that fits the Stage folds with a swipe down (round 6, item 4): the drag is the fold's, not the scroll's,
+            // until it is folded; the next swipe scrolls into the history.
+            .scrollDisabled(swipeFolds(zone: zone))
+            .onScrollGeometryChange(for: ScrollSpot.self) { ScrollSpot($0, present: presentHeight, zone: zone) } action: { _, s in
+                let was = spot
+                spot = s
+                scrolled(from: was, to: s, zone: zone)
+            }
+            .onScrollGeometryChange(for: Bool.self) { geo in
+                guard let start = dragStart else { return false }
+                return start - geo.contentOffset.y > 24
+            } action: { _, pulled in
+                // Dragging down while writing puts the keyboard away (spec 10 item 1), now that the Stage scrolls (it has a past).
+                if pulled, session.isComposerFocused { session.dismissKeyboard() }
+            }
+            .onScrollPhaseChange { _, p, ctx in phaseChanged(p, offset: ctx.geometry.contentOffset.y) }
+            .modifier(HiTopFade(active: presentHeight > zone + 1 && !spot.historyInView))
             .motion(Motion.td.smoothOut(Motion.td.verySlow), value: identity)
             // Today's cards rest on the paper above the Stage content; the content stays bottom-anchored and does not move (doc 31, 1.1).
-            .overlay(alignment: .topLeading) { CardShelf(session: session, zone: zoneFrame, content: occupantFrame) }
+            // Not over the history: they belong to the present.
+            .overlay(alignment: .topLeading) { CardShelf(session: session, zone: zoneFrame, content: occupantFrame, away: spot.historyInView) }
+            .overlay(alignment: .bottomTrailing) { backToNow }
+            #if DEBUG
+            .overlay(alignment: .topTrailing) { probe }
+            #endif
+            .onChange(of: history.revision) { _, _ in if spot.nearTop { history.loadEarlier() } }
         }
         .onGeometryChange(for: CGRect.self) { $0.frame(in: .global) } action: { zoneFrame = $0 }
+        .onChange(of: stage.presentIDs, initial: true) { _, ids in history.setPresent(ids) }
+        .onChange(of: stage.foldableID, initial: true) { _, id in if id != nil { noteShown() } }
+        .onChange(of: identity) { _, _ in toPresent(animated: true) }
+        .onChange(of: session.scrollRequest?.token) { _, _ in if session.scrollRequest?.id == "bottom" { toPresent(animated: true) } }
+        .onChange(of: stage.drawers.isEmpty) { _, empty in if empty { settle() } }
+        .onChange(of: scenePhase) { _, p in
+            switch p {
+            case .background: stage.foldSignal(.backgrounded(Date()))
+            case .active:
+                stage.foldSignal(.foregrounded)
+                noteShown()
+            default: break
+            }
+        }
+    }
+
+    // MARK: The present
+
+    private func present(zone: CGFloat) -> some View {
+        // Hi's mark (doc 32, motion c) sits above whatever Hi is saying. It is outside the occupant's identity, so it never takes
+        // part in the occupant swap (no blur, no offset on the brand): it only moves with the layout and fades as a container.
+        // While your own voice (recording) or a decision (approval) holds the Stage the mark is not in the layout at all: an
+        // invisible 44 pt block there pushed an approval into scrolling and hid the cards sooner (round 5 review).
+        VStack(alignment: .leading, spacing: HiStageMark.gap) {
+            if markOccupies { HiStageMark(shown: markShown).transition(.opacity) }
+            occupantView
+                .id(identity)
+                .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur3, dy: Motion.td.d12))
+        }
+            .padding(.horizontal, HomeMetrics.contentInset)
+            .offset(y: swipe)
+            .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
+            .frame(maxWidth: .infinity, minHeight: zone, alignment: .bottomLeading)
+            .keyboardDismissArea(session: session)
+            .gesture(foldSwipe, including: swipeFolds(zone: zone) ? .all : .subviews)
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { presentHeight = $0 }
+            .motion(Motion.td.layout, value: stage.isFolded(stage.foldableID))
     }
 
     /// The mark takes layout space (and counts for the card shelf's fit rule, doc 31 1.1, which keeps clear space above it) only where
@@ -114,7 +180,7 @@ struct StageZone: View {
         case .notice(let n):
             NoticeStage(session: session, driver: driver, notice: n)
         case .answer(let a):
-            AnswerStage(session: session, answer: a, size: stage.scaleSize)
+            AnswerStage(session: session, answer: a, size: stage.scaleSize, onStage: true)
                 .opacity(dimsAnswer ?? typing ? 0.4 : 1).motion(Motion.td.easeInOut(Motion.td.quick), value: dimsAnswer ?? typing)
         case .approval(let a):
             ApprovalStage(session: session, driver: driver, approval: a, size: stage.scaleSize)
@@ -124,6 +190,134 @@ struct StageZone: View {
             RunStage(session: session, run: r, size: stage.scaleSize)
         }
     }
+
+    // MARK: Back to now
+
+    @ViewBuilder private var backToNow: some View {
+        if spot.farAway {
+            ShButton(icon: .arrowDown, variant: .outline, size: .iconSm) { HiHaptics.selection(); toPresent(animated: true) }
+                .accessibilityLabel(V4.home("history.now"))
+                .accessibilityIdentifier("history.now")
+                .padding(.trailing, HomeMetrics.contentInset - 6)
+                .padding(.bottom, 4)
+                .transition(.opacity)
+        }
+    }
+
+    private func toPresent(animated: Bool) {
+        guard !spot.atBottom else { return }
+        if animated, !reduce { withAnimation(Motion.td.layout) { position.scrollTo(edge: .bottom) } } else { position.scrollTo(edge: .bottom) }
+    }
+
+    // MARK: Scrolling -> history paging, fold rules
+
+    private func scrolled(from was: ScrollSpot, to s: ScrollSpot, zone: CGFloat) {
+        if s.nearTop, !was.nearTop || s.contentGrew(from: was) { history.loadEarlier() }
+        // Read: the owner scrolled up past the result into the history.
+        if s.awayFromPresent, !was.awayFromPresent { stage.foldSignal(.scrolledAway(fits: presentHeight <= zone + 1)) }
+        if s.atBottom, !was.atBottom, scrollPhase == .idle { settle() }
+    }
+
+    private func phaseChanged(_ p: ScrollPhase, offset: CGFloat) {
+        scrollPhase = p
+        #if DEBUG
+        FrameMeter.shared.start()
+        FrameMeter.shared.scrolling = p != .idle
+        #endif
+        switch p {
+        case .interacting: if dragStart == nil { dragStart = offset }
+        case .idle:
+            dragStart = nil
+            if spot.atBottom { settle() }
+        default: break
+        }
+    }
+
+    /// The Stage is fully in view again (at rest at the bottom, no drawer over it): a result that was read folds now.
+    private func settle() {
+        guard spot.atBottom, stage.drawers.isEmpty else { return }
+        noteShown()
+        withAnimation(reduce ? nil : Motion.td.layout) { stage.foldSignal(.atRest) }
+    }
+
+    /// A large result is on screen while Hi is active.
+    private func noteShown() {
+        guard scenePhase == .active, !spot.historyInView, stage.foldableID != nil else { return }
+        stage.foldSignal(.shown(Date()))
+    }
+
+    #if DEBUG
+    /// UI tests read the history and fold state from here.
+    private var probe: some View {
+        let fid = stage.foldableID
+        let value = [
+            "items=\(history.itemCount)", "days=\(history.days.count)", "more=\(history.hasMore ? 1 : 0)",
+            "inView=\(spot.historyInView ? 1 : 0)", "bottom=\(spot.atBottom ? 1 : 0)",
+            "foldable=\(fid ?? "-")", "folded=\(stage.isFolded(fid) ? 1 : 0)", "pending=\(fid.flatMap { stage.folds[$0]?.pending } == true ? 1 : 0)",
+            "oldest=\(history.days.first?.id ?? "-")", "phase=\(scrollPhase == .idle ? "idle" : "moving")",
+        ].joined(separator: " ") + (FrameMeter.enabled ? " " + FrameMeter.shared.summary : "")
+        return Color.clear.frame(width: 1, height: 1)
+            .accessibilityElement(children: .ignore)
+            .accessibilityIdentifier("home.history.probe")
+            .accessibilityValue(value)
+            .allowsHitTesting(false)
+    }
+    #endif
+
+    // MARK: Swipe down folds
+
+    private func swipeFolds(zone: CGFloat) -> Bool {
+        guard let id = stage.foldableID, !stage.isFolded(id), !session.isComposerFocused, spot.atBottom else { return false }
+        return presentHeight <= zone + 1
+    }
+
+    private var foldSwipe: some Gesture {
+        DragGesture(minimumDistance: 12)
+            .updating($swipe) { v, state, _ in
+                let dy = v.translation.height
+                guard dy > 0, dy > abs(v.translation.width) else { state = 0; return }
+                state = dy < 80 ? dy * 0.6 : 48 + (dy - 80) * 0.15          // follows, then resists
+            }
+            .onEnded { v in
+                let dy = v.translation.height
+                guard dy > abs(v.translation.width), dy > 56 || v.predictedEndTranslation.height > 160 else { return }
+                HiHaptics.selection()
+                withAnimation(reduce ? nil : Motion.td.layout) { stage.foldSignal(.fold) }
+            }
+    }
+}
+
+/// Where the Stage's scroll is, as the few facts Home acts on. Equatable and coarse: scrolling only re-renders when one of them flips.
+nonisolated struct ScrollSpot: Equatable, Sendable {
+    /// History is in view (the viewport's top is above the present block).
+    var historyInView = false
+    /// Scrolled up past the present far enough to count as reading the history (a third of the Stage).
+    var awayFromPresent = false
+    /// At rest position: the bottom edge (within 2 pt).
+    var atBottom = true
+    /// More than half a Stage away from the bottom: the "back to now" control shows.
+    var farAway = false
+    /// Close to the top of what is loaded: time for the next older page.
+    var nearTop = false
+    /// Content height in 256 pt steps (a page arriving above bumps it).
+    var contentStep = 0
+
+    init() {}
+
+    init(_ g: ScrollGeometry, present: CGFloat, zone: CGFloat) {
+        let top = g.contentOffset.y + g.contentInsets.top
+        let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
+        let fromBottom = g.contentSize.height - (top + visible)
+        let reveal = (g.contentSize.height - present) - top
+        historyInView = reveal > 1
+        awayFromPresent = reveal > max(80, zone / 3)
+        atBottom = fromBottom < 2
+        farAway = fromBottom > max(200, zone / 2)
+        nearTop = top < max(800, visible * 2)
+        contentStep = Int(g.contentSize.height / 256)
+    }
+
+    func contentGrew(from was: ScrollSpot) -> Bool { contentStep != was.contentStep }
 }
 
 // MARK: - 问候
@@ -184,6 +378,8 @@ struct AnswerStage: View {
     let session: NoteSession
     let answer: StageAnswer
     let size: StageSize
+    /// On Home's Stage (folds, round 6); false inside a Peek, which always shows the whole answer.
+    var onStage = false
 
     @State private var sources: AnswerSources?
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -195,11 +391,15 @@ struct AnswerStage: View {
         return nil
     }
 
+    private var folded: Bool { onStage && stage.isFolded(answer.entryID) && (answer.phase == .done || answer.phase == .stopped) }
+
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 0) {
             if let t = isThinking {
                 ThinkingStatus(step: t.step, notes: t.notes)
+            } else if folded {
+                FoldedResult(icon: .quote, title: foldedTitle) { openFolded() }
             } else {
                 let markup = AnswerMarkup.parse(answer.text, citationCount: answer.citationIDs.count)
                 HiFlowText(markup: markup, size: size, selected: stage.preview?.occurrence,
@@ -217,6 +417,12 @@ struct AnswerStage: View {
                     SourcesBlock(session: session, snapshot: snap, sources: sources, isLocal: answer.isLocal || snap.model.isEmpty)
                         .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
                 }
+                if onStage, let id = answer.entryID, stage.foldableID == id {
+                    FoldButton { withAnimation(reduce ? nil : Motion.td.layout) { stage.foldSignal(.fold, id: id) } }
+                        .padding(.leading, -12)
+                        .padding(.top, 4)
+                        .transition(.opacity)
+                }
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -224,6 +430,20 @@ struct AnswerStage: View {
         .onChange(of: answer.phase) { _, p in
             if p == .done { AccessibilityNotification.Announcement(V4.home("a11y.answer.ready", answer.citationIDs.count)).post() }
         }
+    }
+
+    /// The folded row's title: the question (what the answer is about), else the answer's first line.
+    private var foldedTitle: String {
+        let q = answer.question.trimmingCharacters(in: .whitespacesAndNewlines)
+        if !q.isEmpty { return q }
+        return answer.text.split(separator: "\n").first.map(String.init) ?? ""
+    }
+
+    /// Open: an ask's Peek; a chat answer (no stream entry) its own drawer.
+    private func openFolded() {
+        guard let id = answer.entryID else { return }
+        HiHaptics.selection()
+        stage.open(chatID != nil ? .record(id: id) : .peek(entryID: id))
     }
 
     /// 对话回答（`chat_…`）：不入库。回答下面一行安静的「Not saved · Keep」。

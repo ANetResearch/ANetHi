@@ -125,6 +125,7 @@ enum DebugScenes {
         V4NodeScenes.register()       // WP-C
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
+        HistoryScenes.register()      // Home history and folded results (round 6)
         RouterScenes.register()       // 意图路由（意图规格 8、9）
         RouterReview.register()       // 意图路由的真实模型评审（docs/design/intent/21-router-review.md）
         PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
