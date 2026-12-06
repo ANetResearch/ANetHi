@@ -182,8 +182,13 @@ final class PresenceE2EUITests: XCTestCase {
         shot("r08-done-\(lang)")
         open.tap()
         XCTAssertTrue(element(containing: "康冠科技调研报告").waitForExistence(timeout: 8), "Open shows the saved report")
-        XCTAssertTrue(element(containing: "ir.example.com").exists || element(containing: "Sources").exists, "the report keeps its sources")
+        // The report is a Markdown document (doc ux-v4/34): the Peek shows its title and first lines, Open reads it full screen with its sources.
+        let full = app.buttons["doc.peek.open"]
+        XCTAssertTrue(full.waitForExistence(timeout: 8), "the report note carries a document")
         shot("r09-report-\(lang)")
+        full.tap()
+        XCTAssertTrue(element(containing: "ir.example.com").waitForExistence(timeout: 8), "the report keeps its sources")
+        shot("r10-report-full-\(lang)")
     }
 
     func testResearchKeepsGoingWhenTheOwnerLeavesAndComesBack() {

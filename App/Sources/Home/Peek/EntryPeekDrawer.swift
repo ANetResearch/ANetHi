@@ -98,6 +98,9 @@ struct EntryPeekDrawer: View {
             ShBadge(state, variant: .secondary)
         case .removed:
             ShEmpty(icon: .fileText, title: V4.home("cite.removed"), message: "").frame(maxWidth: .infinity)
+        case .document(let d):
+            // A note with a Markdown / HTML document (doc ux-v4/34): title, first lines, Open full screen, Markdown readable here.
+            DocumentPeek(memoryID: d.memoryID, title: d.title, format: d.format, vault: session.store.vault)
         }
     }
 
@@ -162,6 +165,7 @@ struct PeekModel {
         case task(state: String, steps: [TaskStep], done: Int)
         case approval(state: String)
         case removed
+        case document(NoteDocument)
     }
     var content: Content
     var kindLabel: String
@@ -173,6 +177,10 @@ struct PeekModel {
         let vault = session.store.vault
         func image(_ path: String?) -> UIImage? { path.flatMap { UIImage(contentsOfFile: vault.filesDirectory.appendingPathComponent($0).path) } }
         func fileURL(_ path: String?) -> URL? { path.map { vault.filesDirectory.appendingPathComponent($0) } }
+        // A note that carries a document shows the document, whatever row or slip opened it.
+        if let m = (try? vault.get(id: id)) ?? nil, m.deletedAt == nil, let d = m.document {
+            return PeekModel(content: .document(d), kindLabel: V4.docs("kind"), icon: .fileText, at: m.capturedAt, title: m.title)
+        }
         if let e = session.entry(id) {
             switch e {
             case .line(let l):

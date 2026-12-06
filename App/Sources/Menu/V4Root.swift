@@ -97,7 +97,9 @@ struct V4Root: View {
             if id.hasPrefix("loc_") { LocalRunDrawer(session: session, runID: id) } else { TaskDrawer(session: session, taskID: id) }
         case .agent(let name): AgentDrawer(session: session, name: name)
         case .licences: LicencesDrawer()
-        case .peek(let id): EntryPeekDrawer(session: session, entryID: id)
+        case .peek(let id):
+            // Scrolls like the Home drawer host does: a document can be read inline (doc ux-v4/34).
+            ScrollView { EntryPeekDrawer(session: session, entryID: id).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.hidden)
         case nil: EmptyView()
         }
     }

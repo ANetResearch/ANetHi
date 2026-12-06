@@ -83,6 +83,8 @@ public struct MemoryItem: Codable, Sendable, Identifiable, Hashable {
 
         public enum Role: String, Codable, Sendable {
             case original, keyframe, thumbnail, transcript
+            /// A Markdown or HTML document the agent wrote for this note (doc ux-v4/34): at most one per note, `NoteDocument`.
+            case document
         }
     }
 

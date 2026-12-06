@@ -189,20 +189,26 @@ nonisolated enum ResearchScript {
     static let pageURL = "https://ir.example.com/ktc/annual-2025"
     static let reportTitle = "康冠科技调研报告"
     static let report = """
-    康冠科技调研报告
+    # 康冠科技调研报告
 
-    一、公司概况
-    康冠科技是一家智能显示产品制造商，主营智能交互平板与智能电视 [1]。
+    ## 公司概况
+    康冠科技是一家智能显示产品制造商，主营**智能交互平板**与智能电视 [1]。
 
-    二、经营情况
+    ## 经营情况
     2025 年营业收入约 150 亿元，境外收入占比超过一半 [2]。
 
-    三、看点与风险
-    交互平板出货稳居行业前列；面板价格与汇率波动是主要风险 [2]。
+    | 指标 | 2024 | 2025 |
+    | --- | ---: | ---: |
+    | 营业收入（亿元） | 137 | 150 |
+    | 境外收入占比 | 48% | 53% |
 
-    Sources
-    [1] https://news.example.com/ktc-profile
-    [2] https://ir.example.com/ktc/annual-2025
+    ## 看点与风险
+    - 交互平板出货稳居行业前列 [2]
+    - 面板价格与汇率波动是主要风险
+
+    ## Sources
+    [1] 公司简介, https://news.example.com/ktc-profile
+    [2] 2025 年年报, https://ir.example.com/ktc/annual-2025
     """
     static let answer = "报告已写好并保存为一条笔记：康冠科技调研报告（营收、业务、风险，附 2 个来源）。"
 
@@ -230,7 +236,7 @@ nonisolated enum ResearchScript {
                 try await Task.sleep(for: .seconds(1))
                 PresenceTrace.note("MODEL reply toolResults=2 -> capture_note (streamed)")
                 // The call's name first, then the long report after a pause: the card says "Writing the report" while it streams.
-                let args = "{\"title\":\"\(reportTitle)\",\"text\":\"\(esc(report))\",\"url\":\"\(pageURL)\"}"
+                let args = "{\"title\":\"\(reportTitle)\",\"format\":\"markdown\",\"text\":\"\(esc(report))\",\"url\":\"\(pageURL)\"}"
                 let start = T.chunk(#"{"role":"assistant","content":null,"tool_calls":[{"index":0,"id":"call_r5_report","type":"function","function":{"name":"capture_note","arguments":""}}]}"#, finish: nil)
                 let rest = T.chunk("{\"tool_calls\":[{\"index\":0,\"function\":{\"arguments\":\"\(esc(args))\"}}]}", finish: nil)
                 let end = T.chunk("{}", finish: "tool_calls")

@@ -127,6 +127,10 @@ extension HarnessKernel {
     public func savedNotes(run: HarnessRunID) -> [String] {
         guard let r = try? journal.run(id: run.raw) else { return [] }
         let rows = ((try? journal.toolCalls(run: run.raw)) ?? []).filter { $0.name == "capture_note" && $0.phase == .settled }
-        return rows.map { "mem_" + HiToolSet.suffix(Journal.idempotencyKey(session: r.sessionID, toolCallID: $0.toolCallID)) }
+        // A rewrite (`replace_id`, doc ux-v4/34) saved into the note it names.
+        return rows.map { row in
+            if let id = row.args["replace_id"]?.stringValue, !id.isEmpty { return id }
+            return "mem_" + HiToolSet.suffix(Journal.idempotencyKey(session: r.sessionID, toolCallID: row.toolCallID))
+        }
     }
 }
