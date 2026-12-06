@@ -130,6 +130,7 @@ enum DebugScenes {
         RouterReview.register()       // 意图路由的真实模型评审（docs/design/intent/21-router-review.md）
         PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         DocumentScenes.register()     // note documents: Markdown / HTML (doc ux-v4/34)
+        MarkdownScenes.register()     // rich text: answers, streaming, a report with media (doc ux-v4/36 "markdown")
         register(name: "stub-root") { _ in }
     }
 

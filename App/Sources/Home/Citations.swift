@@ -84,7 +84,7 @@ struct AnswerSources {
     var all: [CitationInfo]
 
     @MainActor static func make(snapshot s: AskSnapshot, text: String, session: NoteSession) -> AnswerSources {
-        let markup = AnswerMarkup.parse(text, citationCount: s.citations.count)
+        let markup = AnswerBody.markup(text, citationCount: s.citations.count, streaming: false).0
         var cache: [Int: CitationInfo] = [:]
         func info(_ i: Int, query: String) -> CitationInfo {
             if let c = cache[i] { return c }

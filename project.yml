@@ -91,8 +91,8 @@ targets:
           APS_ENVIRONMENT: development
         Release:
           APS_ENVIRONMENT: production
-          # Debug-only card fixtures and the smiley pixel draft never ship (doc 31 3.4 / 4.1).
-          EXCLUDED_SOURCE_FILE_NAMES: "card-fixture-* smiley-pixel16*"
+          # Debug-only card fixtures, the smiley pixel draft and the report media fixtures never ship (doc 31 3.4 / 4.1, doc 36).
+          EXCLUDED_SOURCE_FILE_NAMES: "card-fixture-* smiley-pixel16* doc-fixture-*"
     postBuildScripts:
       # Doc 31 3.5 release gate: an archive (ACTION=install) fails unless HiGravitexKey is empty or an unexpanded "$(" value.
       # Archives are built with ANETHI_NO_IMAGE_KEY=1. The value is never printed.

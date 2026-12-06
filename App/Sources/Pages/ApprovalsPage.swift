@@ -136,7 +136,7 @@ private struct PendingRow: View {
     var body: some View {
         ShItem(variant: .outline, size: .default) {
             ShItemContent {
-                Text(item.title).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                Text(MarkdownPlain.line(item.title)).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
                 Text(detail).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
                 HStack(spacing: 8) {
                     if risky {

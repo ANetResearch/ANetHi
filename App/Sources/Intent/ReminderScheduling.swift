@@ -1,5 +1,6 @@
 import AlarmKit
 import Foundation
+import HiCore
 import HiDesign
 import HiIntent
 import OSLog
@@ -53,7 +54,7 @@ final class SystemReminderScheduler: ReminderScheduling {
         }
         let c = UNMutableNotificationContent()
         c.title = V4.home("intent.reminder.title")
-        c.body = String(text.trimmingCharacters(in: .whitespacesAndNewlines).prefix(120))
+        c.body = MarkdownPlain.line(text.trimmingCharacters(in: .whitespacesAndNewlines), limit: 120)     // lock screen: plain text only
         c.sound = .default
         c.threadIdentifier = "chat.anet.hi.reminders"
         let req = UNNotificationRequest(identifier: Self.prefix + id, content: c, trigger: Self.trigger(for: due, now: Date()))

@@ -78,7 +78,8 @@ enum PageFormat {
 
     /// 一行记忆的标题：用户文字 > 标题 > 正文；语音无转写时 `Voice, 0:42`。
     static func rowTitle(_ m: MemoryItem, duration: TimeInterval?) -> String {
-        let raw = (m.userText ?? m.title ?? m.contentText ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        var raw = (m.userText ?? m.title ?? m.contentText ?? "").replacingOccurrences(of: "\n", with: " ").trimmingCharacters(in: .whitespaces)
+        if m.userText == nil, m.entry == .agent || m.kind == .agentResult { raw = MarkdownPlain.line(raw) }     // the agent's words: no raw markup
         if m.kind == .voice, raw.isEmpty || raw == m.title {
             return duration.map { V4.pages("row.voice", clock($0)) } ?? V4.pages("kind.voice")
         }

@@ -44,18 +44,23 @@ Owner, 2026-12-06: "Reports must support HTML and Markdown documents with proper
   resolution times out), and a vendored swift-cmark is a C target for every stream to build. So: an in-repo block parser
   (`HiCore/Documents/Markdown.swift`: CommonMark blocks, setext and ATX headings, fenced and indented code, nested block quotes with lazy
   lines, nested ordered and bullet lists, GFM task items, GFM tables with alignment and escaped pipes, link reference definitions, HTML
-  blocks reduced to text, numbered sources) plus **Foundation's own inline parser** (`AttributedString(markdown:)`, inline only) for
-  emphasis, strong, code spans, links and strikethrough. Hi adds: bare URLs become links, `[n]` and `[text][label]` resolve to their
-  sources, `<br>` is a break, and only http(s) and mailto links are live (no javascript:, file:, app URLs). Soft line breaks between CJK
-  characters add no space. Nesting is capped at 24 levels (a hostile document cannot overflow the stack). Nothing to add to
-  THIRD-PARTY-NOTICES; check-deps stays green.
+  blocks reduced to text, numbered sources). Soft line breaks between CJK characters add no space. Nesting is capped at 24 levels (a
+  hostile document cannot overflow the stack). Nothing to add to THIRD-PARTY-NOTICES; check-deps stays green.
+- **Round 7 (doc 36 "markdown")**: the inline parser is in repo too (`MarkdownInline.swift`; Foundation's `AttributedString(markdown:)`
+  missed emphasis next to CJK punctuation and cannot hold open constructs while streaming): CJK-friendly emphasis, strong, `~~strike~~`,
+  code spans, inline and reference links, autolinks, bare URLs, `[n]` and `[text][label]` resolving to their sources, footnotes
+  (`[^1]`), `<br>`, entities; only http(s) and mailto links are live (no javascript:, file:, app URLs). Mixed media: images and videos
+  become `.media` blocks (`MarkdownMedia.swift`), a bare URL alone on a line a `.linkCard`; `MarkdownStreaming` settles a streaming text;
+  `MarkdownCache` parses each text once; `MarkdownPlain` gives the inline and plain densities for every other place model text shows.
 - **View** (`App/Sources/Documents/MarkdownView.swift`): top-level blocks in a `LazyVStack` (a long report builds what is on screen); inline
-  strings parsed once in an `InlineCache` warmed off the main actor. Type: body Geist 16 (line spacing 5), h1 24 / h2 20 / h3 18 semibold,
-  tables 14, code Geist Mono 13, sources 14 muted with `[n]` in Mono 12; all relative to Dynamic Type (capped at AX3). A6 holds: links are
-  medium weight, never underlined or coloured. Tables and code blocks scroll sideways; table columns are sized from their longest cell
-  (56 to 240 pt) and wrap inside. Task items are a 16 pt square with a 12 pt check. Every text run is selectable. Colours are `Color.sh`
-  tokens, so light and dark follow the system. Links open in an in-app Safari view (`SFSafariViewController`, its own process: no cookies or
-  data shared with Hi).
+  strings parsed once in an `InlineCache` warmed off the main actor. Type (round 7): one style table, `MarkdownStyle.swift`, on the doc 35
+  scale: h1 22 / h2 17 / h3 15 Medium, body 17, tables 13, code Geist Mono 12, sources and captions 13 muted with `[n]` in Mono 12; all
+  relative to Dynamic Type (capped at AX3). A6 holds: links are medium weight, never underlined or coloured. Tables and code blocks scroll
+  sideways; table columns are sized from their longest cell (56 to 240 pt) and wrap inside. Task items are a 16 pt square with a 12 pt
+  check. Images (lazy, full screen with zoom), videos (poster, full-screen AVPlayer) and link cards (no fetch) follow doc 36; remote
+  media load only for agent documents (`entry == .agent`), only over https, through an ephemeral session. Every text run is selectable.
+  Colours are `Color.sh` tokens, so light and dark follow the system. Links open in an in-app Safari view (`SFSafariViewController`, its
+  own process: no cookies or data shared with Hi).
 
 ### HTML (WKWebView, full screen)
 
@@ -83,7 +88,7 @@ Owner, 2026-12-06: "Reports must support HTML and Markdown documents with proper
 - **Share / export:** the share sheet with the document as a file named after the title (`<title>.md` or `.html`), so Save to Files keeps
   a readable name; the temporary copy is removed when the sheet finishes.
 - **Print / PDF:** the system print panel (Save to Files as PDF is in it). HTML prints the live page (`viewPrintFormatter`); Markdown prints
-  its HTML rendering (`MarkdownHTML`, escaped).
+  its HTML rendering (`MarkdownHTML`, escaped; images and videos print as caption and address, nothing is fetched).
 - **One entry point:** `DocumentViewer.shared.open(memoryID:vault:)` (async, returns false when the note has no readable document). It
   presents from the top-most view controller, over full screen (a Peek drawer stays underneath and shows through during the pull down).
   SwiftUI's own `.fullScreenCover` on the root cannot present while a drawer (sheet) is up, which is exactly when Peek opens it. Other

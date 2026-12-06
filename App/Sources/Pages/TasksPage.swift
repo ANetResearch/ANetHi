@@ -226,13 +226,13 @@ struct LocalRunDrawer: View {
                     VStack(alignment: .leading, spacing: 24) {
                         if r.isActive, r.phase == .working { PageLabel(V4.render(RunStepNames.sentence(tool: r.tool))) }
                         if case .asking(let q) = r.phase {
-                            VStack(alignment: .leading, spacing: 8) { PageLabel(V4.home("run.asks")); Text(q).font(.sh(.sm)).foregroundStyle(Color.sh.foreground) }
+                            VStack(alignment: .leading, spacing: 8) { PageLabel(V4.home("run.asks")); MarkdownLineText(q, style: MarkdownStyle.inline(size: 14, textStyle: .subheadline)) }
                         }
                         if case .failed(let why) = r.phase { Text(V4.home(RunStepNames.failureKey(why))).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
                         if !r.result.isEmpty {
                             VStack(alignment: .leading, spacing: 8) {
                                 PageLabel(V4.pages("task.result"))
-                                Text(r.result).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                                MarkdownTextBlocks(text: r.result)      // model Markdown, rendered (doc 36 "markdown")
                                     .padding(.leading, 16)
                                     .overlay(alignment: .leading) { ShSeparator(vertical: true) }
                             }
@@ -364,7 +364,7 @@ struct TaskDrawer: View {
     private func result(_ text: String) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             PageLabel(V4.pages("task.result"))
-            Text(text).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+            MarkdownTextBlocks(text: text)
                 .padding(.leading, 16)
                 .overlay(alignment: .leading) { ShSeparator(vertical: true) }
         }

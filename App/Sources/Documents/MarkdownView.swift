@@ -2,28 +2,32 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// Native Markdown rendering (doc ux-v4/34 section 2): headings, paragraphs, lists and task lists, tables and code that scroll
-/// sideways, block quotes, rules and numbered sources. Every run of text is selectable, sizes follow Dynamic Type, colours are
-/// `Color.sh` tokens (light and dark). Top-level blocks are lazy: a long report builds only what is on screen.
-/// Links open in an in-app Safari view (`DocumentActions.open`).
+/// Native Markdown rendering, document density (doc ux-v4/34 section 2, doc 36 "markdown"): headings, paragraphs, lists (nested, task
+/// lists), quotes, code and tables that scroll sideways, rules, numbered sources and footnotes, images, videos and link cards.
+/// Every text run is selectable; sizes come from the one style table (`MarkdownStyle`) and follow Dynamic Type; colours are `Color.sh`
+/// tokens (light and dark). Top-level blocks are lazy under a ScrollView: a long report builds only what is on screen.
+/// Links open in an in-app Safari view (`DocumentActions.open`); `[n]` citations of a Stage answer go to `markdownCitation`.
 struct MarkdownBlocksView: View {
     let doc: MarkdownDocument
     let inline: InlineCache
-    /// false inside a container that measures every child (a short preview); true under a ScrollView.
+    /// false inside a container that measures every child (a short preview, the Stage); true under a ScrollView.
     var lazy = true
     /// The container's side padding: a wide table scrolls out to the screen edge instead of being cut at the text margin.
     var bleed: CGFloat = 0
 
+    @Environment(\.markdownCitation) private var onCitation
+
     var body: some View {
         Group {
             if lazy {
-                LazyVStack(alignment: .leading, spacing: 14) { blocks }
+                LazyVStack(alignment: .leading, spacing: MarkdownStyle.blockGap) { blocks }
             } else {
-                VStack(alignment: .leading, spacing: 14) { blocks }
+                VStack(alignment: .leading, spacing: MarkdownStyle.blockGap) { blocks }
             }
         }
         .tint(Color.sh.foreground)
         .environment(\.openURL, OpenURLAction { url in
+            if let n = MarkdownCitation.number(url) { onCitation?(n); return .handled }
             DocumentActions.open(url)
             return .handled
         })
@@ -38,17 +42,24 @@ struct MarkdownBlocksView: View {
     }
 }
 
-/// Inline Markdown parsed once per string (Foundation's parser is not free; a scroll re-evaluates bodies).
-/// Warmed off the main actor before the document is shown.
+extension EnvironmentValues {
+    /// `MarkdownBlocksView.bleed`.
+    @Entry var markdownBleed: CGFloat = 0
+    /// Tapped `[n]` citation (a Stage answer's `hi-cite://n` links).
+    @Entry var markdownCitation: ((Int) -> Void)? = nil
+}
+
+/// Inline Markdown parsed once per string (a scroll re-evaluates bodies). Warmed off the main actor before a document is shown.
 nonisolated final class InlineCache: @unchecked Sendable {
     let references: [String: URL]
+    let streaming: Bool
     private var map: [String: AttributedString] = [:]
     private let lock = NSLock()
-    init(references: [String: URL]) { self.references = references }
+    init(references: [String: URL], streaming: Bool = false) { self.references = references; self.streaming = streaming }
 
     func get(_ raw: String) -> AttributedString {
         if let a = lock.withLock({ map[raw] }) { return a }
-        let a = MarkdownInline.attributed(raw, references: references)
+        let a = MarkdownInline.attributed(raw, references: references, streaming: streaming)
         lock.withLock { map[raw] = a }
         return a
     }
@@ -63,11 +74,23 @@ nonisolated final class InlineCache: @unchecked Sendable {
                 case .list(_, _, let items): for it in items { walk(it.blocks[...]) }
                 case .table(let t): for c in t.header + t.rows.flatMap({ $0 }) { _ = get(c) }
                 case .sources(let s): for x in s { _ = get(x.text) }
-                case .code, .rule: break
+                case .code, .rule, .media, .linkCard: break
                 }
             }
         }
         walk(blocks.prefix(limit))
+    }
+
+    nonisolated(unsafe) private static let shared = NSCache<NSString, InlineCache>()
+
+    /// One cache per text (and its extra references): the same answer rendered again, or a streaming answer's next frame for the
+    /// same text, reuses its parsed lines.
+    static func cached(for text: String, doc: MarkdownDocument, extra: [String: URL] = [:]) -> InlineCache {
+        let key = "\(doc.streaming ? "s" : "d")\(extra.count)|\(text)" as NSString
+        if let c = shared.object(forKey: key) { return c }
+        let c = InlineCache(references: doc.references.merging(extra) { _, new in new }, streaming: doc.streaming)
+        shared.setObject(c, forKey: key)
+        return c
     }
 }
 
@@ -78,11 +101,27 @@ nonisolated struct RenderedMarkdown: Sendable {
 
     static func make(_ text: String) async -> RenderedMarkdown {
         await Task.detached(priority: .userInitiated) {
-            let doc = MarkdownDocument(parsing: text)
+            let doc = MarkdownCache.shared.document(text)
             let cache = InlineCache(references: doc.references)
             cache.warm(doc.blocks)
             return RenderedMarkdown(doc: doc, inline: cache)
         }.value
+    }
+}
+
+/// Model text with structure, rendered in place (not lazily): a structured Stage answer, a run's result, a record drawer, a task result.
+/// Parsed once per text through `MarkdownCache`.
+struct MarkdownTextBlocks: View {
+    let text: String
+    var streaming = false
+    /// Chat-style text: a single newline is a line break.
+    var hardBreaks = true
+    var citationCount = 0
+
+    var body: some View {
+        let doc = MarkdownCache.shared.document(text, streaming: streaming, hardBreaks: hardBreaks)
+        MarkdownBlocksView(doc: doc, inline: InlineCache.cached(for: (hardBreaks ? "h" : "c") + text, doc: doc, extra: MarkdownCitation.references(count: citationCount)),
+                           lazy: false)
     }
 }
 
@@ -97,17 +136,17 @@ private struct MDBlockView: View {
     var body: some View {
         switch block {
         case .heading(let level, let t):
-            MDText(inline.get(t), size: Self.headingSize(level), weight: .semibold, muted: muted)
+            MDText(inline.get(t), style: MarkdownStyle.heading(level))
                 .accessibilityAddTraits(.isHeader)
-                .padding(.top, first ? 0 : (level <= 2 ? 10 : 4))
+                .padding(.top, first ? 0 : MarkdownStyle.headingTop(level))
         case .paragraph(let t):
-            MDText(inline.get(t), size: .base, muted: muted)
+            MDText(inline.get(t), style: MarkdownStyle.style(muted ? .quote : .body))
         case .code(let lang, let t):
             MDCodeBlock(language: lang, text: t)
         case .quote(let inner):
             HStack(alignment: .top, spacing: 12) {
-                Rectangle().fill(Color.sh.border).frame(width: 2)
-                VStack(alignment: .leading, spacing: 10) {
+                Rectangle().fill(Color.sh.border).frame(width: MarkdownStyle.quoteRule)
+                VStack(alignment: .leading, spacing: MarkdownStyle.blockGap - 4) {
                     ForEach(Array(inner.enumerated()), id: \.offset) { i, b in MDBlockView(block: b, inline: inline, first: i == 0, muted: true) }
                 }
             }
@@ -120,63 +159,29 @@ private struct MDBlockView: View {
             ShSeparator().padding(.vertical, 4)
         case .sources(let s):
             MDSources(sources: s, inline: inline)
+        case .media(let m):
+            if m.kind == .video { MDVideoView(media: m) } else { MDImageView(media: m) }
+        case .linkCard(let c):
+            MDLinkCardView(card: c)
         }
-    }
-
-    static func headingSize(_ level: Int) -> ShSize {
-        switch level { case 1: .xl2; case 2: .xl; case 3: .lg; default: .base }
     }
 }
 
-/// One run of inline text: Geist at `size`; strong = semibold, emphasis = italic, code = Geist Mono on `muted`, links = medium weight
-/// (A6: weight, not decoration or colour), citations `[n]` = Geist Mono, smaller.
+/// One run of inline text in a role of the style table.
 struct MDText: View {
     let text: AttributedString
-    var size: ShSize = .base
-    var weight: ShWeight = .regular
-    var muted = false
+    let style: MDStyle
 
-    init(_ text: AttributedString, size: ShSize = .base, weight: ShWeight = .regular, muted: Bool = false) {
-        self.text = text; self.size = size; self.weight = weight; self.muted = muted
-    }
+    init(_ text: AttributedString, style: MDStyle) { self.text = text; self.style = style }
 
     var body: some View {
-        Text(Self.styled(text, size: size, weight: weight))
-            .font(.sh(size, weight))
-            .lineSpacing(size == .base ? 5 : 3)
-            .foregroundStyle(muted ? Color.sh.mutedForeground : Color.sh.foreground)
+        Text(MarkdownStyle.styled(text, base: style))
+            .font(style.font)
+            .lineSpacing(style.lineSpacing)
+            .foregroundStyle(style.ink)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
-    }
-
-    static func styled(_ src: AttributedString, size: ShSize, weight: ShWeight) -> AttributedString {
-        var a = src
-        for run in src.runs {
-            let intent = run.inlinePresentationIntent ?? []
-            let r = run.range
-            if intent.contains(.code) {
-                a[r].font = Font.shMono(size == .base ? .sm : size)
-                a[r].backgroundColor = Color.sh.muted
-                continue
-            }
-            if let _ = run.link {
-                let label = String(src[r].characters)
-                if label.first == "[", label.last == "]", Int(label.dropFirst().dropLast()) != nil {
-                    a[r].font = Font.shMono(size == .base ? .sm13 : .xs, .medium)
-                } else {
-                    a[r].font = Font.sh(size, weight == .regular ? .medium : .bold)
-                }
-                continue
-            }
-            var w = weight
-            if intent.contains(.stronglyEmphasized) { w = weight == .regular || weight == .medium ? .semibold : .bold }
-            var f = Font.sh(size, w)
-            if intent.contains(.emphasized) { f = f.italic() }
-            if intent.contains(.stronglyEmphasized) || intent.contains(.emphasized) { a[r].font = f }
-            if intent.contains(.strikethrough) { a[r].strikethroughStyle = Text.LineStyle.single }
-        }
-        return a
     }
 }
 
@@ -184,14 +189,15 @@ private struct MDCodeBlock: View {
     let language: String?
     let text: String
     var body: some View {
+        let st = MarkdownStyle.style(.code)
         ScrollView(.horizontal) {
             Text(verbatim: text)
-                .font(.shMono(.sm13))
-                .lineSpacing(3)
-                .foregroundStyle(Color.sh.foreground)
+                .font(st.font)
+                .lineSpacing(st.lineSpacing)
+                .foregroundStyle(st.ink)
                 .fixedSize(horizontal: true, vertical: true)
                 .textSelection(.enabled)
-                .padding(12)
+                .padding(MarkdownStyle.codePadding)
         }
         .scrollIndicators(.hidden)
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -211,11 +217,12 @@ private struct MDList: View {
     @ScaledMetric(relativeTo: .body) private var numberWidth: CGFloat = 20
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 8) {
+        let st = MarkdownStyle.style(muted ? .quote : .body)
+        VStack(alignment: .leading, spacing: MarkdownStyle.listGap) {
             ForEach(Array(items.enumerated()), id: \.offset) { i, item in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    marker(i, item)
-                    VStack(alignment: .leading, spacing: 8) {
+                    marker(i, item, st)
+                    VStack(alignment: .leading, spacing: MarkdownStyle.listGap) {
                         ForEach(Array(item.blocks.enumerated()), id: \.offset) { k, b in MDBlockView(block: b, inline: inline, first: k == 0, muted: muted) }
                     }
                 }
@@ -223,7 +230,7 @@ private struct MDList: View {
         }
     }
 
-    @ViewBuilder private func marker(_ i: Int, _ item: MDListItem) -> some View {
+    @ViewBuilder private func marker(_ i: Int, _ item: MDListItem, _ st: MDStyle) -> some View {
         if let done = item.task {
             ZStack {
                 Icon(.stop, size: 16)
@@ -234,21 +241,21 @@ private struct MDList: View {
             .accessibilityLabel(V4.docs(done ? "a11y.task.done" : "a11y.task.open"))
         } else if ordered {
             Text(verbatim: "\(start + i).")
-                .font(.sh(.base)).monospacedDigit()
+                .font(st.font).monospacedDigit()
                 .foregroundStyle(Color.sh.mutedForeground)
                 .frame(minWidth: numberWidth, alignment: .trailing)
         } else {
-            Text(verbatim: "•").font(.sh(.base)).foregroundStyle(Color.sh.mutedForeground).frame(minWidth: 8)
+            Text(verbatim: "•").font(st.font).foregroundStyle(Color.sh.mutedForeground).frame(minWidth: 8)
         }
     }
 }
 
-/// A GFM table: header in medium weight, hairline rules, columns sized from their text (max 240 pt, wrapping inside),
-/// scrolling sideways when wider than the screen.
+/// A GFM table: header in Medium, hairline rules, columns sized from their text (max 240 pt, wrapping inside), scrolling sideways when
+/// wider than the screen.
 private struct MDTableView: View {
     let table: MDTable
     let inline: InlineCache
-    @ScaledMetric(relativeTo: .subheadline) private var unit: CGFloat = 1
+    @ScaledMetric(relativeTo: .footnote) private var unit: CGFloat = 1
     @Environment(\.markdownBleed) private var bleed
 
     var body: some View {
@@ -258,12 +265,12 @@ private struct MDTableView: View {
                 GridRow {
                     ForEach(Array(table.header.enumerated()), id: \.offset) { c, h in cell(h, c, widths, header: true) }
                 }
-                rule(table.header.count, strong: true)
+                rule(strong: true)
                 ForEach(Array(table.rows.enumerated()), id: \.offset) { _, row in
                     GridRow {
                         ForEach(Array(row.enumerated()), id: \.offset) { c, v in cell(v, c, widths, header: false) }
                     }
-                    rule(table.header.count, strong: false)
+                    rule(strong: false)
                 }
             }
             .padding(.vertical, 2)
@@ -277,9 +284,11 @@ private struct MDTableView: View {
 
     private func cell(_ raw: String, _ c: Int, _ widths: [CGFloat], header: Bool) -> some View {
         let align: Alignment = switch c < table.align.count ? table.align[c] : .none { case .right: .trailing; case .center: .center; default: .leading }
-        return Text(MDText.styled(inline.get(raw), size: .sm, weight: header ? .medium : .regular))
-            .font(.sh(.sm, header ? .medium : .regular))
-            .foregroundStyle(header ? Color.sh.foreground : Color.sh.foreground)
+        let st = MarkdownStyle.style(header ? .tableHeader : .table)
+        return Text(MarkdownStyle.styled(inline.get(raw), base: st))
+            .font(st.font)
+            .lineSpacing(st.lineSpacing)
+            .foregroundStyle(st.ink)
             .multilineTextAlignment(align == .trailing ? .trailing : (align == .center ? .center : .leading))
             .fixedSize(horizontal: false, vertical: true)
             .textSelection(.enabled)
@@ -289,7 +298,7 @@ private struct MDTableView: View {
             .monospacedDigit()
     }
 
-    private func rule(_ columns: Int, strong: Bool) -> some View {
+    private func rule(strong: Bool) -> some View {
         Rectangle().fill(Color.sh.border).frame(height: strong ? 1 : 0.5)   // outside a GridRow: spans every column
     }
 
@@ -298,7 +307,7 @@ private struct MDTableView: View {
         (0..<t.header.count).map { c in
             let cells = [t.header[c]] + t.rows.map { c < $0.count ? $0[c] : "" }
             let longest = cells.map { s in MarkdownInline.plain(s).reduce(0) { $0 + (Glyph.isWide($1) ? 2 : 1) } }.max() ?? 0
-            return min(240, max(56, CGFloat(longest) * 7.6 + 4))
+            return min(240, max(56, CGFloat(longest) * 7.2 + 4))
         }
     }
 }
@@ -307,11 +316,12 @@ private struct MDSources: View {
     let sources: [MDSource]
     let inline: InlineCache
     var body: some View {
+        let fig = MarkdownStyle.style(.figure)
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(sources.enumerated()), id: \.offset) { _, s in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: "[\(s.number)]").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
-                    MDText(inline.get(s.text), size: .sm, muted: true)
+                    Text(verbatim: "[\(s.number)]").font(fig.font).foregroundStyle(fig.ink)
+                    MDText(inline.get(s.text), style: MarkdownStyle.style(.caption))
                 }
             }
         }
@@ -325,9 +335,4 @@ private enum Glyph {
         guard let v = c.unicodeScalars.first?.value else { return false }
         return v >= 0x1100 && ((0x2E80...0xA4CF).contains(v) || (0xAC00...0xD7A3).contains(v) || (0xF900...0xFAFF).contains(v) || (0xFF00...0xFF60).contains(v))
     }
-}
-
-extension EnvironmentValues {
-    /// `MarkdownBlocksView.bleed`.
-    @Entry var markdownBleed: CGFloat = 0
 }

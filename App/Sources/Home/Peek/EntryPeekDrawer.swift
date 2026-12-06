@@ -58,7 +58,7 @@ struct EntryPeekDrawer: View {
             VStack(alignment: .leading, spacing: 8) {
                 HiStageText(title, size: .l)
                 HiMonoCaption(host)
-                if let summary, !summary.isEmpty { HiMetaText(summary) }
+                if let summary, !summary.isEmpty { HiMetaText(MarkdownPlain.text(summary)) }
             }
         case .ask(let askID):
             if let snap = AskSnapshot.read(askID, session: session) {

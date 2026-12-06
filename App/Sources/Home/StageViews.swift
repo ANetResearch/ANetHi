@@ -403,10 +403,11 @@ struct AnswerStage: View {
             } else if folded {
                 FoldedResult(icon: .quote, title: foldedTitle) { openFolded() }
             } else {
-                let markup = AnswerMarkup.parse(answer.text, citationCount: answer.citationIDs.count)
-                HiFlowText(markup: markup, size: size, selected: stage.preview?.occurrence,
+                let (markup, structured) = AnswerBody.markup(answer.text, citationCount: answer.citationIDs.count, streaming: answer.phase == .streaming)
+                AnswerBody(text: answer.text, markup: markup, structured: structured, size: size, streaming: answer.phase == .streaming,
+                           citationCount: answer.citationIDs.count, selected: stage.preview?.occurrence,
                            markerLabel: { markerLabel($0, markup) }, onMarker: { occ, display in openPreview(occ, display, markup) },
-                           animatesArrival: answer.phase == .streaming)
+                           onCitation: { n in if let id = answer.entryID, n >= 1, n <= answer.citationIDs.count { stage.open(.source(askID: id, index: n - 1)) } })
                     .onLongPressGesture(minimumDuration: 0.4) { HiHaptics.impactLight(); stage.answerMenuOpen = true }
                     // 长按手势会吞掉下面「点空白收键盘」的按钮：点答案文字本身也收键盘（角标的点按照常先到角标）。
                     .keyboardDismissAlso(session: session)
@@ -438,7 +439,7 @@ struct AnswerStage: View {
     private var foldedTitle: String {
         let q = answer.question.trimmingCharacters(in: .whitespacesAndNewlines)
         if !q.isEmpty { return q }
-        return answer.text.split(separator: "\n").first.map(String.init) ?? ""
+        return MarkdownPlain.line(answer.text.split(separator: "\n").first.map(String.init) ?? "")
     }
 
     /// Open: an ask's Peek; a chat answer (no stream entry) its own drawer.
@@ -492,7 +493,7 @@ struct AnswerStage: View {
         #if DEBUG
         if let d = DebugScenes.launch.drawer, d.kind == "marker", let n = Int(d.arg ?? ""), stage.preview == nil {
             try? await Task.sleep(for: .milliseconds(500))
-            let markup = AnswerMarkup.parse(answer.text, citationCount: answer.citationIDs.count)
+            let markup = AnswerBody.markup(answer.text, citationCount: answer.citationIDs.count, streaming: false).0
             var occ = 0
             for t in markup.tokens { if case .marker(let disp, _) = t { if disp == n { openPreview(occ, disp, markup); break }; occ += 1 } }
         }
@@ -599,7 +600,7 @@ struct ApprovalStage: View {
         let meta = info
         let lingering = stage.approvedLinger == approval.id
         VStack(alignment: .leading, spacing: 16) {
-            HiStageText(approval.sentence, size: size)
+            HiStageText(MarkdownPlain.line(approval.sentence), size: size)
             HStack(spacing: 8) {
                 ShBadge("T\(meta.trust)", variant: .outline)
                 if approval.count > 1 {
@@ -607,7 +608,7 @@ struct ApprovalStage: View {
                         .motion(Motion.td.smoothOut(0.455), value: approval.position)
                     if meta.line != nil { HiMetaText("·") }
                 }
-                if let l = meta.line { HiMetaText(l).lineLimit(2) }
+                if let l = meta.line { HiMetaText(MarkdownPlain.line(l)).lineLimit(2) }
             }
             ZStack(alignment: .leading) {
                 HStack(spacing: 12) {

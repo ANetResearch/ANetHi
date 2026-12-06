@@ -10,6 +10,8 @@ nonisolated struct DocumentRef: Identifiable, Equatable, Sendable {
     let title: String
     let format: DocumentFormat
     let content: String
+    /// Who wrote it: an agent's report may load https media (doc 36 "markdown" 4); the owner's own text never fetches.
+    var origin: MarkdownOrigin = .agent
 
     /// Reads a note's document off the main actor. nil = the note is gone, carries no document, or its file is missing.
     static func load(memoryID: String, vault: Vault) async -> DocumentRef? {
@@ -17,7 +19,7 @@ nonisolated struct DocumentRef: Identifiable, Equatable, Sendable {
             guard let m = (try? vault.get(id: memoryID)) ?? nil, m.deletedAt == nil, let d = m.document,
                   let text = DocumentStore.read(d, in: vault) else { return nil }
             let title = m.title.isEmpty ? (d.format == .html ? HTMLPlain.title(text) : nil) ?? "" : m.title
-            return DocumentRef(id: m.id, title: title, format: d.format, content: text)
+            return DocumentRef(id: m.id, title: title, format: d.format, content: text, origin: m.entry == .agent ? .agent : .owner)
         }.value
     }
 }
