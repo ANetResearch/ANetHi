@@ -49,7 +49,7 @@ final class CardsUITests: XCTestCase {
         XCTAssertTrue(card(0).waitForExistence(timeout: 8))
         XCTAssertTrue(card(1).exists && card(2).exists)
         XCTAssertFalse(card(3).exists)
-        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "shelf hidden: \(probe()["why"] ?? "?")")
+        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "shelf hidden: \(probe()["why"] ?? "?") history: \(app.descendants(matching: .any)["home.history.probe"].value as? String ?? "-")")
         let width = app.windows.firstMatch.frame.width
         let side: CGFloat = width >= 420 ? 112 : (width >= 400 ? 110 : (width >= 390 ? 107 : 101))
         XCTAssertEqual(probeInt("side"), Int(side))
@@ -114,7 +114,7 @@ final class CardsUITests: XCTestCase {
     func testXXXLargeTwoCardsNoOverlap() {
         launch(extra: ["-HiDynamicType", "xxxl"])
         XCTAssertTrue(card(0).waitForExistence(timeout: 8))
-        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "probe: \(probe())")
+        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "probe: \(probe()) history: \(app.descendants(matching: .any)["home.history.probe"].value as? String ?? "-")")
         XCTAssertEqual(probe()["count"], "2")
         XCTAssertFalse(card(2).exists)
         XCTAssertEqual(probe()["titles"], "1")

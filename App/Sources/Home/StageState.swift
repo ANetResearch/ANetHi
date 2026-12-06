@@ -63,8 +63,14 @@ final class StageState {
 
     /// Trace 字形短暂变成对勾的那一条（规格 S3：1.5 s 后回原字形）。
     var keptPulse: String?
-    /// 松手后 1.2 s 的交接中（转写还留在 Stage 上）。
+    /// 松手后 1.2 s 的交接中（转写还留在 Stage 上）。Round 7: while the words are being understood, the hand-off lasts until the
+    /// router has acted (`StageDriver.beginHandoff`).
     var handoffActive = false
+    /// Round 7: what the recording took the Stage from (an approval or a running task waits meanwhile) and since when. What was said
+    /// answers it, so the said context reads it, not the recording (`NoteSession.saidContext`).
+    var displacedByRecording: (occupant: StageOccupant, since: Date)?
+    /// Debug counters / UI tests: how many times the Stage has shown "Understanding" (its animation outruns XCUITest's snapshots).
+    var understandingShownCount = 0
     /// 刚批准、对勾可见 0.6 s 的审批 id。
     var approvedLinger: String?
     /// 此刻在 Stage 上的 Ask 的条 id（答案 / 思考 / 通知）。

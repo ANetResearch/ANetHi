@@ -136,4 +136,58 @@ import Testing
         _ = drive(&m, [.touchDown(at: 1), .touchUp(at: 1.1)])
         #expect(m.handle(.externalStart).isEmpty && m.state == .locked(armed: false))
     }
+
+    // MARK: round 7: a tap says one thing; Hi notices when you are done
+
+    /// Auto-end: the recording look leaves at once (no Stop, not listening), the engine is still running for the resume window,
+    /// the pager stays locked; the engine's stop then brings it to idle without a second save.
+    @Test func heardLeavesTheRecordingLook() {
+        var m = MicGesture()
+        _ = drive(&m, [.touchDown(at: 0), .touchUp(at: 0.1)])
+        #expect(m.handle(.heard).isEmpty)                               // the light haptic is the engine side's
+        #expect(m.state == .heard && m.isHeard)
+        #expect(!m.showsStop && !m.showsDiscardDone && !m.isLocked && !m.isListening)
+        #expect(m.isRecording && m.disablesPager)
+        #expect(m.handle(.donePressed).isEmpty && m.handle(.discardPressed).isEmpty && m.state == .heard)
+        #expect(m.handle(.interrupted).isEmpty && m.state == .idle)     // the engine committed: stop, save, route
+    }
+
+    /// Talking on inside the window: back to the same tapped recording, Stop again.
+    @Test func talkingOnResumesTheSameRecording() {
+        var m = MicGesture()
+        _ = drive(&m, [.touchDown(at: 0), .touchUp(at: 0.1), .heard])
+        #expect(m.handle(.resumed).isEmpty)
+        #expect(m.state == .locked(armed: false) && m.showsStop && m.isRecording)
+        #expect(m.handle(.donePressed) == [.stopAndSave(offerUndo: false), .haptic(.success)])
+    }
+
+    /// A tap on the mic while heard continues too: no new recording, and the lift that follows does not stop it.
+    @Test func tapWhileHeardContinues() {
+        var m = MicGesture()
+        _ = drive(&m, [.touchDown(at: 0), .touchUp(at: 0.1), .heard])
+        #expect(m.handle(.touchDown(at: 3)) == [.resumeListening, .haptic(.soft)])
+        #expect(m.handle(.touchUp(at: 3.08)).isEmpty)
+        #expect(m.handle(.holdTimer(at: 3.3)).isEmpty)
+        #expect(m.state == .locked(armed: false) && m.isRecording)
+    }
+
+    /// Hold is yours: it never auto-ends (a stray `.heard` is ignored), release ends it.
+    @Test func holdNeverAutoEnds() {
+        var m = MicGesture()
+        _ = drive(&m, [.touchDown(at: 0), .holdTimer(at: 0.28)])
+        #expect(m.handle(.heard).isEmpty && m.state == .holding)
+        #expect(m.handle(.resumed).isEmpty && m.state == .holding)
+        #expect(m.handle(.touchUp(at: 9)) == [.stopAndSave(offerUndo: true), .haptic(.success)])
+        // And nothing in idle.
+        #expect(m.handle(.heard).isEmpty && m.state == .idle)
+    }
+
+    /// An Ask Hi capture adopted by Home ends by itself the same way.
+    @Test func adoptedCaptureCanBeHeard() {
+        var m = MicGesture()
+        _ = m.handle(.externalStart)
+        _ = m.handle(.heard)
+        #expect(m.isHeard)
+        #expect(m.handle(.externalStop).isEmpty && m.state == .idle)
+    }
 }

@@ -1,15 +1,19 @@
 import Foundation
 
-/// UX v3 §5.3：mic 手势状态机（纯值、时间由调用方注入，可单测）。
+/// UX v3 §5.3：mic 手势状态机（纯值、时间由调用方注入，可单测）。Round 7 (docs/design/ux-v4/36-round7.md, voice): a tap says one
+/// thing and Hi notices when you are done; a hold is yours to end.
 ///
 /// | 输入 | 结果 |
 /// |---|---|
-/// | 轻点（按下后 < 0.28 s 抬起） | 开始录音并**锁定**（mic 变 `square`） |
-/// | 按住 >= 0.28 s | 按住说话：到点开始录音；松手 = 保存（给 5 s Undo） |
+/// | 轻点（按下后 < 0.28 s 抬起） | 开始录音（`locked`，mic 变 `square`）。说一件事：说完自动结束（`UtteranceEndpointer`：静音 + 实时转写是否稳定 + 意图模型对部分转写的判断），无需再点 |
+/// | 轻点后点 `Keep listening` / `一直听` | 本次不再自动结束，和以前的锁定录音一样，点 `square` / `Done` 才停 |
+/// | 自动结束（`.heard`） | 录音外观立即退场（mic 回到 `mic`，轻触感），显示「正在理解」；麦克风再开 1.2 s 只为听你是否接着说 |
+/// | `heard` 内再开口（`.resumed`）或点 mic | 取消这次理解，同一段录音继续、文字接着长 |
+/// | 按住 >= 0.28 s | 按住说话：到点开始录音；从不自动结束；松手 = 保存（给 5 s Undo）并理解 |
 /// | 锁定后点 `square` / `Done` | 停止并保存 |
 /// | `Discard`（仅锁定态） | 停止并丢弃音频，不产生条 |
 /// | 来电 / 路由丢失 | 保存已录部分（引擎负责批注「Interrupted at …」） |
-/// mic 上没有任何横向 / 纵向拖动语义。录音期间（含按下阶段）`disablesPager` 为 true。
+/// mic 上没有任何横向 / 纵向拖动语义。录音期间（含按下阶段与 `heard`）`disablesPager` 为 true。
 public struct MicGesture: Equatable, Sendable {
     /// 按住判定阈值（秒）。
     public static let holdThreshold: TimeInterval = 0.28
@@ -22,6 +26,9 @@ public struct MicGesture: Equatable, Sendable {
         case holding
         /// 已锁定（轻点开始）。`armed` = 锁定后又有一次按下落在 mic / stop 上，抬起时才算「停止」。
         case locked(armed: Bool)
+        /// Round 7: a tapped recording ended by itself (the owner seems done). The recording look is gone and Hi is understanding;
+        /// the engine still runs for the resume window, so talking on (`.resumed`) or a tap on the mic continues the same recording.
+        case heard
     }
 
     public enum Input: Equatable, Sendable {
@@ -42,6 +49,10 @@ public struct MicGesture: Equatable, Sendable {
         /// The engine was started from outside the mic (Action Button / "Ask Hi", a Control, a deep link): Home adopts it as a
         /// locked recording, so Stop / Done / Discard work as usual. No effect: the engine is already running.
         case externalStart
+        /// Round 7: the end of the utterance was detected (`UtteranceEndpointer` said `.heard`). Only a tapped (locked) recording.
+        case heard
+        /// Round 7: the owner spoke again inside the resume window: back to the tapped recording.
+        case resumed
     }
 
     public enum Effect: Equatable, Sendable {
@@ -54,6 +65,8 @@ public struct MicGesture: Equatable, Sendable {
         case discardRecording
         /// 取消预热（按下后没有变成录音）。
         case cancelWarmUp
+        /// Round 7: a tap on the mic while `heard`: cancel the understanding and continue the same recording.
+        case resumeListening
         case haptic(Haptic)
     }
 
@@ -64,12 +77,14 @@ public struct MicGesture: Equatable, Sendable {
 
     /// 页面是否必须禁用横向翻页（从 touch-down 到录音结束）。
     public var disablesPager: Bool { state != .idle }
-    /// 聆听模式（touch-down 起）。
-    public var isListening: Bool { state != .idle }
-    /// 引擎在录音（按住或锁定）。按下阶段不算。
+    /// 聆听模式（touch-down 起）。`heard` 不算：录音外观已经退场。
+    public var isListening: Bool { state != .idle && state != .heard }
+    /// 引擎在录音（按住、锁定，或 `heard` 的续说窗口）。按下阶段不算。
     public var isRecording: Bool {
-        switch state { case .holding, .locked: true; default: false }
+        switch state { case .holding, .locked, .heard: true; default: false }
     }
+    /// Round 7: ended by itself and being understood, the engine still listening for more for a moment.
+    public var isHeard: Bool { state == .heard }
     public var isLocked: Bool { if case .locked = state { true } else { false } }
     /// mic 是否显示为 `square`（停止）。
     public var showsStop: Bool { isLocked }
@@ -87,6 +102,10 @@ public struct MicGesture: Equatable, Sendable {
         case (.locked, .touchDown):
             state = .locked(armed: true)
             return []
+        // Round 7: a tap while heard = "I was not done": the same recording continues (the lift that follows is ignored).
+        case (.heard, .touchDown):
+            state = .locked(armed: false)
+            return [.resumeListening, .haptic(.soft)]
 
         // 按下阶段
         case (.pressing(let since), .holdTimer(let t)):
@@ -125,6 +144,14 @@ public struct MicGesture: Equatable, Sendable {
             state = .idle
             return [.discardRecording, .haptic(.light)]
 
+        // Round 7: auto-end and talking on. The light haptic of "heard" is the engine side's (it also runs with no Home).
+        case (.locked, .heard):
+            state = .heard
+            return []
+        case (.heard, .resumed):
+            state = .locked(armed: false)
+            return []
+
         // 引擎侧
         case (.idle, .externalStart), (.pressing, .externalStart):
             state = .locked(armed: false)
@@ -132,14 +159,14 @@ public struct MicGesture: Equatable, Sendable {
         case (.pressing, .interrupted), (.pressing, .startFailed), (.pressing, .externalStop):
             state = .idle
             return input == .startFailed ? [.cancelWarmUp, .haptic(.error)] : [.cancelWarmUp]
-        case (.holding, .interrupted), (.locked, .interrupted):
+        case (.holding, .interrupted), (.locked, .interrupted), (.heard, .interrupted):
             // 引擎已自行保存已录部分（含批注），这里只复位。
             state = .idle
             return []
-        case (.holding, .startFailed), (.locked, .startFailed):
+        case (.holding, .startFailed), (.locked, .startFailed), (.heard, .startFailed):
             state = .idle
             return [.haptic(.error)]
-        case (.holding, .externalStop), (.locked, .externalStop):
+        case (.holding, .externalStop), (.locked, .externalStop), (.heard, .externalStop):
             state = .idle
             return []
 

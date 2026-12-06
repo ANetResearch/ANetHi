@@ -201,7 +201,7 @@ final class HistoryUITests: XCTestCase {
         for _ in 0..<4 { scrollUp(0.6) }
         sleep(1)
         XCTAssertTrue(waitFor(3) { self.probe("inView") == "1" }, "scrolled into the history: \(probeValue())")
-        XCTAssertEqual(probe("folded"), "0", "a tall result does not fold while it would move the page")
+        XCTAssertEqual(probe("folded"), "0", "a tall result does not fold while it would move the page: \(probeValue())")
         app.buttons["history.now"].tap()
         XCTAssertTrue(waitFor(5) { self.probe("folded") == "1" }, "folds back at the present: \(probeValue())")
         shot("8-tall-folded")

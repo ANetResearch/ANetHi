@@ -132,6 +132,107 @@ final class VoiceUITests: XCTestCase {
         XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "one voice memory: \(counts)")
     }
 
+    // MARK: round 7: a tap says one thing and Hi notices when you are done (docs/design/ux-v4/36-round7.md, voice)
+
+    /// `-HiFakeSpeech`: the fake mic "speaks" the script (words, then `|seconds|` of quiet, then words). No `-HiListenSay`: the
+    /// spoken words are the transcript. `-HiFakeFinalize` keeps the stop "finalizing" as long as the real one may (3 s), so the
+    /// understanding state is on screen long enough to look at.
+    private func tapAndSpeak(_ script: String, extra: [String] = []) -> Int {
+        launch(extra: ["-HiScene", "intent", "-HiFakeSpeech", script, "-HiFakeFinalize", "3"] + extra)
+        let before = Int(count("memories")) ?? -1
+        primary.tap()
+        let allow = micAlertButton(allow: true)
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        XCTAssertTrue(waitForStop(), "recording (Stop)")
+        return before
+    }
+
+    private var understandingText: XCUIElement { text(containing: zh ? "正在理解" : "Understanding") }
+    private var notStop: NSPredicate { NSPredicate(format: "label != %@", stopLabel) }
+
+    /// Tap, say "remind me in 30 seconds", stop talking: Hi ends it by itself (the intent model read the still partial as a complete
+    /// request), the recording look leaves, "Understanding…" loops over the frozen words, then the reminder receipt.
+    func testTapEndsByItselfWhenTheRequestIsComplete() {
+        // About 2.5 s of words after a 1 s breath, so the listening state is on screen long enough for its picture.
+        let before = tapAndSpeak(zh ? "|1|30秒后提醒我起来喝一杯温水再走一走" : "|1|remind me in 30 seconds to get up and drink a glass of water")
+        XCTAssertTrue(app.descendants(matching: .any)["voice.keep"].waitForExistence(timeout: 2), "Keep listening is offered under the live words")
+        usleep(1_300_000)            // the words arrive
+        shot("r7-1-listening")
+        // Nobody taps Stop: it ends by itself.
+        XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: notStop, evaluatedWith: primary)], timeout: 6), .completed, "ended by itself: \(counts)")
+        // The picture is best effort: the looping sweep keeps the app from ever being idle, and XCUITest's snapshots can outlast the
+        // 1 to 2 s of understanding. The Stage counts when it showed it.
+        if understandingText.waitForExistence(timeout: 2) { shot("r7-2-understanding") }
+        XCTAssertTrue(waitFor("understood", "1", timeout: 6), "the Stage showed Understanding: \(counts)")
+        XCTAssertEqual(count("verdict"), "complete", "the partial was read as a complete request (0.7 s of silence): \(counts)")
+        XCTAssertNotEqual(count("said"), "0", "partials were read while listening: \(counts)")
+        let receipt = text(containing: zh ? "30 秒后提醒你" : "Reminder in 30 seconds")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 12), "acted: the reminder receipt: \(counts)")
+        shot("r7-3-acted")
+        sleep(1)
+        XCTAssertEqual(count("end"), "speechEnded", "\(counts)")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "one voice memory, the to-do: \(counts)")
+    }
+
+    /// Keep listening: tapped under the live words, the recording no longer ends when the owner pauses (long recording from a tap);
+    /// Stop ends it, then it is understood as usual.
+    func testKeepListeningTurnsTheAutoEndOff() {
+        let before = tapAndSpeak(zh ? "|2.5|明天上午十点提醒我交报告" : "|2.5|remind me to send the report tomorrow at 10am")
+        let keep = app.descendants(matching: .any)["voice.keep"].firstMatch
+        XCTAssertTrue(keep.waitForExistence(timeout: 3), "Keep listening is offered")
+        keep.tap()
+        XCTAssertTrue(app.staticTexts[zh ? "一直在听，点停止结束" : "Listening until you stop"].waitForExistence(timeout: 3), "the line says it runs until Stop")
+        XCTAssertFalse(keep.exists, "the word is gone once used")
+        sleep(6)                     // the words are said, then long quiet: it must not end
+        XCTAssertEqual(primary.label, stopLabel, "still recording after the pause: \(counts)")
+        XCTAssertEqual(count("turn"), "listening", "\(counts)")
+        shot("r7-4-keep-listening")
+        primary.tap()                // Stop
+        XCTAssertTrue(text(containing: zh ? "提醒你" : "Reminder").waitForExistence(timeout: 12), "understood after Stop: \(counts)")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "\(counts)")
+    }
+
+    /// Too early is cheap: heard after "remind me in 30 seconds", the owner goes on ("to drink water") inside the window: the same
+    /// recording continues and the whole sentence is understood once.
+    func testTalkingOnAfterAnEarlyEndContinuesTheSameRecording() {
+        let before = tapAndSpeak(zh ? "30秒后提醒我|1.3|喝水" : "remind me in 30 seconds|1.3|to drink water")
+        let receipt = text(containing: zh ? "30 秒后提醒你" : "Reminder in 30 seconds")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 15), "acted: \(counts)")
+        XCTAssertEqual(count("resumes"), "1", "heard once too early, then resumed by talking on: \(counts)")
+        XCTAssertEqual(count("out"), "remind", "\(counts)")
+        shot("r7-5-resumed-acted")
+        sleep(1)
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "one recording, not two: \(counts)")
+    }
+
+    /// Hold = you decide: held through a long quiet it never ends by itself; release ends it and it is understood.
+    func testHoldNeverEndsByItself() {
+        let script = zh ? "|2.5|30秒后提醒我" : "|2.5|remind me in 30 seconds"
+        launch(extra: ["-HiScene", "intent", "-HiFakeSpeech", script])
+        // First use: a tap asks for the microphone; that tapped recording is discarded during its quiet start.
+        primary.tap()
+        let allow = micAlertButton(allow: true)
+        if allow.waitForExistence(timeout: 6) {
+            allow.tap()
+            XCTAssertTrue(waitForStop(), "recording after Allow")
+            app.descendants(matching: .any)["home.plus"].firstMatch.tap()      // x = Discard
+            XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: notStop, evaluatedWith: primary)], timeout: 6), .completed)
+            sleep(7)                 // the Discarded toast (6 s, with Undo) sits over the composer
+        }
+        let before = Int(count("memories")) ?? -1
+        let endBefore = count("end")
+        let receipt = text(containing: zh ? "30 秒后提醒你" : "Reminder in 30 seconds")
+        primary.press(forDuration: 7)    // 2.5 s quiet, ~1 s of words, then 3.5 s of quiet, still held
+        // XCUITest only returns once the app is idle after the release, so the receipt may already be there; what matters is that
+        // nothing watched the hold for its end: no partial was read, no end of speech, no heard.
+        XCTAssertEqual(count("said"), "0", "a hold is not read for its end: \(counts)")
+        XCTAssertEqual(count("end"), endBefore, "no automatic end while held: \(counts)")
+        XCTAssertEqual(count("listen"), "off", "\(counts)")
+        XCTAssertTrue(receipt.waitForExistence(timeout: 12), "release ends it and it is understood: \(counts)")
+        shot("r7-6-hold-acted")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "\(counts)")
+    }
+
     /// Denied: an honest line and an Open Settings action on the Stage, every press (not only the first one).
     func testDeniedShowsOpenSettings() {
         launch()
@@ -205,7 +306,9 @@ extension VoiceUITests {
         sleep(2)
         pressAskHi()                 // the second press
         XCTAssertTrue(waitFor("end", "secondPress", timeout: 8), "second press ends it: \(counts)")
-        XCTAssertEqual(primary.label, stopLabel, "still finalizing when the third press comes")
+        // Round 7: the recording look leaves at once (no Stop while it finalizes); Hi is understanding.
+        XCTAssertTrue(waitFor("turn", "ending", timeout: 3), "still finalizing when the third press comes: \(counts)")
+        XCTAssertNotEqual(primary.label, stopLabel, "not shown as recording while it is being understood")
         pressAskHi()                 // a third press inside the finalize window
         // The voice memory counts from the start, so wait for the stop to finish and the receipt, not for the count.
         let notStop = NSPredicate(format: "label != %@", stopLabel)

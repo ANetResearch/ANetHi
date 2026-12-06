@@ -13,6 +13,9 @@ enum CaptureState: Equatable, Sendable {
     /// 手指已按下、还没判定轻点或按住：聆听视觉已进入，识别器已预热。
     case pressing
     case recording(locked: Bool)
+    /// Round 7: a tapped recording ended by itself and is being understood (the mic still runs for the resume window). Not the
+    /// recording look: the composer shows the mic, the Stage shows the frozen words and "Understanding".
+    case heard
     case showAndTell
 }
 
@@ -21,6 +24,7 @@ extension NoteSession {
 
     var capture: CaptureState {
         if model.showTell.isRecording { return .showAndTell }
+        if mic.isHeard { return .heard }
         if mic.isRecording { return .recording(locked: mic.isLocked) }
         if mic.isListening { return .pressing }
         return .idle
@@ -59,13 +63,26 @@ extension NoteSession {
     func micDone() { perform(mic.handle(.donePressed)) }
     /// 锁定态：`Discard` 词（丢弃音频，不产生条）。
     func micDiscard() { perform(mic.handle(.discardPressed)) }
+    /// Round 7: "Keep listening" / "一直听" under the live words: this tapped recording no longer ends by itself.
+    func micKeepListening() {
+        guard mic.isLocked, model.listen.autoEnds else { return }
+        HiHaptics.selection()
+        model.listen.keepListening()
+    }
+    /// The "Keep listening" word is offered: a tapped recording (or an adopted Ask Hi capture) that still ends by itself.
+    /// Not tied to `turn`: at the moment of heard the mic follows a beat after the capture, and the line must not flip to "until you
+    /// stop" in between.
+    var offersKeepListening: Bool {
+        mic.isLocked && model.listen.autoEnds && model.listen.activeID == model.voice.currentID
+    }
 
     // MARK: 副作用执行
 
     func perform(_ effects: [MicGesture.Effect]) {
         for e in effects {
             switch e {
-            case .warmUp: warmUpHandler?()
+            case .warmUp: warmUpHandler?(); IntentEngine.shared.warm()      // round 7: the partials are read while listening
+            case .resumeListening: model.listen.resumeByTap()
             case .cancelWarmUp: cancelWarmUpHandler?()
             case .haptic(let h):
                 switch h {
@@ -122,7 +139,11 @@ extension NoteSession {
             do {
                 try await self.model.voice.start(entry: .hiInput, vault: self.store.vault, locked: locked)
                 // Round 6: what is said into the Home mic goes through the router like typed text once transcribed.
-                if let id = self.model.voice.currentID { self.model.listen.follow(id) }
+                // Round 7: a tap says one thing: it ends by itself when the owner is done (a hold is the owner's to end).
+                if let id = self.model.voice.currentID {
+                    self.model.listen.follow(id)
+                    if locked { self.model.listen.listen(to: id) }
+                }
                 self.store.refreshTail()
                 self.requestScroll("bottom", anchor: .bottom, animated: true)
             } catch {
@@ -188,6 +209,12 @@ extension NoteSession {
 
     /// 采集引擎侧状态变化（来电、路由丢失、Show & Tell 起止）。由 `observeEngine()` 自动调用。
     func engineChanged() {
+        // Round 7: the capture ended by itself (heard) or the owner talked on (resumed): the mic follows.
+        if mic.isLocked, model.voice.isRecording, model.listen.activeID == model.voice.currentID, model.listen.turn == .heard || model.listen.turn == .ending {
+            perform(mic.handle(.heard))
+        } else if mic.isHeard, model.voice.isRecording, model.listen.turn == .listening {
+            perform(mic.handle(.resumed))
+        }
         if mic.isRecording, !voiceStartPending, !model.voice.isRecording { perform(mic.handle(.interrupted)) }
         // Started from outside the mic ("Ask Hi" / a Control / a deep link): Home shows it as a locked recording.
         else if !mic.isRecording, !voiceStartPending, model.voice.isRecording { holdTask?.cancel(); perform(mic.handle(.externalStart)) }
@@ -201,6 +228,7 @@ extension NoteSession {
     func observeEngine() {
         withObservationTracking {
             _ = model.voice.isRecording
+            _ = model.listen.turn
             _ = model.showTell.isRecording
             _ = model.lastNotice
             _ = model.lastError
