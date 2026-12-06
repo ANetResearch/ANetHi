@@ -106,7 +106,7 @@ public struct HistoryFeed: Sendable {
     }
 
     /// One moment, for page edges (1 ms).
-    static let tick: TimeInterval = 0.001
+    public static let tick: TimeInterval = 0.001
 
     private func items(around t: Date) -> [HistoryItem] {
         items(before: t.addingTimeInterval(Self.tick), since: t.addingTimeInterval(-Self.tick), limit: 10_000)

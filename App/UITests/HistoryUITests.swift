@@ -93,9 +93,21 @@ final class HistoryUITests: XCTestCase {
         launch(scene: "history-large", fixture: "large")
         XCTAssertTrue(probe.waitForExistence(timeout: 5))
         XCTAssertTrue(waitFor(8) { (Int(self.probe("items") ?? "0") ?? 0) >= 60 })
+        // Pages keep arriving by themselves until the history is a few screens tall (taller rows in zh load more of them):
+        // start counting once that has settled, then flick up until the next page comes (or give up after 40 flicks).
+        var settled = -1
+        _ = waitFor(10) {
+            let n = Int(self.probe("items") ?? "0") ?? 0
+            defer { settled = n }
+            sleep(1)
+            return n == settled
+        }
         let first = Int(probe("items") ?? "0") ?? 0
         let oldest0 = probe("oldest")
-        for _ in 0..<12 { scrollUp(0.6, velocity: .fast) }
+        for _ in 0..<40 {
+            scrollUp(0.6, velocity: .fast)
+            if (Int(probe("items") ?? "0") ?? 0) > first { break }
+        }
         sleep(2)
         let later = Int(probe("items") ?? "0") ?? 0
         XCTAssertGreaterThan(later, first, "older pages arrived while scrolling: \(probeValue())")

@@ -84,9 +84,9 @@ final class HomeHistory {
 
     // MARK: Paging
 
-    /// The next older page (no-op while one is loading or none is left).
-    func loadEarlier() {
-        guard !loading, hasMore, let feed, let session else { return }
+    /// The next older page (no-op while one is loading or none is left; `recheck` looks once more after the feed ran out).
+    func loadEarlier(recheck: Bool = false) {
+        guard !loading, hasMore || recheck, let feed, let session else { return }
         loading = true
         let before = cursor
         let first = cursor == nil
@@ -94,7 +94,8 @@ final class HomeHistory {
             let page = await Task.detached(priority: .userInitiated) { feed.page(before: before) }.value
             guard let self else { return }
             for i in page.items { self.stored[i.id] = i }
-            self.cursor = page.next
+            // Out of pages: keep the cursor at the oldest row read, so a later look (below) asks only for what is older still.
+            self.cursor = page.next ?? page.items.last.map { $0.at.addingTimeInterval(-HistoryFeed.tick) } ?? before
             self.hasMore = page.next != nil
             if first { self.headSince = page.items.last?.at ?? session.calendar.startOfDay(for: session.now) }
             self.loading = false
@@ -110,6 +111,9 @@ final class HomeHistory {
         stored = stored.filter { $0.value.at < since }
         for i in fresh { stored[i.id] = i }
         rebuild()
+        // The store changed: "nothing older" may no longer hold (the first page was read while the vault was still filling, on a
+        // first launch, a restore or a fixture). One quiet look below the oldest row read; paging resumes if it finds any.
+        if !hasMore { loadEarlier(recheck: true) }
     }
 
     /// A row the owner opened may have been forgotten from its Peek: drop it when the vault no longer has it.
