@@ -100,6 +100,7 @@ extension NoteSession {
     func pauseRun(_ id: String) {
         guard let rid = localAgent.run(id)?.runID else { return }
         HiHaptics.impactLight()
+        SystemPauses.shared.remove(rid.raw)                  // the owner's own pause: it stays paused until they resume it
         Task { _ = await HiRuntime.shared.presence?.pause(runID: rid.raw) }
     }
 
@@ -107,6 +108,7 @@ extension NoteSession {
     func resumeRun(_ id: String) {
         guard let rid = localAgent.run(id)?.runID else { return }
         HiHaptics.impactLight()
+        SystemPauses.shared.remove(rid.raw)
         Task { _ = await HiRuntime.shared.presence?.resume(runID: rid.raw) }
     }
 

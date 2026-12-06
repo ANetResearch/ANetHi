@@ -209,6 +209,7 @@ final class ContinuedRunController {
             fin.finish(success: false)
             Task { @MainActor in
                 await pausing.value
+                SystemPauses.shared.add(runID)              // continues by itself the next time Hi is opened (owner 2026-12-05)
                 self?.markPaused(runID: runID)
             }
         }

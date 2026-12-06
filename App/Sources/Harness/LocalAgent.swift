@@ -98,6 +98,10 @@ final class LocalAgent {
         /// 改方向（`HarnessControl.steer`）：run、文字、requestID（幂等键）。
         var steer: (HarnessRunID, String, String) async -> ControlResult = { _, _, _ in .notFound }
         var backgroundTime: (() -> (any BackgroundTimeProviding)?)?
+        /// Runs the system paused (`SystemPauses`) and the way to resume one; they continue by themselves when Hi is opened.
+        var systemPaused: () -> Set<String> = { [] }
+        var clearSystemPause: (String) -> Void = { _ in }
+        var resumeRun: (HarnessRunID) async -> Bool = { _ in false }
         var now: () -> Date
         /// The last note this run saved with `capture_note` that still exists (a research run's report), nil when none.
         var savedNote: (HarnessRunID) async -> String? = { _ in nil }
@@ -385,7 +389,21 @@ final class LocalAgent {
             listen(to: engine)
             beginBackgroundTime()
             await engine.recover()
+            await continueSystemPaused()
             _ = await engine.wake(.foreground, deadline: .none)
+        }
+    }
+
+    /// Owner 2026-12-05: a task the system interrupted (out of background time, or cancelled from the system UI) continues by itself
+    /// when Hi is opened again. A task the owner paused in Hi is not in `systemPaused` and stays paused.
+    func continueSystemPaused() async {
+        let ids = env.systemPaused()
+        guard !ids.isEmpty else { return }
+        for id in ids {
+            let rid = HarnessRunID(raw: id)
+            guard let i = index(run: rid), runs[i].isActive else { env.clearSystemPause(id); continue }   // ended or gone: forget it
+            guard runs[i].phase == .paused else { continue }        // not paused (yet): the next opening checks again
+            if await env.resumeRun(rid) { env.clearSystemPause(id) }
         }
     }
 
@@ -393,7 +411,10 @@ final class LocalAgent {
     func scenePhaseChanged(active: Bool) {
         guard active, activeCount > 0, let engine = env.engine() else { return }
         beginBackgroundTime()
-        Task { _ = await engine.wake(.foreground, deadline: .none) }
+        Task {
+            if didResume { await continueSystemPaused() }       // at launch `resume()` does it, after the runs are read back
+            _ = await engine.wake(.foreground, deadline: .none)
+        }
     }
 
     // MARK: 后台时间
@@ -435,6 +456,9 @@ extension LocalAgent {
             statuses: { await host.kernelEngine.activeStatuses() },
             steer: { rid, text, req in await host.kernelEngine.steer(rid, text: text, requestID: req) },
             backgroundTime: { time },
+            systemPaused: { SystemPauses.shared.all },
+            clearSystemPause: { SystemPauses.shared.remove($0) },
+            resumeRun: { rid in await HiRuntime.shared.presence?.resume(runID: rid.raw) ?? false },
             now: { Date() },
             savedNote: { rid in await host.kernelEngine.savedNote(rid) })
     }
