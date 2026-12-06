@@ -70,6 +70,25 @@ struct CardShelf: View {
 
     private var visible: Bool { store != nil && !cards.isEmpty && allowed }
 
+    #if DEBUG
+    /// Which conditions of `allowed` (and the store / cards) hide the shelf, for the probe.
+    private var hiddenReasons: [String] {
+        var r: [String] = []
+        if store == nil { r.append("store") }
+        if cards.isEmpty { r.append("noCards") }
+        if stage.occupant.isRecording { r.append("recording") }
+        if stage.occupant.isApproval { r.append("approval") }
+        if !session.trimmedDraft.isEmpty { r.append("draft") }
+        if session.isComposerFocused { r.append("focused") }
+        if hiddenFor != nil { r.append("hiddenFor") }
+        if menuShowing { r.append("menu") }
+        if stage.topDrawer != nil { r.append("drawer") }
+        if session.menu.drawer != nil { r.append("menuDrawer") }
+        if away { r.append("away") }
+        return r.isEmpty ? ["-"] : r
+    }
+    #endif
+
     var body: some View {
         let _ = LanguageModel.shared.current
         let shown = visible
@@ -192,6 +211,7 @@ struct CardShelf: View {
             "urls=" + cards.map { $0.imageURL?.lastPathComponent ?? "-" }.joined(separator: ","),
             "items=" + cards.map(\.itemID).joined(separator: ","),
             "corrections=\(session.router.log.records().count)",
+            "why=" + hiddenReasons.joined(separator: ","),
         ].joined(separator: " ")
         return Color.clear.frame(width: 1, height: 1)
             .accessibilityElement(children: .ignore)

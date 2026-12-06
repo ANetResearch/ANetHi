@@ -49,7 +49,7 @@ final class CardsUITests: XCTestCase {
         XCTAssertTrue(card(0).waitForExistence(timeout: 8))
         XCTAssertTrue(card(1).exists && card(2).exists)
         XCTAssertFalse(card(3).exists)
-        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" })
+        XCTAssertTrue(waitFor { self.probe()["visible"] == "1" }, "shelf hidden: \(probe()["why"] ?? "?")")
         let width = app.windows.firstMatch.frame.width
         let side: CGFloat = width >= 420 ? 112 : (width >= 400 ? 110 : (width >= 390 ? 107 : 101))
         XCTAssertEqual(probeInt("side"), Int(side))

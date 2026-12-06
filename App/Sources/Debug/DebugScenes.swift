@@ -54,7 +54,8 @@ enum DebugScenes {
     struct Launch {
         var fixture: String? = DebugScenes.arg("-HiFixture")
         var scene: String? = DebugScenes.arg("-HiScene")
-        var language: AppLanguage? = DebugScenes.arg("-HiLang").flatMap(AppLanguage.init(rawValue:))
+        /// `zh` is accepted for `zh-Hans`: `scripts/mac.sh test ui` passes KB_LANG=zh, and UI tests forward it as `-HiLang`.
+        var language: AppLanguage? = DebugScenes.arg("-HiLang").flatMap { $0 == "zh" ? .zhHans : AppLanguage(rawValue: $0) }
         var appearance: ColorScheme? = {
             switch DebugScenes.arg("-HiAppearance") { case "light": .light; case "dark": .dark; default: nil }
         }()
