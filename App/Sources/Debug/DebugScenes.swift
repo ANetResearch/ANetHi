@@ -190,7 +190,7 @@ struct V3DebugHooks: ViewModifier {
             Color.clear.frame(width: 1, height: 1)
                 .accessibilityElement(children: .ignore)
                 .accessibilityIdentifier("debug.counts")
-                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1) listen=\(session.model.listen.activeID == nil ? "off" : "on") end=\(session.model.listen.lastEnd?.rawValue ?? "-") out=\(session.router.outcome.map { "\($0.mode.rawValue)" } ?? "-")")
+                .accessibilityValue("memories=\((try? session.store.vault.count()) ?? -1) entries=\(session.entries.count) waiting=\((try? session.store.vault.approvals(states: [.waiting]).count) ?? -1) listen=\(session.model.listen.activeID == nil ? "off" : "on") end=\(session.model.listen.lastEnd?.rawValue ?? "-") turn=\(session.model.listen.turn.map { "\($0)" } ?? "-") said=\(session.model.listen.classifyCount) verdict=\(session.model.listen.lastHeardVerdict?.rawValue ?? "-") resumes=\(session.model.listen.resumeCount) understood=\(session.stage.understandingShownCount) out=\(session.router.outcome.map { "\($0.mode.rawValue)" } ?? "-")")
                 .allowsHitTesting(false)
         }
         .task {

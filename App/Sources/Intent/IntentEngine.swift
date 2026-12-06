@@ -58,6 +58,16 @@ nonisolated final class IntentEngine: @unchecked Sendable {
         }
     }
 
+    /// Round 7 voice: the mic is about to listen and partial transcripts will be read while the owner talks, so there must be no
+    /// load delay. Not started: start; unloaded after a memory warning: load again now rather than at the first partial.
+    func warm() {
+        switch state {
+        case .idle: start()
+        case .unloaded: load()
+        default: break
+        }
+    }
+
     private func setState(_ s: State) {
         lock.withLock { _state = s }
         NotificationCenter.default.post(name: Self.stateDidChange, object: nil)

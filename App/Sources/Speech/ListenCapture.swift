@@ -25,6 +25,27 @@ final class ListenCapture {
     private(set) var following: Set<String> = []
     enum End: String, Equatable { case secondPress, speechEnded, noSpeech, stopped, discarded, denied, failed }
 
+    /// Round 7 (docs/design/ux-v4/36-round7.md, voice): where the active capture is. Home's mic and Stage read it.
+    /// - listening: recording; ends by itself when the person is done (unless `autoEnds` is off: "Keep listening").
+    /// - heard: the person seems done. Home leaves the recording look and shows "Understanding"; the mic still runs for the
+    ///   resume window, so talking on (or a tap on the mic) continues the same recording.
+    /// - ending: stopping, saving and transcribing; then the router.
+    enum Turn: Equatable { case listening, heard, ending }
+    private(set) var turn: Turn?
+    /// The active capture ends by itself (off after "Keep listening").
+    private(set) var autoEnds = false
+    /// Classifies a still partial transcript while listening (installed by the Home session: the intent router read through
+    /// `SaidCompleteness`). Not installed (a cold launch before Home exists): no verdict, so the patient 1.5 s.
+    @ObservationIgnored var classify: (@MainActor (String) async -> UtteranceEndpointer.Verdict?)?
+    @ObservationIgnored private var endpointer: UtteranceEndpointer?
+    @ObservationIgnored private var classifying = false
+    /// Debug counters / tests: the last partial classification (ms, end to end through the router) and how many there were.
+    @ObservationIgnored private(set) var lastClassifyMs: Double?
+    @ObservationIgnored private(set) var classifyCount = 0
+    /// Debug counters / tests: the verdict at the last "heard" and how many times talking on resumed a capture (this launch).
+    @ObservationIgnored private(set) var lastHeardVerdict: UtteranceEndpointer.Verdict?
+    @ObservationIgnored private(set) var resumeCount = 0
+
     /// The Home session routes the transcript (`NoteSession.routeDictation`). Not installed yet (cold launch, the capture outlived
     /// the view): the transcript waits in `pending` and is delivered when it is.
     @ObservationIgnored var deliver: (@MainActor (_ text: String, _ voiceID: String) async -> Void)? {
@@ -231,9 +252,45 @@ final class ListenCapture {
     /// The person discarded it on Home (`x`): nothing is routed.
     func abandon(_ id: String? = nil) {
         if let id { unfollow(id) }
-        stopWatching()
         activeID = nil
+        turn = nil
+        stopWatching()
         lastEnd = .discarded
+    }
+
+    /// Round 7: a tapped Home mic recording says one thing, like Ask Hi: it ends by itself when the person is done. Called when it
+    /// starts (after `follow`).
+    func listen(to id: String) {
+        guard let model, model.voice.currentID == id, activeID == nil else { return }
+        activeID = id
+        lastEnd = nil
+        log.info("voice: listening for the end id=\(id)")
+        watch()
+    }
+
+    /// "Keep listening" / "一直听": this recording no longer ends by itself (Stop / Done ends it, as before round 7).
+    func keepListening() {
+        guard activeID != nil, turn == .listening || turn == .heard else { return }
+        endpointer?.keepListening()
+        autoEnds = false
+        turn = .listening
+        log.info("voice: keep listening")
+    }
+
+    /// A tap on the mic while heard: not done after all, the same recording continues.
+    func resumeByTap() {
+        guard turn == .heard else { return }
+        endpointer?.resumeByTap(at: ProcessInfo.processInfo.systemUptime)
+        turn = .listening
+        resumeCount += 1
+        log.info("voice: resumed by a tap")
+    }
+
+    /// The words of `id` are on their way to the router (recording, saving, transcribing or being understood).
+    /// A Home recording longer than `routeLimit` is a recap and is not on its way.
+    func isOnItsWay(_ id: String) -> Bool {
+        if let started = homeStarts[id], Date().timeIntervalSince(started) > Self.routeLimit { return false }
+        return activeID == id || routing.contains(id) || following.contains(id) || pending.contains { $0.1 == id }
     }
 
     /// Round 6 (owner: the Home mic kept "帮我调研一下康冠科技" as a voice memo): a recording started from the Home mic is routed
@@ -257,33 +314,76 @@ final class ListenCapture {
 
     private func watch() {
         monitor?.cancel()
-        guard let model else { return }
-        let started = ProcessInfo.processInfo.systemUptime
-        monitor = Task { [weak self, weak model] in
-            var ep = SpeechEndpointer(startedAt: started)
+        guard model != nil else { return }
+        endpointer = UtteranceEndpointer(startedAt: ProcessInfo.processInfo.systemUptime)
+        autoEnds = true
+        turn = .listening
+        monitor = Task { [weak self] in
             while !Task.isCancelled {
                 try? await Task.sleep(for: .milliseconds(100))
-                guard let self, let model, !Task.isCancelled, self.stoppingID == nil else { return }
+                guard let self, let model = self.model, !Task.isCancelled, self.stoppingID == nil else { return }
                 guard model.voice.isRecording, !model.voice.isFinishing, model.voice.currentID == self.activeID else {
                     // Ended elsewhere (Stop / Done on Home, the Live Activity, a call): the transcript still gets routed.
                     if self.lastEnd == nil { self.lastEnd = .stopped }
+                    if self.turn != nil { self.turn = .ending }
                     await self.settle(self.activeID)
                     return
                 }
                 #if DEBUG
                 if ProcessInfo.processInfo.arguments.contains("-HiListenHold") { continue }     // UI tests: only a press ends it
                 #endif
-                let len = model.voice.liveText.fullText.count
-                switch ep.feed(at: ProcessInfo.processInfo.systemUptime, level: model.voice.level, transcriptLength: len) {
+                guard var ep = self.endpointer else { return }
+                let now = ProcessInfo.processInfo.systemUptime
+                let decision = ep.feed(at: now, level: model.voice.level, transcript: model.voice.liveText.fullText)
+                let ask = ep.textToClassify(at: now)
+                self.endpointer = ep
+                if let ask { self.classifyPartial(ask) }
+                switch decision {
                 case .keepListening: continue
                 case .endNoSpeech: await self.end(.noSpeech); return
-                case .endOfSpeech: await self.end(.speechEnded); return
+                case .heard(let v):
+                    // Round 7: the recording look leaves now (light haptic); the mic runs on for the resume window.
+                    self.turn = .heard
+                    self.lastHeardVerdict = v
+                    HiHaptics.light()
+                    log.info("voice: heard (\(v?.rawValue ?? "no verdict", privacy: .public), \(ep.silenceNeeded, format: .fixed(precision: 1), privacy: .public) s of silence)")
+                case .resume:
+                    self.turn = .listening
+                    self.resumeCount += 1
+                    log.info("voice: talking on, resumed")
+                case .commit:
+                    await self.end(.speechEnded)
+                    return
                 }
             }
         }
     }
 
-    private func stopWatching() { monitor?.cancel(); monitor = nil }
+    /// Asks the intent model about a still partial transcript (one at a time; a newer partial waits for the next still moment).
+    private func classifyPartial(_ text: String) {
+        guard let classify, !classifying else { return }
+        classifying = true
+        Task { [weak self] in
+            let t0 = ContinuousClock.now
+            let v = await classify(text)
+            guard let self else { return }
+            self.classifying = false
+            let d = ContinuousClock.now - t0
+            let ms = Double(d.components.seconds) * 1000 + Double(d.components.attoseconds) / 1e15
+            self.lastClassifyMs = ms
+            self.classifyCount += 1
+            guard let v else { return }
+            self.endpointer?.setVerdict(v, for: text)
+            log.info("voice: partial read as \(v.rawValue, privacy: .public) in \(ms, format: .fixed(precision: 1), privacy: .public) ms (\(text.count, privacy: .public) chars)")
+        }
+    }
+
+    private func stopWatching() {
+        monitor?.cancel(); monitor = nil
+        endpointer = nil
+        autoEnds = false
+        if activeID == nil { turn = nil }
+    }
 
     /// Ends the capture once: marked as stopping before the first await, so a press or the monitor arriving while the live
     /// transcript finalizes (up to 3 s) does not stop it a second time (round 5 review).
@@ -295,13 +395,16 @@ final class ListenCapture {
         stopWatching()
         log.info("ask hi: end \(why.rawValue)")
         if why == .noSpeech {
-            // Nothing was said within 4 s: stop silently and keep nothing (doc 20 section 2).
+            // Nothing was said within 5 s: stop silently and keep nothing (doc 20 section 2).
             activeID = nil
+            turn = nil
+            unfollow(id)
             model.voice.cancel()
             HiHaptics.light()
             return
         }
-        HiHaptics.success()
+        turn = .ending
+        if why != .speechEnded { HiHaptics.success() }       // the end of speech already gave its light haptic at "heard"
         await model.voice.stop()
         // `stop` reports the saved file (`voiceFinished`) before it returns; still active = it was not saved.
         if activeID == id { saveFailed(id) }
@@ -320,6 +423,7 @@ final class ListenCapture {
         guard activeID == id else { return }
         log.error("ask hi: the recording was not saved id=\(id)")
         activeID = nil
+        turn = nil
         stopWatching()
         lastEnd = .failed
     }
@@ -329,7 +433,7 @@ final class ListenCapture {
     /// `VoiceRecorder.onFinished`: called once when the file is saved (processing) and again when the transcript is in.
     func voiceFinished(_ item: MemoryItem) {
         guard item.id == activeID || routing.contains(item.id) else { return }
-        if item.id == activeID { activeID = nil; stopWatching(); routing.insert(item.id) }
+        if item.id == activeID { activeID = nil; turn = nil; stopWatching(); routing.insert(item.id) }
         if item.status == .processing {
             // Saved (the stop): a Home recording longer than `routeLimit` is a recap and stays a voice memory.
             if let started = homeStarts.removeValue(forKey: item.id), Date().timeIntervalSince(started) > Self.routeLimit {

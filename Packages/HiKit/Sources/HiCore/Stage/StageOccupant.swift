@@ -75,13 +75,29 @@ public struct TraceItem: Equatable, Sendable, Identifiable {
 }
 
 public struct StageRecording: Equatable, Sendable {
+    /// Round 7 (docs/design/ux-v4/36-round7.md, voice): listening -> understanding -> (the router acted: the hand-off).
+    public enum Phase: String, Equatable, Sendable {
+        /// Recording: the words grow.
+        case listening
+        /// Heard (it ended by itself, or Stop / release): the words are frozen and Hi is understanding them. The view waits 150 ms
+        /// before it shows the looping animation, so a router that answers at once never flashes it.
+        case understanding
+    }
+    /// Round 7: how this recording ends. `auto`: by itself when you are done (a tap; "Keep listening" is offered). `kept`: "Keep
+    /// listening" was tapped, it runs until Stop. `held`: hold to talk, release ends it.
+    public enum Ending: String, Equatable, Sendable { case auto, kept, held }
+
     public var isShowAndTell: Bool
     public var transcript: String
     /// 还没确定的最后一个词（Shimmer）。
     public var pendingTail: String
     public var elapsed: TimeInterval
-    public init(isShowAndTell: Bool = false, transcript: String = "", pendingTail: String = "", elapsed: TimeInterval = 0) {
+    public var phase: Phase
+    public var ending: Ending
+    public init(isShowAndTell: Bool = false, transcript: String = "", pendingTail: String = "", elapsed: TimeInterval = 0,
+                phase: Phase = .listening, ending: Ending = .kept) {
         self.isShowAndTell = isShowAndTell; self.transcript = transcript; self.pendingTail = pendingTail; self.elapsed = elapsed
+        self.phase = phase; self.ending = ending
     }
 }
 

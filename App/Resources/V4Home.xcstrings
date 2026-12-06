@@ -5544,6 +5544,78 @@
         }
       }
     },
+    "voice.keep" : {
+      "comment" : "Round 7: the quiet word under the live words of a tapped recording; turns off the automatic end for this recording",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Keep listening"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一直听"
+          }
+        }
+      }
+    },
+    "voice.keep.hint" : {
+      "comment" : "Round 7: VoiceOver hint of Keep listening",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Doesn't stop when you pause. Stop ends it."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停顿时不会结束，点停止才结束。"
+          }
+        }
+      }
+    },
+    "voice.kept" : {
+      "comment" : "Round 7: the Stage line of a recording after Keep listening",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Listening until you stop"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "一直在听，点停止结束"
+          }
+        }
+      }
+    },
+    "voice.understanding" : {
+      "comment" : "Round 7: the Stage line once a recording ended (by itself, Stop, or release) while Hi understands the words",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Understanding…"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在理解…"
+          }
+        }
+      }
+    },
     "watching" : {
       "extractionState" : "manual",
       "localizations" : {

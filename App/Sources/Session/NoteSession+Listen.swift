@@ -10,6 +10,30 @@ extension NoteSession {
         model.listen.deliver = { [weak self] text, id in await self?.routeDictation(text, voiceID: id) }
         model.listen.onDenied = { [weak self] in self?.micDenied() }
         model.listen.vault = { [weak self] in self?.store.vault }
+        model.listen.classify = { [weak self] text in await self?.classifySaid(text) }
+    }
+
+    /// The context what was said is judged in: like a typed send `via: .voice`, without the draft's attachments (unless Hi is
+    /// asking about a photo, round 6). While the recording holds the Stage, the approval or the running task it displaced is what
+    /// the words answer ("可以" said to an approval is a reply).
+    func saidContext(_ text: String) -> ContextInput {
+        var ctx = contextInput(via: .voice)
+        ctx.text = text
+        if photoQuestion == nil { ctx.attachments = [] }
+        if case .recording = stage.occupant, let d = stage.displacedByRecording,
+           let w = stage.waiting.first(where: { $0.identityKey == d.occupant.identityKey }) {
+            ctx.stage = StageMapper.snapshot(occupant: w, since: d.since, lastKept: router.lastKept, now: now)
+        }
+        return ctx
+    }
+
+    /// Round 7: reads a still partial transcript while the owner talks (`ListenCapture.classify`): the same router call as the send
+    /// (`resolveSaid`, cached, so the final send of the same words decides at once), read as "done or not" by `SaidCompleteness`.
+    func classifySaid(_ text: String) async -> UtteranceEndpointer.Verdict? {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !t.isEmpty else { return nil }
+        let r = await router.resolveSaid(saidContext(t))
+        return SaidCompleteness.verdict(text: t, resolved: r.resolved, now: now)
     }
 
     /// Routes what was said (an "Ask Hi" capture or a Home mic recording, round 6) like a typed send, `via: .voice`, without
@@ -29,12 +53,10 @@ extension NoteSession {
         guard !t.isEmpty else { return nil }
         // Thrown away meanwhile (Undo, Discard, deleted from the stream): nothing to act on.
         guard let m = (try? store.vault.get(id: voiceID)) ?? nil, m.deletedAt == nil else { return nil }
-        var ctx = contextInput(via: .voice)
-        ctx.text = t
+        let ctx = saidContext(t)
         // Round 6 (photo): while Hi asks about a photo, what is said is the answer and goes with the photo (then the photo leaves the draft).
         let photo = photoQuestion != nil
         let files = photo ? attachments.map(\.value) : []
-        ctx.attachments = photo ? ctx.attachments : []
         stage.interacted = true
         if photo { photosAnswered() }
         // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
