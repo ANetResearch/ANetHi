@@ -158,6 +158,9 @@ struct StageZone: View {
             .onGeometryChange(for: OccupantFrame.self) { [key = stage.occupant.identityKey] in OccupantFrame(key: key, rect: $0.frame(in: .global)) } action: { occupantFrame = $0 }
             .frame(maxWidth: .infinity, minHeight: zone, alignment: .bottomLeading)
             .keyboardDismissArea(session: session)
+            // The blank part of the Stage takes the fold swipe too: a result set at a smaller role leaves more of it empty, and a swipe
+            // that starts there used to fall through to the (disabled) scroll and do nothing.
+            .contentShape(Rectangle())
             .gesture(foldSwipe, including: swipeFolds(zone: zone) ? .all : .subviews)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { presentHeight = $0 }
             .motion(Motion.td.layout, value: stage.isFolded(stage.foldableID))

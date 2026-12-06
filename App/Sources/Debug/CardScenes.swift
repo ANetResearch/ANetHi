@@ -87,7 +87,9 @@ enum CardScenes {
     private static func stream(_ s: NoteSession) {
         let v = s.store.vault
         guard var a = (try? v.ask(id: HomeFixtures.mainAskID)) ?? nil else { return }
-        let full = a.answer
+        // Twice the fixture: since doc 35 a long answer is set at body (17), and the zh fixture alone fit beside the shelf, which is
+        // not what this scene is for (a tall answer streaming in).
+        let full = a.answer + "\n\n" + a.answer
         a.answer = String(full.prefix(12)); a.state = .streaming
         try? v.upsert(a); s.refreshToday()
         V4HomeScenes.present(s)
