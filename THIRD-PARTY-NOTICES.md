@@ -94,6 +94,11 @@ larashero3-dotcom/lieflat-charts，许可：PolyForm Noncommercial License 1.0.0
 使用方式：Style reference: lieflat-charts (PolyForm Noncommercial 1.0.0)。只借用其风格纪律与数值（灰阶梯、0.5–0.7 pt 发丝线、胶囊端、四件套：结论式标题 / 图例副标题 / 图 / 全大写来源线、揭示节奏），在 SwiftUI 里用 Swift Charts 与 Canvas 自行重写（`HiDesign/Charts/**`、`ShTable`）。未复制其代码、模板或 SVG，也未捆绑其字体与数据。
 **需要产品方决策：PolyForm Noncommercial 禁止商业使用；在任何商业发布前，请确认「仅风格参考、不含代码」是否满足授权要求，或联系作者取得商业许可，或把图表风格换成自有设计。**
 
+## UI 测试夹具照片 / UI test fixture photo
+
+`App/UITests/Fixtures/photo-object.jpg`: "Red bicycle (Unsplash)", Wikimedia Commons, CC0 1.0 (public domain dedication), scaled to 960 px.
+Used only by the UI test bundle (not shipped in the app). The other fixtures there (text screenshot, receipt, QR code) are drawn by us.
+
 ## Swift Charts（系统框架）
 Apple 系统框架，不随应用捆绑；`HiHairlineLine` 与图表的可访问性描述使用它。
 

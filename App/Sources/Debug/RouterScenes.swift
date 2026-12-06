@@ -13,6 +13,7 @@ import UIKit
 /// `-HiScene intent`（夹具 `empty` / `typical-day` / `approval-low` …）+ 启动参数：
 /// - `-HiDraft <text>`：输入框里放这句话 · `-HiFocus 1`：弹出键盘 · `-HiSend 1`：等判别后按发送键发出（`-HiManual note|remind|recall|chat|task.phone|task.computer|app`：先手选）
 /// - `-HiOpen mode-menu|send-menu|change-menu`：打开对应的菜单 · `-HiAttach error|receipt|doc`：附一张在本机渲染出文字的截图（OCR 是真的 Vision）
+/// - `-HiAttachFile <path>`（`-HiAttachShot 1` = 截图）：附一张图片文件（UI 测试夹具），照片的问题（意图规格 §7.1）用
 /// - `-HiNotifications denied`：提醒通知「被关」· `-HiPaired 1`：有一台已配对的电脑 · `-HiAgent none`：本机没有模型（任务无处可去）
 enum RouterScenes {
     private static var zh: Bool { LanguageStore.current == .zhHans }
@@ -83,6 +84,16 @@ enum RouterScenes {
             await wait(300)
             if let a = DebugScenes.arg("-HiAttach") {
                 s.addAttachment(PendingAttachment(title: V3.composer("attach.shot"), icon: .scan, value: .image(renderShot(a)), isScreenshot: true))
+            }
+            if let path = DebugScenes.arg("-HiAttachFile") {
+                // A fixture image from the UI test bundle (copied to the host's /tmp by the test): real Vision, like a photo from the camera.
+                let src = URL(fileURLWithPath: path)
+                let dst = FileManager.default.temporaryDirectory.appendingPathComponent("router-file-" + src.lastPathComponent)
+                try? FileManager.default.removeItem(at: dst)
+                try? FileManager.default.copyItem(at: src, to: dst)
+                let shot = DebugScenes.arg("-HiAttachShot") == "1"
+                s.addAttachment(PendingAttachment(title: V3.composer(shot ? "attach.shot" : "attach.camera"), icon: shot ? .scan : .camera,
+                                                  value: .image(dst), isScreenshot: shot))
             }
             if let d = DebugScenes.arg("-HiDraft") { s.draft = d }
             if DebugScenes.arg("-HiFocus") == "1" { s.requestFocus() }

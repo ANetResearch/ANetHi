@@ -12,7 +12,8 @@ extension NoteSession {
         model.listen.vault = { [weak self] in self?.store.vault }
     }
 
-    /// Routes an "Ask Hi" transcript like a typed send, `via: .voice`, without touching the draft or its attachments.
+    /// Routes an "Ask Hi" transcript like a typed send, `via: .voice`, without touching the draft or its attachments (except a photo
+    /// Hi is asking about: then the transcript is the answer and the photo goes with it).
     ///
     /// - note: the voice memory already is the note (audio + transcript, saved before it was understood): nothing more is made.
     /// - anything else (remind, recall, chat, task, reply, app): the router does it with the transcript, and the voice memory is
@@ -24,15 +25,19 @@ extension NoteSession {
         guard !t.isEmpty else { return nil }
         var ctx = contextInput(via: .voice)
         ctx.text = t
-        ctx.attachments = []
+        // Round 6: while Hi asks about a photo, what is said is the answer and goes with the photo (then the photo leaves the draft).
+        let photo = photoQuestion != nil
+        let files = photo ? attachments.map(\.value) : []
+        if !photo { ctx.attachments = [] }
         // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
         let r = await router.resolveSaid(ctx)
-        if r.resolved.mode == .note {
+        if r.resolved.mode == .note, !photo {
             AccessibilityNotification.Announcement(nL("Saved")).post()
             return nil
         }
         stage.interacted = true
-        let o = await router.sendSaid(SendInput(context: ctx, attachments: []))
+        if photo { photosAnswered() }
+        let o = await router.sendSaid(SendInput(context: ctx, attachments: files))
         if o.failed {
             if case .failed(let reason) = o.kind {
                 switch reason {
@@ -41,7 +46,14 @@ extension NoteSession {
                 case .answer, .noTarget: model.toaster.show(V4.home("intent.noreply"))
                 }
             }
+            if photo { photoSending = nil; refreshModeWord() }      // not done: the photo stays, and Hi asks again
             return o
+        }
+        if photo {                                           // the attachments went with the answer; words typed meanwhile stay
+            attachments = []
+            if trimmedDraft == V4.home("photo.remind.draft").trimmingCharacters(in: .whitespaces) { draft = "" }
+            photoSending = nil
+            refreshModeWord()
         }
         store.delete(voiceID)
         store.refreshTail()

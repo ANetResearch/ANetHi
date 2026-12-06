@@ -602,7 +602,8 @@ public final class IntentRouter {
             if let link = a.link { parts.append("\(line): \(link)"); continue }
             guard let s = a.signals, !s.isEmpty else { continue }
             if !s.scene.isEmpty { line += " (" + s.scene.map(\.rawValue).joined(separator: ", ") + ")" }
-            parts.append(s.ocr.isEmpty ? line : line + ":\n" + s.ocr)
+            let body = ([s.ocr] + s.codes.map { "code: " + $0 }).filter { !$0.isEmpty }.joined(separator: "\n")
+            parts.append(body.isEmpty ? line : line + ":\n" + body)
         }
         guard !parts.isEmpty else { return nil }
         return String(parts.joined(separator: "\n\n").prefix(2000))

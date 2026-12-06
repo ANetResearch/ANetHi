@@ -275,12 +275,95 @@ final class IntentUITests: XCTestCase {
         XCTAssertNotEqual(label, word("Keep", "记下"), "an error screenshot with a question must not be kept (word: \(label))")
     }
 
-    func testImageWithoutWordsDefaultsToKeep() {
+    // MARK: 规格 7.1：没有文字的照片 / 截图：先在本机看懂，再问一句（round 6，owner item 3）
+
+    /// Copies a fixture image of the UI test bundle to the host's /tmp (the app in the simulator reads it there) and returns the
+    /// launch arguments that attach it to the draft.
+    private func fixture(_ name: String, _ ext: String, screenshot: Bool = false) -> [String] {
+        guard let src = Bundle(for: IntentUITests.self).url(forResource: name, withExtension: ext) else { XCTFail("fixture \(name).\(ext) missing"); return [] }
+        let dir = "/tmp/anethi-photo-fixtures"
+        try? FileManager.default.createDirectory(atPath: dir, withIntermediateDirectories: true)
+        let dst = "\(dir)/\(name).\(ext)"
+        try? FileManager.default.removeItem(atPath: dst)
+        try? FileManager.default.copyItem(atPath: src.path, toPath: dst)
+        return ["-HiAttachFile", dst] + (screenshot ? ["-HiAttachShot", "1"] : [])
+    }
+
+    private var question: XCUIElement { app.descendants(matching: .any)["stage.question"] }
+    private func answer(_ s: String) -> XCUIElement { app.buttons["photo." + s] }
+
+    /// The question is on the Stage with exactly these answers, in this order, and nothing was kept.
+    private func expectQuestion(_ answers: [String], file: StaticString = #filePath, line: UInt = #line) {
+        XCTAssertTrue(question.waitForExistence(timeout: 12), "no question about the photo", file: file, line: line)
+        XCTAssertTrue(question.label.contains(word("What should I do with this?", "这张要做什么？")), "question reads '\(question.label)'", file: file, line: line)
+        let all = ["openLink", "keepDocument", "keepText", "keep", "ask", "remind"]
+        for a in all {
+            XCTAssertEqual(answer(a).exists, answers.contains(a), "answer \(a) \(answers.contains(a) ? "missing" : "should not be offered")", file: file, line: line)
+        }
+        let xs = answers.map { answer($0).frame }
+        for (a, b) in zip(xs, xs.dropFirst()) {
+            XCTAssertTrue(a.minY < b.minY - 1 || (abs(a.minY - b.minY) <= 1 && a.maxX <= b.minX), "answers out of order", file: file, line: line)
+        }
+        for a in answers { XCTAssertLessThanOrEqual(answer(a).frame.maxX, app.frame.maxX - 8, "answer \(a) runs off the screen", file: file, line: line) }
+        XCTAssertEqual(memories, 0, "nothing is kept before an answer (\(counts))", file: file, line: line)
+        XCTAssertEqual(primary.label, word("Record", "录音"), "with only a photo the primary records an answer, it does not send", file: file, line: line)
+    }
+
+    /// Replaces `testImageWithoutWordsDefaultsToKeep` (spec §2 / §7.1, round 6): a screenshot without words is not kept; Hi asks.
+    func testImageWithoutWordsAsksWhatToDo() {
         launch(extra: ["-HiAttach", "receipt"])
-        XCTAssertTrue(modeWord.waitForExistence(timeout: 10))
+        expectQuestion(["keepDocument", "ask", "remind"])
+        shot("image-no-text-asks")
+        answer("keepDocument").tap()
+        let kept = NSPredicate(format: "value CONTAINS 'memories=1'")
+        XCTAssertEqual(XCTWaiter().wait(for: [expectation(for: kept, evaluatedWith: app.otherElements["debug.counts"])], timeout: 8), .completed, "Keep as a document kept it (\(counts))")
+        XCTAssertFalse(question.exists, "the question leaves once answered")
+    }
+
+    /// The four kinds of photo (fixtures in the UI test bundle), real Vision: the answers follow what was found. Screenshots for doc 33.
+    func testPhotoQuestionFollowsWhatWasFound() {
+        let cases: [(String, String, Bool, [String])] = [
+            ("photo-text-shot", "png", true, ["keepText", "ask", "remind"]),
+            ("photo-object", "jpg", false, ["keep", "ask"]),
+            ("photo-qr", "jpg", false, ["openLink", "keep", "ask"]),
+            ("photo-receipt", "jpg", false, ["keepDocument", "ask", "remind"]),
+        ]
+        for (name, ext, isShot, answers) in cases {
+            launch(extra: fixture(name, ext, screenshot: isShot))
+            expectQuestion(answers)
+            if name == "photo-qr" { XCTAssertTrue(element(containing: "example.com").exists, "the link's host is said") }
+            if name == "photo-text-shot" { XCTAssertTrue(element(containing: "Dinner with Mia").exists, "the first line is said") }
+            shot("photo-" + name.replacingOccurrences(of: "photo-", with: ""))
+            app.terminate()
+        }
+    }
+
+    /// A typed answer goes through the router with the photo: a question about it is answered (chat), nothing is kept.
+    func testTypedAnswerGoesWithThePhoto() {
+        launch(extra: fixture("photo-text-shot", "png", screenshot: true))
+        expectQuestion(["keepText", "ask", "remind"])
+        answer("ask").tap()
+        XCTAssertTrue(keyboard.waitForExistence(timeout: 8), "Ask about it opens the composer")
+        app.typeText(zh ? "这家店几点开门" : "what time should I leave")
+        expectMode(word("Chat", "聊聊"))
+        shot("photo-typed-answer")
+        tapSend()
+        XCTAssertTrue(app.buttons["chat.keep"].waitForExistence(timeout: 12), "the answer came")
+        XCTAssertFalse(question.exists, "the question left with the send")
+        XCTAssertEqual(memories, 0, "asking about the photo keeps nothing (\(counts))")
+    }
+
+    /// Leaving without answering keeps the photo, and Hi says so once on return.
+    func testLeavingWithoutAnsweringKeepsThePhoto() {
+        launch(extra: fixture("photo-object", "jpg"))
+        expectQuestion(["keep", "ask"])
+        XCUIDevice.shared.press(.home)
         sleep(3)
-        expectMode(word("Keep", "记下"))
-        shot("image-no-text-keep")
+        app.activate()
+        XCTAssertTrue(element(containing: word("Kept the photo you left", "你留下的照片已记下")).waitForExistence(timeout: 8), "the return says it was kept")
+        shot("photo-kept-on-leave")
+        XCTAssertEqual(memories, 1, "the photo was kept (\(counts))")
+        XCTAssertFalse(question.exists)
     }
 
     // MARK: 规格 9：首次空 Home 的那一句

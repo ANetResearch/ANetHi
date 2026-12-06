@@ -111,6 +111,8 @@ struct StageZone: View {
         case .greeting(let g):
             GreetingStage(sentence: g, showsIntentLine: !session.hasSentBefore).opacity(typing ? 0 : 1)
                 .motion(typing ? Motion.td.easeInOut(Motion.td.quick) : Motion.td.easeInOut(Motion.td.quick).delay(HomeMetrics.keyboardSettle), value: typing)
+        case .notice(let n) where n.kind == .question:
+            QuestionStage(driver: driver, notice: n)
         case .notice(let n):
             NoticeStage(session: session, driver: driver, notice: n)
         case .answer(let a):
@@ -550,6 +552,7 @@ extension StageDriver {
         case "retry":
             if let a = session.stage.currentAskID { session.redoAsk(a) }
         case "retryChat": session.chat.retryLast()
+        case "photo": if parts.count > 1, let s = PhotoSuggestion(rawValue: parts[1]) { answerPhoto(s) }
         case "openSettings": PermissionCoordinator.shared.openSettings()
         case "pair": session.navigate(.pairing)
         case "retrySave", "dismiss": session.notice = nil; userSent(pulse: false)

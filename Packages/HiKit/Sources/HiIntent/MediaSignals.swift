@@ -14,15 +14,24 @@ public struct MediaSignals: Sendable, Equatable {
     public var scene: [SceneKind]
     /// 分析了几帧（图片 1，视频 <= 6）。
     public var frames: Int
+    /// Barcode / QR payloads read on the device (round 6, photo question): a link to open, or a code to keep.
+    public var codes: [String]
+    /// How many faces Vision found: a count only. Faces are never identified, compared or stored.
+    public var faces: Int
+    /// Vision found the outline of a document (paper, a receipt, a page) in a photo.
+    public var document: Bool
 
-    public init(ocr: String = "", scene: [SceneKind] = [], frames: Int = 1) {
+    public init(ocr: String = "", scene: [SceneKind] = [], frames: Int = 1, codes: [String] = [], faces: Int = 0, document: Bool = false) {
         self.ocr = ocr
         self.scene = scene
         self.frames = frames
+        self.codes = codes
+        self.faces = faces
+        self.document = document
     }
 
     public static let empty = MediaSignals(ocr: "", scene: [], frames: 0)
-    public var isEmpty: Bool { ocr.isEmpty && scene.isEmpty }
+    public var isEmpty: Bool { ocr.isEmpty && scene.isEmpty && codes.isEmpty }
 }
 
 public enum MediaOCR {

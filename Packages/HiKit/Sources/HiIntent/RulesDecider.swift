@@ -33,7 +33,7 @@ public struct RulesDecider: IntentDecider {
         // ---- app：确定性命令 ----
         if AppCommandParser.parse(p.raw) != nil { add(.app, 8) }
 
-        // ---- 媒体没有文字：note ----
+        // ---- 媒体没有文字：note（训练标签；App 里没有文字的照片 / 截图不经路由，先问一句，规格 §7.1） ----
         if p.raw.isEmpty {
             if hasMedia || !ctx.ocr.isEmpty { add(.note, 8) }
         }

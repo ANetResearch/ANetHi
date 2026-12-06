@@ -187,8 +187,10 @@ struct HomeComposer: View {
         // Hidden while a send holds the shape: the draft is already gone, so the word would name the empty field's mode (measured:
         // "Remind" became "Chat" under the moving keyboard). It stays hidden through the collapse that follows (`!expanded`): turning it
         // back on there faded the empty field's mode in while the pill faded the row out.
-        .opacity(recording || holdsShape || (!expanded && !Self.debugNoHold) ? 0 : 1)
-        .allowsHitTesting(!recording && !holdsShape)
+        // A photo without words (round 6): Send is not offered and Hi asks on the Stage; a mode word would name a send that cannot happen.
+        .opacity(recording || holdsShape || session.awaitsWords || (!expanded && !Self.debugNoHold) ? 0 : 1)
+        .allowsHitTesting(!recording && !holdsShape && !session.awaitsWords)
+        .accessibilityHidden(session.awaitsWords)
     }
 
     private func modeTapped() {

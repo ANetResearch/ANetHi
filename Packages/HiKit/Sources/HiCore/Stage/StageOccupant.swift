@@ -132,6 +132,9 @@ public struct StageAnswer: Equatable, Sendable {
 public struct StageNotice: Equatable, Sendable {
     public enum Kind: String, Sendable {
         case askOffline, askFailed, askNone, micDenied, cameraDenied, taskDraft, taskQueued, saveFailed, transcribeFailed, taskFailed, setup
+        /// Hi asks the owner one short question, with 2-3 answers as actions (round 6: a photo sent without words). The composer stays
+        /// open for any other answer. Generic: the title is the question, the detail what it is about, the actions the answers.
+        case question
     }
     /// 一个动作按钮：文案 + 路由标识（WP2 解释；如 `retry` `pair` `openSettings` `send` `edit`）。
     public struct Action: Equatable, Sendable {
