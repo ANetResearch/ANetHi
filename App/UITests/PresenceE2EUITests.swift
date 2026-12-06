@@ -121,7 +121,8 @@ final class PresenceE2EUITests: XCTestCase {
     private var zh: Bool { lang == "zh-Hans" }
     private let research = "帮我调研一下康冠科技，形成一份报告"
     private var searching: String { zh ? "正在网上搜索" : "Searching the web" }
-    private var reading: String { zh ? "正在读一个网页" : "Reading a page" }
+    /// "Reading page 2" while counting, "Reading a page" after a relaunch (no number then): both contain this.
+    private var reading: String { zh ? "网页" : "page" }
     private var writing: String { zh ? "正在写报告" : "Writing the report" }
     private var researchArgs: [String] { ["-HiLang", lang, "-HiHarnessScript", "research", "-HiPresenceMirror"] }
 
