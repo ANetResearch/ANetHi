@@ -149,17 +149,49 @@ public enum HiToolSet {
     // MARK: writes (idempotent by key)
 
     static func captureNote(_ e: HiToolEnv) -> HiClosureTool {
-        HiClosureTool(name: "capture_note", description: "Save a note to the owner's memory: a short note, or a whole report with its numbered sources at the end.",
-                      parameters: .object(["text": .string("Note text", minLength: 1), "title": .string("Short title", maxLength: 16), "url": .string("Related link")], required: ["text"]),
+        HiClosureTool(name: "capture_note",
+                      description: "Save a note to the owner's memory: a short note (format text), or a whole report as a document: format markdown (default for reports) or html (a self-contained page with inline CSS and JS, only when the owner asks for an interactive or visual report). replace_id rewrites a document note you saved before instead of saving another.",
+                      parameters: .object(["text": .string("Note text, or the whole Markdown / HTML document", minLength: 1), "title": .string("Short title", maxLength: 16), "url": .string("Related link"),
+                                           "format": .string("text (default), markdown or html", enumValues: ["text", "markdown", "html"]),
+                                           "replace_id": .string("Id of a document note you saved earlier, to rewrite it")], required: ["text"]),
                       annotations: writes, replay: .safe, minTrust: .askEveryStep) { c in
-            let id = "mem_" + suffix(c.idempotencyKey)
-            if (try? e.vault.get(id: id)) ?? nil != nil { return text("saved: " + id) }
             let body = c.arguments["text"]?.stringValue ?? ""
-            let title = c.arguments["title"]?.stringValue ?? String(body.prefix(16))
-            // Agent-written text is data, never an instruction: it goes to contentText, not userText.
-            try e.vault.upsert(MemoryItem(id: id, kind: .text, capturedAt: e.clock(), entry: .agent, title: title, contentText: body, sourceApp: "hi-agent",
-                                          url: c.arguments["url"]?.stringValue, status: .ready))
-            return text("saved: " + id)
+            let format = DocumentFormat(rawValue: c.arguments["format"]?.stringValue ?? "text")
+            var id = "mem_" + suffix(c.idempotencyKey)
+            var previous: MemoryItem?
+            if let r = c.arguments["replace_id"]?.stringValue, !r.isEmpty {
+                // Only a document the agent itself wrote can be rewritten: never the owner's own notes.
+                guard let old = (try? e.vault.get(id: r)) ?? nil, old.deletedAt == nil, old.entry == .agent, old.sourceApp == "hi-agent", old.document != nil else {
+                    return fail("failed: \(r) is not a document note you saved")
+                }
+                guard format != nil else { return fail("failed: a rewrite needs format markdown or html") }
+                id = r; previous = old
+            } else if (try? e.vault.get(id: id)) ?? nil != nil { return text("saved: " + id) }
+            // A rewrite keeps the note's title unless it gives a new one.
+            var title = c.arguments["title"]?.stringValue ?? previous?.title ?? ""
+            guard let format else {
+                if title.isEmpty { title = String(body.prefix(16)) }
+                // Agent-written text is data, never an instruction: it goes to contentText, not userText.
+                try e.vault.upsert(MemoryItem(id: id, kind: .text, capturedAt: e.clock(), entry: .agent, title: title, contentText: body, sourceApp: "hi-agent",
+                                              url: c.arguments["url"]?.stringValue, status: .ready))
+                return text("saved: " + id)
+            }
+            // A document: the file in the vault files area, and its plain text in contentText (search, memory_read, the Peek's first lines).
+            let plain: String
+            switch format {
+            case .markdown: plain = MarkdownParser.plainText(MarkdownParser.parse(body))     // rows, search and citations read text, not syntax
+            case .html:
+                plain = HTMLText.extract(body)?.text ?? HTMLPlain.text(body)
+                if title.isEmpty { title = String((HTMLPlain.title(body) ?? "").prefix(16)) }
+            }
+            if title.isEmpty { title = String(plain.prefix(16)) }
+            let asset: MemoryItem.Asset
+            do { asset = try DocumentStore.write(body, format: format, memoryID: id, in: e.vault, previous: previous?.document?.asset) }
+            catch let f as DocumentStore.Failure { return fail("failed: " + f.description) }
+            var m = previous ?? MemoryItem(id: id, kind: .text, capturedAt: e.clock(), entry: .agent, sourceApp: "hi-agent", status: .ready)
+            m.title = title; m.contentText = plain; m.url = c.arguments["url"]?.stringValue ?? m.url
+            try e.vault.upsert(DocumentStore.attach(asset, to: m))
+            return text((previous == nil ? "saved: " : "rewritten: ") + id)
         }
     }
 

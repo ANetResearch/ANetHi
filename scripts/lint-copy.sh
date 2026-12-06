@@ -9,7 +9,7 @@ import json, re, glob, sys, os
 fail = []
 cats = {n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in ("V3Thread", "V3Composer", "V3Strip")}
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF☀-➿⌚-⏿⬀-⯿〰〽㊗㊙️]")
-V4NAMES = ("V4Home", "V4Menu", "V4Pages", "V4Node")
+V4NAMES = ("V4Home", "V4Menu", "V4Pages", "V4Node", "V4Docs")
 cats.update({n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in V4NAMES})
 # 命令式帮助白名单（A9）：这些 V4Home key 本来就是按钮 / 占位符。
 IMPERATIVE = re.compile(r"^(Swipe|Tap|Press|Drag|Long.?press|Hold|Click|Try|Use|Slide|Pull)\b", re.I)
@@ -72,7 +72,9 @@ newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell
            "App/Sources/Home", "App/Sources/Menu", "App/Sources/Pages", "App/Sources/Harness", "Packages/HiKit/Sources/HiCore/Stage", "Packages/HiKit/Sources/HiCore/Menu",
            "Packages/HiDesign/Sources/HiDesign/Components", "Packages/HiDesign/Sources/HiDesign/Charts", "Packages/HiDesign/Sources/HiDesign/Motion",
            # 文档 31：水彩卡片
-           "App/Sources/Cards", "Packages/HiKit/Sources/HiCore/Cards"]
+           "App/Sources/Cards", "Packages/HiKit/Sources/HiCore/Cards",
+           # 文档 34：笔记文档（Markdown / HTML）
+           "App/Sources/Documents", "Packages/HiKit/Sources/HiCore/Documents"]
 files = [f for d in newdirs for f in glob.glob(d + "/**/*.swift", recursive=True)]
 bans = [(r"Locale\.current\b", "Locale.current (use .hi)"), (r"systemName:|systemImage:|Image\(systemName", "SF Symbol"),
         (r"AppleLanguages", "AppleLanguages write"), (r"NSLocalizedString", "NSLocalizedString")]

@@ -10,6 +10,8 @@ import SwiftUI
 /// 视图在 `body` 里调用即可：`LanguageModel.shared.current` 被读取，语言切换时会重绘。
 nonisolated enum V4Table: String, Sendable {
     case home = "V4Home", menu = "V4Menu", pages = "V4Pages", node = "V4Node"
+    /// Note documents: Peek and the full-screen viewer (doc ux-v4/34).
+    case docs = "V4Docs"
 }
 
 nonisolated enum V4 {
@@ -30,10 +32,12 @@ nonisolated enum V4 {
     static func menu(_ key: String) -> String { text(key, .menu) }
     static func pages(_ key: String) -> String { text(key, .pages) }
     static func node(_ key: String) -> String { text(key, .node) }
+    static func docs(_ key: String) -> String { text(key, .docs) }
     static func home(_ key: String, _ args: CVarArg...) -> String { format(key, .home, arguments: args) }
     static func menu(_ key: String, _ args: CVarArg...) -> String { format(key, .menu, arguments: args) }
     static func pages(_ key: String, _ args: CVarArg...) -> String { format(key, .pages, arguments: args) }
     static func node(_ key: String, _ args: CVarArg...) -> String { format(key, .node, arguments: args) }
+    static func docs(_ key: String, _ args: CVarArg...) -> String { format(key, .docs, arguments: args) }
 
     /// 一句 `V4Sentence`（key + 参数 / 原文）→ 当前语言的字符串。
     static func render(_ s: V4Sentence) -> String {
