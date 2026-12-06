@@ -257,7 +257,11 @@ private struct MemoryRow: View {
     let onForget: () -> Void
     @State private var menu = false
 
-    private var text: String { [item.userText, item.contentText, item.title].compactMap { $0 }.first { !$0.isEmpty } ?? "" }
+    private var text: String {
+        let t = [item.userText, item.contentText, item.title].compactMap { $0 }.first { !$0.isEmpty } ?? ""
+        // The agent's words are Markdown: copied and shared as text (the owner's own words stay exactly as written).
+        return item.userText == nil && (item.entry == .agent || item.kind == .agentResult) ? MarkdownPlain.text(t) : t
+    }
     private func copy() {
         UIPasteboard.general.string = text
         Haptics.tap()

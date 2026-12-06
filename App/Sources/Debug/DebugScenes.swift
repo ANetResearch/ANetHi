@@ -54,7 +54,8 @@ enum DebugScenes {
     struct Launch {
         var fixture: String? = DebugScenes.arg("-HiFixture")
         var scene: String? = DebugScenes.arg("-HiScene")
-        var language: AppLanguage? = DebugScenes.arg("-HiLang").flatMap(AppLanguage.init(rawValue:))
+        /// `zh` is accepted for `zh-Hans`: `scripts/mac.sh test ui` passes KB_LANG=zh, and UI tests forward it as `-HiLang`.
+        var language: AppLanguage? = DebugScenes.arg("-HiLang").flatMap { $0 == "zh" ? .zhHans : AppLanguage(rawValue: $0) }
         var appearance: ColorScheme? = {
             switch DebugScenes.arg("-HiAppearance") { case "light": .light; case "dark": .dark; default: nil }
         }()
@@ -130,6 +131,7 @@ enum DebugScenes {
         RouterReview.register()       // 意图路由的真实模型评审（docs/design/intent/21-router-review.md）
         PresenceScenes.register()     // agent presence 接线（文档 17 §9，阶段 2）
         DocumentScenes.register()     // note documents: Markdown / HTML (doc ux-v4/34)
+        MarkdownScenes.register()     // rich text: answers, streaming, a report with media (doc ux-v4/36 "markdown")
         register(name: "stub-root") { _ in }
     }
 

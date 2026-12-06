@@ -100,7 +100,7 @@ public enum HiScript: Sendable {
     public static func of(_ s: String) -> HiScript { TextScript.containsCJK(s) ? .cjk : .latin }
     /// For copy whose text is not known here (localized keys, concatenations): the UI language decides.
     public static func of(_ locale: Locale) -> HiScript { locale.language.languageCode == .chinese ? .cjk : .latin }
-    static let simplifiedChinese = Locale.Language(identifier: "zh-Hans")
+    public static let simplifiedChinese = Locale.Language(identifier: "zh-Hans")
 }
 
 // MARK: - Fonts
@@ -108,7 +108,7 @@ public enum HiScript: Sendable {
 /// Builds the role fonts: Geist with an explicit PingFang SC cascade of the same weight, scaled on the role's text style for a
 /// given Dynamic Type size. One cache keyed by (role, strong, mono, size).
 public enum HiFont {
-    private struct Key: Hashable { let role: HiType; let strong: Bool; let mono: Bool; let size: DynamicTypeSize; let fixed: Bool }
+    private struct Key: Hashable { let role: HiType; let strong: Bool; let mono: Bool; let size: DynamicTypeSize; let fixed: Bool; let oblique: Bool }
     /// UIFont is immutable; the lock guards the dictionary only.
     private final class Cache: @unchecked Sendable {
         private var map: [Key: UIFont] = [:]
@@ -135,9 +135,12 @@ public enum HiFont {
     }
 
     /// The UIKit font of a role. `mono`: Geist Mono at this role's size (inline code inside prose). `fixed`: never scales.
-    public static func ui(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false) -> UIFont {
+    /// `oblique`: Markdown emphasis only. Geist has no italic face and `.italic()` does nothing to a custom font, so the face is
+    /// slanted 12 degrees (Han text has no italic: the PingFang cascade stays upright).
+    public static func ui(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false,
+                          oblique: Bool = false) -> UIFont {
         HiDesign.bootstrap()
-        let key = Key(role: role, strong: strong, mono: mono, size: fixed ? .large : size, fixed: fixed)
+        let key = Key(role: role, strong: strong, mono: mono, size: fixed ? .large : size, fixed: fixed, oblique: oblique)
         if let f = cache.get(key) { return f }
         let points = fixed ? role.size : pointSize(role, at: size)
         let cascade = UIFontDescriptor(fontAttributes: [.name: HiType.cjkFace(strong: strong)])
@@ -147,13 +150,17 @@ public enum HiFont {
             font = mono || role.isMono ? .monospacedSystemFont(ofSize: points, weight: strong ? .medium : .regular)
                 : .systemFont(ofSize: points, weight: strong ? .medium : .regular)
         }
+        if oblique {
+            font = UIFont(descriptor: font.fontDescriptor.withMatrix(CGAffineTransform(a: 1, b: 0, c: 0.21, d: 1, tx: 0, ty: 0)), size: points)
+        }
         cache.set(key, font)
         return font
     }
 
     /// The SwiftUI font of a role at a Dynamic Type size (rebuilt by `.hiType` when the size changes).
-    public static func font(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false) -> Font {
-        Font(ui(role, strong: strong, mono: mono, size: size, fixed: fixed) as CTFont)
+    public static func font(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false,
+                            oblique: Bool = false) -> Font {
+        Font(ui(role, strong: strong, mono: mono, size: size, fixed: fixed, oblique: oblique) as CTFont)
     }
 
     /// Natural line height of the face that sets a string of `script` (PingFang 1.40 em for CJK, Geist 1.30 em otherwise).

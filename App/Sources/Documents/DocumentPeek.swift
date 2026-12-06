@@ -12,6 +12,7 @@ struct DocumentPeek: View {
 
     @State private var preview = ""
     @State private var rendered: RenderedMarkdown?
+    @State private var origin: MarkdownOrigin = .owner
     @State private var reading = false
     @State private var missing = false
     @State private var opening = false
@@ -33,6 +34,7 @@ struct DocumentPeek: View {
                 HiText(V4.docs("missing"), .caption)
             } else if reading, let rendered {
                 MarkdownBlocksView(doc: rendered.doc, inline: rendered.inline, bleed: 16)
+                    .environment(\.markdownMedia, MarkdownMediaContext(origin: origin, filesRoot: vault.filesDirectory))
                     .transition(.opacity)
                     .accessibilityIdentifier("doc.peek.reader")
             } else if !preview.isEmpty {
@@ -63,6 +65,7 @@ struct DocumentPeek: View {
     private func load() async {
         guard let ref = await DocumentRef.load(memoryID: memoryID, vault: vault) else { missing = true; return }
         let f = ref.format
+        origin = ref.origin
         preview = await Task.detached(priority: .userInitiated) { DocumentStore.preview(ref.content, format: f) }.value
         if f == .markdown { rendered = await RenderedMarkdown.make(ref.content) }
     }

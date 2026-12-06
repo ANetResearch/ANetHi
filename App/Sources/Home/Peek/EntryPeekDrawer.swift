@@ -59,7 +59,7 @@ struct EntryPeekDrawer: View {
             VStack(alignment: .leading, spacing: 8) {
                 HiText(title, StageMeasure.peekRole(title, size: dts)).stageBlock()
                 HiText(host, .caption)
-                if let summary, !summary.isEmpty { HiText(summary, .caption) }
+                if let summary, !summary.isEmpty { HiText(MarkdownPlain.text(summary), .caption) }
             }
         case .ask(let askID):
             if let snap = AskSnapshot.read(askID, session: session) {

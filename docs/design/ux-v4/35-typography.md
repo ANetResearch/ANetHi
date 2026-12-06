@@ -2,7 +2,7 @@
 
 Status: **approved and implemented**, 2026-12-06 (owner: "字号感不太统一……文字大小类型太多了，看得累得慌", taken as approval of section 7
 as written). **Implemented 2026-12-06** on branch `p8/type` (round 7, `36-round7.md` section "type"): `HiType` / `HiText` / `.hiType` /
-`HiFont` / `HiProse` in `HiDesign/Theme/Type.swift` and `ProseType.swift`, every audited usage mapped (section 5), caps copy in sentence
+`HiFont` in `HiDesign/Theme/Type.swift` (documents: the `MarkdownStyle` table in HiType roles), every audited usage mapped (section 5), caps copy in sentence
 case (en + zh-Hans), zh-Hans punctuation full-width (lint-copy), `scripts/lint-type.sh` (section 6.1). Deviations and open items are in
 `36-round7.md`. The text below is the spec as approved.
 

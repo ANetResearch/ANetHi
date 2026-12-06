@@ -54,6 +54,7 @@ struct DocumentScreen: View {
                 if let markdown {
                     ScrollView {
                         MarkdownBlocksView(doc: markdown.doc, inline: markdown.inline, bleed: 20)
+                            .environment(\.markdownMedia, MarkdownMediaContext(origin: ref.origin, filesRoot: vault?.filesDirectory))
                             .padding(.horizontal, 20)
                             .padding(.bottom, 48)
                             .frame(maxWidth: 680, alignment: .leading)

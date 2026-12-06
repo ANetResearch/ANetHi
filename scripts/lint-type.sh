@@ -2,9 +2,9 @@
 # Typography v2 rules (docs/design/ux-v4/35-typography.md section 6.1). Exit 1 = violations.
 #
 # One scale: six roles (`HiType`: display 28, title 22, body 17, callout 15, caption 13, meta 12), two weights, two inks. Text is set
-# with `HiText(...)`, `.hiType(...)`, `.hiProse(...)` or `HiFont.*`; nothing else names a face, a size, a weight, a tracking value or a
+# with `HiText(...)`, `.hiType(...)`, `.mdStyle(...)` (Markdown table) or `HiFont.*`; nothing else names a face, a size, a weight, a tracking value or a
 # line box. Scope: App/Sources, Shared, Extensions, Packages/HiDesign/Sources, except the token files (HiDesign/Theme/Type.swift,
-# ProseType.swift, Typography.swift) and the debug galleries (App/Sources/Debug/**, IconGallery.swift, SystemSurfacesGallery.swift).
+# Typography.swift) and the debug galleries (App/Sources/Debug/**, IconGallery.swift, SystemSurfacesGallery.swift).
 #
 # Fails on:
 #   raw faces and sizes     Font.custom(  .custom("  UIFont(name:  .system(size:  systemFont(ofSize  monospacedSystemFont  UIFont.preferredFont
@@ -23,7 +23,7 @@ ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 cd "$ROOT"
 
 DIRS=(App/Sources Shared Extensions Packages/HiDesign/Sources)
-EXCLUDE='(Packages/HiDesign/Sources/HiDesign/Theme/(Type|ProseType|Typography)\.swift|App/Sources/Debug/|App/Sources/IconGallery\.swift|App/Sources/SystemSurfacesGallery\.swift)'
+EXCLUDE='(Packages/HiDesign/Sources/HiDesign/Theme/(Type|Typography)\.swift|App/Sources/Debug/|App/Sources/IconGallery\.swift|App/Sources/SystemSurfacesGallery\.swift)'
 
 RULES=(
   'Font\.custom\(|\.custom\("~~raw face: use HiType (HiText / .hiType)'
