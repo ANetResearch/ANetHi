@@ -20,6 +20,8 @@ extension NoteSession {
     /// - task: the task starts with the transcript; the voice memory stays as its source, tagged "Task".
     /// - anything else (recall, chat, reply, app command): the answer is what stays; the voice memory moves to Recently deleted
     ///   (7 days), so a question leaves one thing behind, not two.
+    /// While Hi asks about a photo (round 6, photo), what is said is the answer: the photo goes with it and the voice memory is
+    /// moved to Recently deleted, since the answer is what stays.
     /// - the router could not do it (no agent, nothing to reply to, not saved): the voice memory stays, with the usual line.
     @discardableResult
     func routeDictation(_ text: String, voiceID: String) async -> IntentOutcome? {
@@ -29,10 +31,14 @@ extension NoteSession {
         guard let m = (try? store.vault.get(id: voiceID)) ?? nil, m.deletedAt == nil else { return nil }
         var ctx = contextInput(via: .voice)
         ctx.text = t
-        ctx.attachments = []
+        // Round 6 (photo): while Hi asks about a photo, what is said is the answer and goes with the photo (then the photo leaves the draft).
+        let photo = photoQuestion != nil
+        let files = photo ? attachments.map(\.value) : []
+        ctx.attachments = photo ? ctx.attachments : []
         stage.interacted = true
+        if photo { photosAnswered() }
         // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
-        let o = await router.sendSaid(SendInput(context: ctx, attachments: [], source: voiceID))
+        let o = await router.sendSaid(SendInput(context: ctx, attachments: files, source: photo ? nil : voiceID))
         // The router's receipt (with Change) replaces the hold-to-talk Undo: Change -> Keep is the way back.
         if voiceUndo?.id == voiceID { voiceUndo = nil; undoTask?.cancel() }
         if o.failed {
@@ -43,9 +49,18 @@ extension NoteSession {
                 case .answer, .noTarget: model.toaster.show(V4.home("intent.noreply"))
                 }
             }
+            if photo { photoSending = nil; refreshModeWord() }      // not done: the photo stays, and Hi asks again
             return o
         }
-        settleVoice(o, voiceID: voiceID)
+        if photo {                                           // the attachments went with the answer; words typed meanwhile stay
+            attachments = []
+            if trimmedDraft == V4.home("photo.remind.draft").trimmingCharacters(in: .whitespaces) { draft = "" }
+            photoSending = nil
+            refreshModeWord()
+            store.delete(voiceID)
+        } else {
+            settleVoice(o, voiceID: voiceID)
+        }
         store.refreshTail()
         AccessibilityNotification.Announcement(IntentCopy.line(for: o).map(V4.render) ?? nL("Saved")).post()
         try? await Task.sleep(for: .milliseconds(140))

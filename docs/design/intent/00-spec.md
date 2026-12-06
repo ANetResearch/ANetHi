@@ -42,7 +42,7 @@ Boundary rules for labelling (the generator, the gold set and reviewers all use 
 - "Remind me" always -> `remind`, even if long.
 - Asking Hi to explain or advise in the reply itself -> `chat`. Asking for an artifact (document, email, file, list saved somewhere, code change) -> `task`.
 - Short acknowledgements ("好", "ok", "thanks", "嗯") -> `reply` when the stage has something, `chat` otherwise.
-- With an image/video/screenshot and no text -> `note`. With text, the text decides; OCR/scene only disambiguate (error screenshot + "怎么办" -> `chat`; + "帮我修掉" -> `task`).
+- With an image/video/screenshot and no text -> `note` (the training label; it stays). In the app (round 6, §7.1) a photo or screenshot without words is never routed at all: Hi asks what to do, and only an explicit Keep keeps it. Video, audio, files and links without words are still kept. With text, the text decides; OCR/scene only disambiguate (error screenshot + "怎么办" -> `chat`; + "帮我修掉" -> `task`).
 - Voice transcripts (via=voice) are often notes or reminders; same rules, no punctuation, fillers ("嗯 那个 就是").
 
 ## 3. Secondary heads
@@ -141,6 +141,28 @@ Targets: package ≤ 130 MB (int8, ANE friendly) or ≤ 80 MB (int4, GPU/CPU); g
 - Scene: `ClassifyImageRequest` top labels mapped to the section 4 scene vocabulary through a fixed table, plus OCR heuristics: `code` (≥ 3 lines with code punctuation), `error` (error / exception / failed / 错误 / 失败 / 异常 / traceback), `chat` (≥ 3 short lines with times or names: message screenshots).
 - Video: sample up to 6 keyframes (first, last, evenly spaced, skip near-duplicates by OCR text), OCR each, join unique lines, first 160 scalars.
 - Budget: ≤ 400 ms per image on A15; video ≤ 1.5 s total; runs when the attachment is added (not at send), result cached on the attachment.
+- Images also read (round 6, same pass, in parallel, all on device): barcodes / QR codes (`DetectBarcodesRequest`, payloads, at most 3), a document outline (`DetectDocumentSegmentationRequest`, confidence ≥ 0.6, ≥ 15 % of the frame), and faces **as a count only** (`DetectFaceRectanglesRequest`; never landmarks, never identified, nothing stored). `MediaSignals.codes / faces / document`. Barcode payloads go into the text media context (`code: …`); faces and the outline do not.
+
+### 7.1 A photo without words: Hi asks (round 6, owner item 3)
+
+The owner took a photo and Hi "just kept it without understanding". Now:
+
+1. A photo or screenshot in the draft with no words (`PhotoQuestion.asks`) is not sendable: the primary button is the mic, the mode word steps back. Nothing is routed, so nothing is silently kept.
+2. As soon as it is understood (the analysis above, ≤ 1.5 s after it is attached) the Stage asks one question, "What should I do with this?" / "这张要做什么？" (a `StageNotice` of kind `question`), with at most one short line of what was seen above it and 2-3 answers under it (`PhotoQuestion.suggestions`, pure, `PhotoQuestionTests`):
+
+| found (first match wins) | seen line | answers |
+|---|---|---|
+| an http(s) link: a QR / barcode payload, or text that is only a link | A link · host | Open the link · Keep it · Ask about it |
+| a receipt (OCR heuristic or label), or a photographed document (outline or label, with text) | A receipt / A document | Keep as a document · Ask about it · Remind me |
+| text: a screenshot with any line; a photo with 2 lines (≥ 8 letters) or ≥ 12 letters; a non-link barcode | “first line” | Keep the text · Ask about it · Remind me |
+| nothing of the above | N people / Food / A place / An object / nothing | Keep it · Ask about it |
+
+   Only http and https links are ever opened (a QR code can carry `tel:`, app schemes or Wi-Fi keys; those are text). A screenshot is never "a document" (its frame is a page), but a receipt screenshot is a receipt.
+3. Answers. Keep it / Keep the text / Keep as a document / Open the link send at once through the router with a hand-picked Keep (Trace, Change and undo as for any send): the photo, plus the recognised text (Keep the text) or the link (Open the link, which also opens it); Keep as a document adds a Receipt / Document tag. Ask about it opens the keyboard with Chat chosen (`router.preset`, not a correction); Remind me writes "Remind me" in the composer with Remind chosen, for the owner to say when.
+4. Any other answer, typed or spoken, goes through the router with the photo attached (its OCR, scene and codes as context, never the raw image). While the question stands, what is said with the mic is the answer (`routeDictation` sends it with the photo; one utterance leaves one thing).
+5. The question stays while its photo is in the draft (through typing; if a recording or an approval takes the Stage it waits behind them) and leaves when the photo is sent, answered or removed. Words typed before the photo was understood decide as before (no question).
+6. Leaving the app with the question unanswered keeps the photo (with any words typed) inside a background task, and on return Hi says so once: "Kept the photo you left" / "你留下的照片已记下".
+7. No cloud vision: nothing about the image leaves the phone except the text context a chosen answer sends, as before.
 
 ## 8. Decision policy and actions
 
@@ -319,3 +341,10 @@ Found by running the phase-2 code end to end in the simulator (screenshots `arti
 6. **Policy: a guess never lands on an unparseable app command** (adds to §8.2 step 3). App's action is the deterministic parser; when the top mode is below its threshold, `app` is a guess candidate only if `AppCommandParser.parse(text)` matches. Measured case: document screenshot + "save this" = task 0.49 / app 0.35, which became a chat answer and kept nothing; now Keep. App at or above its threshold is unchanged (no parse = "Not an app command · answering").
 7. **Copy.** Reminder line said like speech ("Reminder tomorrow at 8:00 AM" / "明天 8:00 提醒你"; today / tomorrow / weekday within 6 days / date). Chat Trace line "Just chatting" / "只是聊聊" (it outlives the stream and a later Keep, so it no longer says "Answering · not saved"). Task Trace line "Task started on this phone" / "已在本机开始任务".
 8. **Trace glyphs.** `LucideIcon.all` is keyed by Swift names; the Trace looked glyphs up by Lucide name, so every multi-word glyph (chat, task, voice, screenshot, approval) showed the pen. Lookup is now by Lucide name (`TraceGlyphIcon.icon(_:)`).
+
+### 2026-12-06 · PHOTO (branch p6/photo) · a photo without words asks (spec 2, 7, 7.1)
+
+- §2 rule "image without text -> note" stays the label; the app no longer routes such a draft (§7.1). `NoteSession.canSend` is false for it (`awaitsWords`), `prepareSend` and the voice path mark the photos answered (`photosAnswered`) so the question is not asked twice.
+- `MediaSignals` gained `codes`, `faces`, `document` (defaults keep old call sites); `isEmpty` counts codes. `IntentRouter.mediaContext` adds `code: <payload>` lines.
+- `StageNotice.Kind.question` (HiCore): a generic question occupant, rendered by `QuestionStage` (detail above the title, answers as wrapping outline pills, ids `photo.<suggestion>`, container `stage.question`). Actions are `photo:<suggestion>` handled by `StageDriver.answerPhoto`. `StageDriver.apply` and `stage` are internal now (the question's sync lives in `NoteSession+PhotoQuestion.swift`).
+- UI tests: `testImageWithoutWordsDefaultsToKeep` is replaced by `testImageWithoutWordsAsksWhatToDo`; `testPhotoQuestionFollowsWhatWasFound` (fixtures `App/UITests/Fixtures/photo-*`, debug `-HiAttachFile <path>` / `-HiAttachShot 1`), `testTypedAnswerGoesWithThePhoto`, `testLeavingWithoutAnsweringKeepsThePhoto`.

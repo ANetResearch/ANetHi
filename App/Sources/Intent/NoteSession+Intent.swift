@@ -27,6 +27,7 @@ extension NoteSession {
 
     /// 输入或附件或 Stage 变了：250 ms 后更新模式词（第一次立刻用规则给一个）。草稿清空（且没有附件）= 手选失效。
     func refreshModeWord() {
+        updatePhotoQuestion()
         if trimmedDraft.isEmpty && attachments.isEmpty { router.inputCleared() }
         router.refreshSoon { [weak self] in self?.contextInput() ?? ContextInput() }
     }
@@ -102,6 +103,7 @@ extension NoteSession {
         if let choice { router.choose(choice, for: contextInput()) }
         let input = SendInput(context: contextInput(), attachments: attachments.map(\.value))
         let mode = router.peek(input.context).resolved.mode
+        photosAnswered()
         return PreparedSend(input: input, attachments: attachments, mode: mode, text: trimmedDraft, manual: router.manual)
     }
 

@@ -60,6 +60,12 @@ final class NoteSession {
     @ObservationIgnored var analysisTasks: [String: Task<Void, Never>] = [:]
     /// 分析完成的信号（键 = 附件 id）：发送清空输入后，仍能按 id 取到。
     @ObservationIgnored var mediaCache: [String: MediaSignals] = [:]
+    /// The question about a photo sent without words (round 6, `NoteSession+PhotoQuestion`); the Stage shows it.
+    var photoQuestion: PhotoAsk?
+    /// The photos a send is taking right now (see `photosAnswered`).
+    @ObservationIgnored var photoSending: String?
+    /// A photo left unanswered was kept when the app went to the background: say so once when it comes back.
+    @ObservationIgnored var photoKeptWhileAway = false
 
     init(model: AppModel, store: NoteStore? = nil, isFixture: Bool = false) {
         self.model = model
@@ -222,12 +228,13 @@ final class NoteSession {
     var blurRequest = 0
 
     var trimmedDraft: String { draft.trimmingCharacters(in: .whitespacesAndNewlines) }
-    var canSend: Bool { !trimmedDraft.isEmpty || !attachments.isEmpty }
+    /// A photo without words is not sent: Hi asks about it (`awaitsWords`, round 6).
+    var canSend: Bool { !trimmedDraft.isEmpty || (!attachments.isEmpty && !awaitsWords) }
     var attachLimitReached: Bool { attachments.count >= NoteStore.maxAttachments }
 
     func requestFocus() { focusRequest += 1 }
     func dismissKeyboard() { blurRequest += 1 }
-    func clearDraft() { draft = ""; attachments = [] }
+    func clearDraft() { draft = ""; attachments = []; photoQuestion = nil; photoSending = nil }
 
     func addAttachment(_ a: PendingAttachment) {
         guard attachments.count < NoteStore.maxAttachments else { return }
@@ -473,8 +480,9 @@ final class NoteSession {
     /// 场景切换（`HiRootView` 转发）：进后台记时间；回前台时按离开时长评估问候。
     func sceneChanged(_ phase: ScenePhase) {
         switch phase {
-        case .background: backgroundedAt = now
+        case .background: backgroundedAt = now; photoQuestionLeaving()
         case .active:
+            photoQuestionReturned()
             guard isLoaded, let at = backgroundedAt else { return }
             backgroundedAt = nil
             evaluateGreeting(trigger: .foreground(awayFor: now.timeIntervalSince(at)))

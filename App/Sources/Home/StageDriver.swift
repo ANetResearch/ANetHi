@@ -11,7 +11,7 @@ import UIKit
 @MainActor
 final class StageDriver {
     unowned let session: NoteSession
-    private var stage: StageState { session.stage }
+    var stage: StageState { session.stage }
 
     private var started = false
     private var observing = false
@@ -30,6 +30,8 @@ final class StageDriver {
     private var shownRunID: String?
     private var shownChatID: String?
     private var busyChats: Set<String> = []
+    /// The photo question last put on the Stage (`syncPhotoQuestion`, round 6).
+    private var shownPhotoQuestion: PhotoAsk?
 
     init(session: NoteSession) { self.session = session }
 
@@ -72,6 +74,7 @@ final class StageDriver {
             _ = stage.requestedOccupant
             _ = stage.requestedAskID
             _ = stage.stoppedAsks
+            _ = session.photoQuestion
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -92,6 +95,7 @@ final class StageDriver {
         syncChat()
         syncTasks()
         syncNotices()
+        syncPhotoQuestion(shown: &shownPhotoQuestion)
         // 问候在 `session.start()` 里评估，可能晚于这里的首次同步：Stage 还没被碰过时，问候到了就上台（否则首次打开的 Home 一片空白）。
         if initial || (!stage.interacted && stage.occupant == .none) { syncGreeting() }
         else if session.greeting == nil, case .greeting = stage.occupant { apply(.userSent) }
@@ -99,7 +103,7 @@ final class StageDriver {
         updateScale()
     }
 
-    private func apply(_ event: StageEvent) {
+    func apply(_ event: StageEvent) {
         let d = StageArbiter.resolve(current: stage.occupant, waiting: stage.waiting, event: event)
         if d.occupant != stage.occupant { stage.occupant = d.occupant }
         if d.waiting != stage.waiting { stage.waiting = d.waiting }
