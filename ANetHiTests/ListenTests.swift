@@ -1,6 +1,8 @@
 import Foundation
 import HiCore
+import HiIntent
 import Testing
+import UserNotifications
 @testable import ANetHi
 
 /// "Ask Hi" plumbing (round 5, docs/design/ux-v4/32-round5.md, voice). The capture itself runs in VoiceUITests on the simulator.
@@ -68,5 +70,89 @@ import Testing
         #expect(shown == 1)
         c.denied()
         #expect(shown == 2)
+    }
+
+    // MARK: round 6
+
+    /// A Home mic recording is followed from its start: once the transcript is in, the words go to the router (`deliver`), and the
+    /// Trace says "Understanding…" until the router has decided.
+    @MainActor @Test func aHomeRecordingIsRoutedOnceTranscribed() async throws {
+        let c = ListenCapture(model: nil)
+        var got: [(String, String)] = []
+        c.deliver = { t, id in got.append((t, id)) }
+        c.follow("mem_a")
+        var item = MemoryItem(id: "mem_a", kind: .voice, entry: .hiInput, status: .processing)
+        c.voiceFinished(item)                  // saved, not transcribed yet
+        #expect(c.isFollowing("mem_a") && got.isEmpty)
+        item.userText = "30s后提醒我一下"
+        item.status = .captured
+        c.voiceFinished(item)
+        try await Task.sleep(for: .milliseconds(100))
+        #expect(got.count == 1 && got.first?.0 == "30s后提醒我一下" && got.first?.1 == "mem_a")
+        #expect(!c.isFollowing("mem_a"))
+        c.voiceFinished(item)                  // a later retry of the transcription is not routed again
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(got.count == 1)
+    }
+
+    /// Discarded / undone before it was understood, or nothing was heard: nothing is routed, and the Trace lets go of it.
+    @MainActor @Test func aDiscardedOrSilentRecordingIsNotRouted() async throws {
+        let c = ListenCapture(model: nil)
+        var got = 0
+        c.deliver = { _, _ in got += 1 }
+        c.follow("mem_b")
+        c.voiceFinished(MemoryItem(id: "mem_b", kind: .voice, entry: .hiInput, status: .processing))
+        c.unfollow("mem_b")
+        c.voiceFinished(MemoryItem(id: "mem_b", kind: .voice, entry: .hiInput, userText: "buy milk", status: .captured))
+        c.follow("mem_c")
+        c.voiceFinished(MemoryItem(id: "mem_c", kind: .voice, entry: .hiInput, status: .processing))
+        c.voiceFinished(MemoryItem(id: "mem_c", kind: .voice, entry: .hiInput, status: .ready))      // silence: no words
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(got == 0 && !c.isFollowing("mem_b") && !c.isFollowing("mem_c"))
+    }
+
+    /// A recording that is not followed (a "Record with Hi" control capture, a recovered orphan) stays a voice memory.
+    @MainActor @Test func anUnfollowedRecordingIsNotRouted() async throws {
+        let c = ListenCapture(model: nil)
+        var got = 0
+        c.deliver = { _, _ in got += 1 }
+        c.voiceFinished(MemoryItem(id: "mem_d", kind: .voice, entry: .control, userText: "call mom", status: .captured))
+        try await Task.sleep(for: .milliseconds(50))
+        #expect(got == 0)
+    }
+
+    /// The Action Button diagnostic: codes read as their four characters, and it survives a relaunch (UserDefaults).
+    @Test func actionButtonDiagnostic() throws {
+        #expect(ActionButtonDiagnostic.describe(code: 561015905) == "561015905 '!pla'")
+        #expect(ActionButtonDiagnostic.describe(code: 561145187) == "561145187 '!rec'")
+        #expect(ActionButtonDiagnostic.describe(code: -50) == "-50")
+        let d = try #require(UserDefaults(suiteName: "diag-\(UUID())"))
+        var x = ActionButtonDiagnostic(at: Date(timeIntervalSince1970: 1_800_000_000), path: .backgroundFailed, fromControl: true, appState: 2, locked: true)
+        x.sessionStep = "active"; x.sessionCode = 561015905; x.liveActivity = "started"
+        x.save(d)
+        #expect(ActionButtonDiagnostic.load(d) == x)
+    }
+
+    /// "30s后提醒我" rings 30 s after it was said: a time-interval notification counted from the scheduling moment; a clock time
+    /// stays a calendar match (it follows the wall clock).
+    @Test func shortRemindersAreTimeIntervals() throws {
+        let now = Date(timeIntervalSince1970: 1_800_000_007)
+        let rel = ReminderDue(date: now.addingTimeInterval(30), whenKey: "", hasTimeOfDay: true, isDeadline: false, after: 30)
+        let t = try #require(SystemReminderScheduler.trigger(for: rel, now: now.addingTimeInterval(4)) as? UNTimeIntervalNotificationTrigger)
+        #expect(t.timeInterval == 26)              // the permission prompt took 4 s: it still rings 30 s after the words
+        let late = try #require(SystemReminderScheduler.trigger(for: rel, now: now.addingTimeInterval(40)) as? UNTimeIntervalNotificationTrigger)
+        #expect(late.timeInterval == 1)
+        let abs = ReminderDue(date: now.addingTimeInterval(3600), whenKey: "", hasTimeOfDay: true, isDeadline: false)
+        #expect(SystemReminderScheduler.trigger(for: abs, now: now) is UNCalendarNotificationTrigger)
+    }
+
+    /// The receipt says a short duration as said, and a clock time from an hour and a half up.
+    @Test func receiptDurations() {
+        #expect(IntentCopy.duration(0.2) == nil)
+        #expect(IntentCopy.duration(30)?.contains("30") == true)
+        #expect(IntentCopy.duration(90)?.contains("30") == true)
+        #expect(IntentCopy.duration(300)?.contains("5") == true)
+        #expect(IntentCopy.duration(3600) != nil)
+        #expect(IntentCopy.duration(5400) == nil)
     }
 }

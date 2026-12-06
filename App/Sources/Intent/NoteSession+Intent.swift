@@ -165,7 +165,11 @@ extension NoteSession {
     func changeMode(to c: ModeChoice) {
         HiHaptics.selection()
         Task { [weak self] in
-            guard let self, let o = await router.change(to: c) else { return }
+            guard let self else { return }
+            // Change on something said: its voice memory is settled again for the new mode (kept, tagged, or set aside).
+            let voice = lastVoiceSend.flatMap { router.outcome?.id == $0.outcome ? $0.voiceID : nil }
+            guard let o = await router.change(to: c) else { return }
+            if let voice, !o.failed { settleVoice(o, voiceID: voice) }
             if o.failed, case .failed(let reason) = o.kind, reason == .noAgent { model.toaster.show(V4.home(computerPaired ? "run.unavailable" : "intent.noagent")) }
             AccessibilityNotification.Announcement(IntentCopy.line(for: o).map(V4.render) ?? "").post()
             try? await Task.sleep(for: .milliseconds(140))
@@ -247,12 +251,26 @@ final class SessionIntentEnvironment: IntentEnvironment {
         } else {
             tag = V4.home("intent.todo.tag")
         }
-        _ = s.store.annotate(id, kind: .entity, text: tag)
+        s.todoTags[id] = s.store.annotate(id, kind: .entity, text: tag)
     }
 
     func scheduleReminder(id: String, text: String, due: ReminderDue) async -> ReminderSchedule {
         guard let s = session else { return .failed }
-        return await s.reminders.schedule(id: id, text: text, at: due.date)
+        return await s.reminders.schedule(id: id, text: text, due: due, alarm: ReminderTime.asksForAlarm(text))
+    }
+
+    /// Round 6: the voice memory the words came from is the note (audio + transcript, saved before it was understood).
+    /// Set aside by an earlier routing of the same words (Change from a question back to Keep): it comes back from Recently deleted.
+    func keepSaid(_ source: String, text: String) async -> String? {
+        guard let s = session, let m = (try? s.store.vault.get(id: source)) ?? nil else { return nil }
+        if m.deletedAt != nil { s.store.undoDelete(source) }
+        return m.id
+    }
+
+    /// Undo Keep / Remind on a voice memory: it stays (the recording); the to-do mark goes.
+    func unkeepSaid(_ id: String) {
+        guard let s = session else { return }
+        if let tag = s.todoTags.removeValue(forKey: id) { s.store.dismissAnnotation(tag) }
     }
 
     func cancelReminder(id: String) { session?.reminders.cancel(id: id) }

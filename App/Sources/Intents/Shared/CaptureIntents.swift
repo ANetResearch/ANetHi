@@ -52,18 +52,27 @@ struct StopVoiceCaptureIntent: LiveActivityIntent {
     }
 }
 
-/// "Ask Hi / 问 Hi" (doc 20 section 3; round 5): the Action Button's entry, also the Control, Back Tap (through Shortcuts) and
-/// Siri. Opens Hi straight into listening: the app comes to the front (Face ID first when locked: starting the mic from the Lock
-/// Screen is not available to third-party apps) and the microphone starts in `perform`, before Home has drawn. Run again while
-/// listening (the second press) = end it. What was said goes through the normal router.
-struct ListenIntent: AppIntent {
+/// "Ask Hi / 问 Hi" (doc 20 section 3; rounds 5 and 6): the Action Button's entry, also the Control, Back Tap (through Shortcuts) and
+/// Siri. One press = listening; a second press ends it. What was said goes through the normal router.
+///
+/// Round 6 (owner item 7: "wake the app from the LOCKED screen and start recording"): an `AudioRecordingIntent` that may run in the
+/// background (`.background` + `.foreground(.dynamic)`, allowed while locked). `AskHiPress.run`:
+/// - Hi in front: listen there (as in round 5).
+/// - Not in front, phone locked: start recording now, without Face ID (the recording Live Activity first, then the audio session,
+///   from inside the intent). If audio flows, Hi comes forward once the phone is unlocked and Home adopts the running capture.
+///   If the system refuses (Apple DTS, forum 856176: background recording is disabled outside CallKit / PushToTalk; `setActive`
+///   fails with 561015905), Hi is opened (Face ID) and listens in front, as before.
+/// - Not in front, phone unlocked: Hi is opened at once and listens in front.
+/// Every such press is written to the Action Button diagnostic (Settings > Developer in Debug builds).
+struct ListenIntent: AudioRecordingIntent {
     static let title: LocalizedStringResource = "Ask Hi"
     static let description = IntentDescription("Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking.")
-    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        if let listen = HiRuntime.shared.listen { await listen(false) } else { HiRuntime.shared.pendingRoute = "listen" }
+        try await AskHiPress.run(self, fromControl: false)
         return .result()
     }
 }
@@ -71,16 +80,50 @@ struct ListenIntent: AppIntent {
 /// The same "Ask Hi", run by the Ask Hi control (`AskHiControl`: Settings > Action Button > Controls, or Control Center). Its own
 /// type only so that Hi knows the press came from the control: Settings' Action Button row turns to "Control reached Hi" only
 /// then, not after a Siri or Back Tap run (round 5 review). Not listed in Shortcuts (`ListenIntent` is the one to use there).
-struct AskHiControlIntent: AppIntent {
+struct AskHiControlIntent: AudioRecordingIntent {
     static let title: LocalizedStringResource = "Ask Hi"
     static let description = IntentDescription("Open ANet Hi and start listening. Press again to finish; Hi also stops when you stop talking.")
-    static var supportedModes: IntentModes { .foreground(.immediate) }
+    static var supportedModes: IntentModes { [.background, .foreground(.dynamic)] }
+    static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
     static var isDiscoverable: Bool { false }
 
     @MainActor
     func perform() async throws -> some IntentResult {
-        if let listen = HiRuntime.shared.listen { await listen(true) } else { HiRuntime.shared.pendingRoute = "listen.control" }
+        try await AskHiPress.run(self, fromControl: true)
         return .result()
+    }
+}
+
+/// One Ask Hi press, wherever it runs (see `ListenIntent`).
+@MainActor
+enum AskHiPress {
+    static func run(_ intent: some AppIntent, fromControl: Bool) async throws {
+        let rt = HiRuntime.shared
+        let inFront = intent.systemContext.currentMode == .foreground
+        guard let listen = rt.listen, let background = rt.listenInBackground else {
+            // Not Hi's own process (the widget extension ran it) or Hi's hooks are not installed: open Hi; it listens on arrival
+            // (`pendingRoute` in this process, the App Group request across processes).
+            rt.pendingRoute = fromControl ? "listen.control" : "listen"
+            HiShared.requestListen(fromControl: fromControl)
+            if !inFront { try await intent.continueInForeground(nil, alwaysConfirm: false) }
+            return
+        }
+        if inFront { await listen(fromControl); return }
+        switch await background(fromControl) {
+        case .ended:
+            return
+        case .recording:
+            // Already recording on the Lock Screen: bring Hi forward when the phone is unlocked (Face ID as it is raised). Not
+            // unlocked: the recording goes on and ends by itself; what was said is routed when Hi is next in front.
+            do { try await intent.continueInForeground(nil, alwaysConfirm: false) } catch { rt.listenForegroundFailed?(String(describing: error)) }
+        case .openApp:
+            do { try await intent.continueInForeground(nil, alwaysConfirm: false) } catch {
+                // Not unlocked (or refused): nothing was recorded, nothing to say; the press simply did not open Hi.
+                rt.listenForegroundFailed?(String(describing: error))
+                return
+            }
+            await listen(fromControl)
+        }
     }
 }
 

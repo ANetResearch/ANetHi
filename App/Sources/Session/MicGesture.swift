@@ -121,6 +121,8 @@ extension NoteSession {
             defer { self.voiceStartPending = false }
             do {
                 try await self.model.voice.start(entry: .hiInput, vault: self.store.vault, locked: locked)
+                // Round 6: what is said into the Home mic goes through the router like typed text once transcribed.
+                if let id = self.model.voice.currentID { self.model.listen.follow(id) }
                 self.store.refreshTail()
                 self.requestScroll("bottom", anchor: .bottom, animated: true)
             } catch {
@@ -139,7 +141,7 @@ extension NoteSession {
             let id = self.model.voice.currentID
             await self.model.voice.stop()
             self.store.refreshTail()
-            AccessibilityNotification.Announcement(nL("Saved")).post()
+            if let id, !self.model.listen.isFollowing(id) { AccessibilityNotification.Announcement(nL("Saved")).post() }
             if offerUndo, let id {
                 let u = VoiceUndo(id: id, expiresAt: self.now.addingTimeInterval(HiNote.undoSeconds))
                 self.voiceUndo = u
@@ -159,8 +161,8 @@ extension NoteSession {
         Task { [weak self] in
             guard let self else { return }
             await self.startTask?.value       // 先等启动完成：启动中按丢弃时 id 此刻才有
-            self.model.listen.abandon()       // an "Ask Hi" capture thrown away: nothing is routed
             let id = self.model.voice.currentID
+            self.model.listen.abandon(id)     // thrown away (an Ask Hi capture or a Home recording): nothing is routed
             self.discardedVoiceID = id
             await self.model.voice.stop()
             guard let id else { self.store.refreshTail(); return }      // 还没开始录就丢弃：没有可撤销的东西，静默
@@ -180,6 +182,7 @@ extension NoteSession {
         guard let u = voiceUndo else { return }
         voiceUndo = nil
         undoTask?.cancel()
+        model.listen.unfollow(u.id)          // undone before it was understood: nothing is routed
         store.delete(u.id)
     }
 

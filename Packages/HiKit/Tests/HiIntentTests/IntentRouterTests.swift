@@ -59,6 +59,8 @@ private final class FakeEnv: IntentEnvironment {
     func markTodo(_ id: String, text: String, due: ReminderDue?) { calls.append("markTodo:\(id)"); todo.append((id, due)) }
     func scheduleReminder(id: String, text: String, due: ReminderDue) async -> ReminderSchedule { calls.append("schedule:\(id)"); return reminderResult }
     func cancelReminder(id: String) { calls.append("cancelReminder:\(id)") }
+    func keepSaid(_ source: String, text: String) async -> String? { calls.append("keepSaid:\(source)"); return keepResult == nil ? nil : source }
+    func unkeepSaid(_ id: String) { calls.append("unkeepSaid:\(id)") }
     func recall(_ question: String, context: String?) async -> String? { calls.append("recall:\(question)"); recallContexts.append(context); return recallResult }
     func chat(_ message: String, context: String?) async -> String? { calls.append("chat:\(message)"); chatContexts.append(context); return chatResult }
     func cancelAnswer(_ id: String) { calls.append("cancelAnswer:\(id)") }
@@ -232,6 +234,53 @@ private func input(_ text: String, env: FakeEnv, stage: StageSnapshot = .empty, 
         #expect(r.manual?.mode == .chat && r.shown?.mode == .chat && r.shown?.isManual == true)
         let typed = await r.send(draft)
         #expect(typed.mode == .chat && typed.isManual)
+    }
+
+    // MARK: something said (round 6: the voice memory is what is kept)
+
+    @Test func somethingSaidIsKeptInItsOwnMemoryAndChangeLeavesItThere() async {
+        let (r, env, _) = make([.note: 0.9, .chat: 0.1])
+        var said = input("停车在B2-35", env: env)
+        said.source = "mem_voice"
+        let o = await r.sendSaid(said)
+        #expect(o.kind == .kept && o.noteID == "mem_voice" && o.undoable)
+        #expect(env.calls == ["keepSaid:mem_voice"])          // nothing written again: the recording is the note
+        let c = await r.change(to: ModeChoice(mode: .chat))
+        #expect(c?.mode == .chat)
+        #expect(env.calls.contains("unkeepSaid:mem_voice") && !env.calls.contains("deleteKept:mem_voice"))
+    }
+
+    @Test func saidReminderInThirtySecondsUsesTheVoiceMemoryAndKeepsTheDuration() async {
+        let (r, env, _) = make([.remind: 0.9, .note: 0.1])
+        var said = input("30s后提醒我一下", env: env)
+        said.source = "mem_voice"
+        let o = await r.sendSaid(said)
+        guard case .todo(.scheduled(let d)) = o.kind else { Issue.record("kind \(o.kind)"); return }
+        #expect(d.timeIntervalSince(env.now) == 30)
+        #expect(o.reminderAfter == 30 && o.noteID == "mem_voice")
+        #expect(env.calls == ["keepSaid:mem_voice", "markTodo:mem_voice", "schedule:mem_voice"])
+        _ = await r.change(to: ModeChoice(mode: .note))
+        #expect(env.calls.contains("cancelReminder:mem_voice") && env.calls.contains("unkeepSaid:mem_voice"))
+        #expect(!env.calls.contains("deleteKept:mem_voice"))
+    }
+
+    @Test func typedReminderHasNoSourceAndDeletesOnUndo() async {
+        let (r, env, _) = make([.remind: 0.9, .note: 0.1])
+        let o = await r.send(input("remind me in 5 min", env: env))
+        #expect(o.reminderAfter == 300)
+        _ = await r.change(to: ModeChoice(mode: .note))
+        #expect(env.calls.contains("deleteKept:mem_1") && !env.calls.contains { $0.hasPrefix("unkeepSaid") })
+    }
+
+    @Test func alarmStatesAreReported() async {
+        let (r, env, _) = make([.remind: 0.9, .note: 0.1])
+        env.reminderResult = .alarm
+        let o = await r.send(input("一分钟后叫醒我", env: env))
+        guard case .todo(.alarm(let d)) = o.kind else { Issue.record("kind \(o.kind)"); return }
+        #expect(d.timeIntervalSince(env.now) == 60)
+        env.reminderResult = .alarmOff
+        let o2 = await r.send(input("set an alarm in 30 seconds", env: env))
+        guard case .todo(.alarmOff) = o2.kind else { Issue.record("kind \(o2.kind)"); return }
     }
 
     @Test func presetSetsTheModeWithoutACorrection() async {

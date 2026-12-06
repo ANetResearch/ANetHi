@@ -575,7 +575,33 @@ struct AppSettingsPage: View {
                 }
                 .accessibilityIdentifier("settings.dev.considerLastNote")
             }
+            ShSeparator()
+            actionButtonDiagnostic
         }
+    }
+
+    /// Round 6: what the last Ask Hi press that arrived while Hi was not in front did (the Action Button on the Lock Screen):
+    /// the path taken, the audio session's answer, the Live Activity request, and the time to the first audio buffer.
+    @ViewBuilder private var actionButtonDiagnostic: some View {
+        let _ = rev
+        let d = ActionButtonDiagnostic.load()
+        ShTable(columns: [ShTableColumn(title: V4.pages("dev.action")), ShTableColumn(title: V4.pages("table.value"), alignment: .trailing, mono: true)]) {
+            if let d {
+                ShTableRow([V4.pages("dev.action.at"), d.at.formatted(.dateTime.hour().minute().second().locale(.hi))])
+                ShTableRow([V4.pages("dev.action.path"), d.path.rawValue])
+                ShTableRow([V4.pages("dev.action.state"), "app=\(d.appState) locked=\(d.locked ? 1 : 0) control=\(d.fromControl ? 1 : 0)"])
+                ShTableRow([V4.pages("dev.action.session"), d.sessionCode.map { "\(d.sessionStep ?? "") " + ActionButtonDiagnostic.describe(code: $0) } ?? (d.sessionStep ?? "ok")])
+                ShTableRow([V4.pages("dev.action.activity"), d.liveActivity ?? "–"])
+                ShTableRow([V4.pages("dev.action.audio"), d.firstAudioMs.map { "\($0) ms" } ?? "–"])
+                ShTableRow([V4.pages("dev.action.front"), d.foregroundMs.map { "\($0) ms" } ?? (d.foregroundError ?? "–")])
+            } else {
+                ShTableRow([V4.pages("dev.action.none"), "–"])
+            }
+        }
+        .accessibilityIdentifier("settings.dev.actionButton")
+        SettingsSwitch(label: V4.pages("dev.action.force"), description: V4.pages("dev.action.force.d"),
+                       isOn: Binding(get: { UserDefaults.standard.bool(forKey: "hi.debug.forceBackgroundListen") },
+                                     set: { UserDefaults.standard.set($0, forKey: "hi.debug.forceBackgroundListen"); rev += 1 }))
     }
     #endif
 }

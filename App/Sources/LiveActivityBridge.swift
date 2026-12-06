@@ -30,15 +30,27 @@ final class LiveActivityBridge {
 
     // MARK: 录音
 
-    func recordingStarted(at start: Date) {
+    /// The recording Live Activity is up (requested by an earlier step of the same start, e.g. the Action Button's).
+    var isRecordingActivityUp: Bool { recording != nil }
+
+    /// Returns what happened, for the Action Button diagnostic: "started", "already", "disabled" or the request's error.
+    @discardableResult
+    func recordingStarted(at start: Date) -> String {
         HiShared.recordingSince = start
         ControlCenter.shared.reloadControls(ofKind: HiShared.recordKind)
-        guard recording == nil, enabled else { return }
+        guard recording == nil else { return "already" }
+        guard enabled else { return "disabled" }
         let st = CaptureActivityAttributes.ContentState(startedAt: start)
         recordingState = st
         lastTranscript = ""
         recordingStale = start.addingTimeInterval(Self.recordingStaleAfter)
-        recording = try? Activity.request(attributes: .init(mode: .voice), content: .init(state: st, staleDate: recordingStale))
+        do {
+            recording = try Activity.request(attributes: .init(mode: .voice), content: .init(state: st, staleDate: recordingStale))
+            return "started"
+        } catch {
+            laLog.error("recording activity not started: \(error.localizedDescription, privacy: .public)")
+            return "error: " + String(describing: error).prefix(80)
+        }
     }
 
     /// 兜底：录音被杀 / 崩溃后锁屏上的计时不能一直走。到点系统把它标为过期。

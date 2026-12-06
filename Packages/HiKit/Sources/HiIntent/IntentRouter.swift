@@ -19,6 +19,10 @@ public typealias UndoAction = @MainActor () async -> Bool
 /// 提醒通知的结果（`remind` 找到时间时才会调用）。
 public enum ReminderSchedule: Sendable, Equatable {
     case scheduled
+    /// The words asked for an alarm (`ReminderTime.asksForAlarm`) and an alarm is set (AlarmKit): it rings like the Clock app's.
+    case alarm
+    /// An alarm was asked for but Hi may not set alarms (denied in Settings): a notification is set instead. Said honestly.
+    case alarmOff
     /// 用户没有允许通知：待办照样记下，只是不会响。要如实说。
     case denied
     case failed
@@ -48,6 +52,12 @@ public protocol IntentEnvironment: AnyObject {
     func markTodo(_ id: String, text: String, due: ReminderDue?)
     func scheduleReminder(id: String, text: String, due: ReminderDue) async -> ReminderSchedule
     func cancelReminder(id: String)
+    /// Keep something said that is already saved (round 6: a voice memory holds the recording and its transcript): it is the note,
+    /// so nothing is written again. Returns its id; nil = it is gone (deleted meanwhile).
+    func keepSaid(_ source: String, text: String) async -> String?
+    /// Undo Keep / Remind for something said: the saved memory stays (it holds the recording); only what Keep / Remind added to it
+    /// goes (the to-do mark). The reminder itself is cancelled separately (`cancelReminder`).
+    func unkeepSaid(_ id: String)
 
     // recall / chat
     /// 问记忆（`NoteSession.ask`）；`context` = 附件的 OCR / 场景文字。返回回答 id（用于撤销）。
@@ -73,6 +83,12 @@ public protocol IntentEnvironment: AnyObject {
     // app
     /// 执行一条 App 命令（语言 / 打开页面 / 搜索）。`undoLast` / `deleteLastKept` 由路由自己处理。
     func perform(_ command: AppCommand) -> Bool
+}
+
+public extension IntentEnvironment {
+    /// Default for environments without saved speech (tests, fixtures): keep the words as a new note.
+    func keepSaid(_ source: String, text: String) async -> String? { await keep(text: text, attachments: []) }
+    func unkeepSaid(_ id: String) { deleteKept(id) }
 }
 
 /// 菜单里的一行：模式（task 带去向）。`id` 稳定，供 UI 与测试用。
@@ -109,6 +125,10 @@ public struct IntentOutcome: Identifiable, Sendable, Equatable {
     public enum ReminderState: Sendable, Equatable {
         /// 通知已排好。
         case scheduled(Date)
+        /// An alarm is set (the words asked for one, and Hi may set alarms).
+        case alarm(Date)
+        /// An alarm was asked for but alarms are off for Hi: a notification is set instead.
+        case alarmOff(Date)
         /// 找到时间但通知被关了。
         case notificationsOff(Date)
         /// 找到时间，排程失败。
@@ -153,6 +173,8 @@ public struct IntentOutcome: Identifiable, Sendable, Equatable {
     /// 没有流条目的结果（chat、命令…）在 5 秒窗口之后仍作为 Trace 那一行留着，直到下一次发送。
     public var persists: Bool
     public var place: TaskPlace?
+    /// Remind: the duration as said ("in 30 seconds" = 30), so the receipt says "In 30 seconds" rather than a clock time.
+    public var reminderAfter: TimeInterval?
 
     public var failed: Bool { if case .failed = kind { true } else { false } }
 
@@ -167,10 +189,14 @@ public struct IntentOutcome: Identifiable, Sendable, Equatable {
 public struct SendInput: Sendable, Equatable {
     public var context: ContextInput
     public var attachments: [Attachment]
+    /// Something said that is already saved (round 6: the voice memory the words came from). Keep and Remind use it as the kept
+    /// item (`keepSaid`), so the recording stays with what was made; nil = typed.
+    public var source: String?
 
-    public init(context: ContextInput, attachments: [Attachment] = []) {
+    public init(context: ContextInput, attachments: [Attachment] = [], source: String? = nil) {
         self.context = context
         self.attachments = attachments
+        self.source = source
     }
 
     public var text: String { context.text }
@@ -391,14 +417,18 @@ public final class IntentRouter {
         let now = env.now
         switch resolved.mode {
         case .note:
-            guard let id = await env.keep(text: text, attachments: input.attachments) else {
+            guard let id = await keep(input, env: env) else {
                 return finish(input, resolved, ctx, .failed(.save), noteID: nil, undo: nil, persists: false)
             }
             lastKept = KeptNote(id: id, at: now)
-            return finish(input, resolved, ctx, .kept, noteID: id, undo: { [weak self] in env.deleteKept(id); self?.forgetKept(id); return true }, persists: false)
+            let said = input.source != nil
+            return finish(input, resolved, ctx, .kept, noteID: id, undo: { [weak self] in
+                if said { env.unkeepSaid(id) } else { env.deleteKept(id) }
+                self?.forgetKept(id); return true
+            }, persists: false)
 
         case .remind:
-            guard let id = await env.keep(text: text, attachments: input.attachments) else {
+            guard let id = await keep(input, env: env) else {
                 return finish(input, resolved, ctx, .failed(.save), noteID: nil, undo: nil, persists: false)
             }
             lastKept = KeptNote(id: id, at: now)
@@ -408,13 +438,18 @@ public final class IntentRouter {
             if let due {
                 switch await env.scheduleReminder(id: id, text: text, due: due) {
                 case .scheduled: state = .scheduled(due.date)
+                case .alarm: state = .alarm(due.date)
+                case .alarmOff: state = .alarmOff(due.date)
                 case .denied: state = .notificationsOff(due.date)
                 case .failed: state = .failed(due.date)
                 }
             }
+            let said = input.source != nil
             return finish(input, resolved, ctx, .todo(state), noteID: id, undo: { [weak self] in
-                env.cancelReminder(id: id); env.deleteKept(id); self?.forgetKept(id); return true
-            }, persists: false)
+                env.cancelReminder(id: id)
+                if said { env.unkeepSaid(id) } else { env.deleteKept(id) }
+                self?.forgetKept(id); return true
+            }, persists: false, reminderAfter: due?.after)
 
         case .recall:
             guard let id = await env.recall(text, context: media) else {
@@ -514,11 +549,18 @@ public final class IntentRouter {
 
     private func forgetKept(_ id: String) { if lastKept?.id == id { lastKept = nil } }
 
+    /// Keep / Remind: something said and already saved is the kept item itself (`keepSaid`); typed words are written as a new note.
+    private func keep(_ input: SendInput, env: any IntentEnvironment) async -> String? {
+        if let source = input.source { return await env.keepSaid(source, text: input.text) }
+        return await env.keep(text: input.text, attachments: input.attachments)
+    }
+
     private func finish(_ input: SendInput, _ resolved: ResolvedIntent, _ ctx: DecisionContext, _ kind: IntentOutcome.Kind,
-                        noteID: String?, undo: UndoAction?, persists: Bool, place: TaskPlace? = nil) -> IntentOutcome {
+                        noteID: String?, undo: UndoAction?, persists: Bool, place: TaskPlace? = nil, reminderAfter: TimeInterval? = nil) -> IntentOutcome {
         let now = env?.now ?? Date()
-        let o = IntentOutcome(id: UUID(), mode: resolved.mode, kind: kind, predicted: resolved.predicted, isManual: resolved.isManual, at: now,
+        var o = IntentOutcome(id: UUID(), mode: resolved.mode, kind: kind, predicted: resolved.predicted, isManual: resolved.isManual, at: now,
                               body: ctx.body, noteID: noteID, undoable: undo != nil, persists: persists, place: place)
+        o.reminderAfter = reminderAfter
         outcome = o
         lastUndo = undo
         lastInput = input

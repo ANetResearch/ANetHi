@@ -210,17 +210,46 @@ nonisolated final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T)
 @Suite @MainActor struct IntentSurfaceTests {
     @Test func fixtureSchedulerHonoursPermissionAndCancel() async {
         let on = FixtureReminderScheduler(granted: true)
-        #expect(await on.schedule(id: "a", text: "t", at: Date().addingTimeInterval(60)) == .scheduled)
+        #expect(await on.schedule(id: "a", text: "t", due: Self.due(60), alarm: false) == .scheduled)
         #expect(on.scheduled["a"] != nil)
         on.cancel(id: "a")
         #expect(on.scheduled["a"] == nil)
         let off = FixtureReminderScheduler(granted: false)
-        #expect(await off.schedule(id: "a", text: "t", at: Date()) == .denied)
+        #expect(await off.schedule(id: "a", text: "t", due: Self.due(1), alarm: false) == .denied)
         #expect(off.scheduled.isEmpty)
+        // Round 6: the words asked for an alarm: set when alarms are allowed; otherwise a notification, said honestly.
+        #expect(await on.schedule(id: "b", text: "t", due: Self.due(60), alarm: true) == .alarm)
+        on.alarmsGranted = false
+        #expect(await on.schedule(id: "c", text: "t", due: Self.due(60), alarm: true) == .alarmOff)
+    }
+
+    static func due(_ s: TimeInterval) -> ReminderDue {
+        ReminderDue(date: Date().addingTimeInterval(s), whenKey: "", hasTimeOfDay: true, isDeadline: false, after: s)
+    }
+
+    /// Round 6: a duration said reads back as said right after the send ("Reminder in 30 seconds" / "30 秒后提醒你"); the line that
+    /// stays on afterwards says the clock time instead (a duration would go stale).
+    @Test func shortReminderReceiptsReadAsSaid() {
+        let was = LanguageStore.current
+        defer { LanguageStore.current = was; LanguageModel.shared.refresh() }
+        let at = Date()
+        var o = IntentOutcome(mode: .remind, kind: .todo(.scheduled(at.addingTimeInterval(30))), predicted: .remind, isManual: false, at: at, body: "")
+        o.reminderAfter = 30
+        LanguageStore.current = .en; LanguageModel.shared.refresh()
+        #expect(IntentCopy.line(for: o).map(V4.render) == "Reminder in 30 seconds")
+        let stays = IntentCopy.line(for: o, relative: false).map(V4.render) ?? ""
+        #expect(stays.hasPrefix("Reminder ") && !stays.contains("seconds"))
+        var a = o; a.kind = .todo(.alarm(at.addingTimeInterval(60))); a.reminderAfter = 60
+        #expect(IntentCopy.line(for: a).map(V4.render) == "Alarm in 1 minute")
+        LanguageStore.current = .zhHans; LanguageModel.shared.refresh()
+        #expect(IntentCopy.line(for: o).map(V4.render) == "30 秒后提醒你")
+        var m = o; m.reminderAfter = 300
+        #expect(IntentCopy.line(for: m).map(V4.render) == "5 分钟后提醒你")
     }
 
     @Test func everyModeAndOutcomeHasCopyInBothLanguages() {
-        let outcomes: [IntentOutcome.Kind] = [.kept, .todo(.scheduled(Date())), .todo(.notificationsOff(Date())), .todo(.failed(Date())), .todo(.noTime), .asking, .answering,
+        let outcomes: [IntentOutcome.Kind] = [.kept, .todo(.scheduled(Date())), .todo(.notificationsOff(Date())), .todo(.failed(Date())), .todo(.noTime),
+                                              .todo(.alarm(Date())), .todo(.alarmOff(Date())), .asking, .answering,
                                               .task(.phone), .task(.computer), .task(.queuedForPairing), .approval(nil), .answered, .followUp(chat: true), .amended,
                                               .command(.openPage(.memory)), .command(.deleteLastKept), .notCommand, .undone, .nothingToUndo]
         for lang in [AppLanguage.en, .zhHans] {

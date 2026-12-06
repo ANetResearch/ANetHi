@@ -180,6 +180,50 @@ import Testing
         #expect(parse("2027-13-01") == nil)
     }
 
+    // MARK: seconds and minutes (round 6, owner: "30s后提醒我一下")
+
+    private let short: [(String, TimeInterval)] = [
+        ("30s后提醒我一下", 30), ("30秒后", 30), ("30 秒钟后提醒我", 30), ("十秒后", 10), ("半分钟后", 30), ("一分钟后", 60),
+        ("过5分钟提醒我", 300), ("过 5 分钟", 300), ("过半分钟叫我", 30), ("5分钟以后", 300), ("两分钟之后提醒我喝水", 120), ("90秒后", 90),
+        ("30sec后", 30), ("5min后", 300), ("过两个小时", 7200),
+        ("in 30 seconds", 30), ("remind me in 30 seconds", 30), ("in a minute", 60), ("in 5 min", 300), ("in 5 mins", 300),
+        ("in 30s", 30), ("in 45 secs", 45), ("in a sec", 1), ("in half a minute", 30), ("in ten minutes", 600), ("in 2h", 7200),
+        ("after 5 minutes", 300), ("30 seconds from now", 30), ("in a couple of minutes", 120), ("in thirty seconds", 30),
+    ]
+
+    @Test func secondsAndMinutesAreExactAndKeepTheDuration() {
+        var bad: [String] = []
+        let now = Self.now.addingTimeInterval(17)          // not on a minute: "in 30 seconds" must not round down to now
+        for (text, secs) in short {
+            let due = parse(text, now: now)
+            if due?.date != now.addingTimeInterval(secs) || due?.after != secs || due?.hasTimeOfDay != true {
+                bad.append("\(text) -> \(String(describing: due?.date.timeIntervalSince(now))) after=\(String(describing: due?.after)) want \(secs)")
+            }
+        }
+        #expect(bad.isEmpty, "\(bad.joined(separator: "\n"))")
+    }
+
+    @Test func clockTimesHaveNoDuration() {
+        #expect(parse("明早八点提醒我")?.after == nil)
+        #expect(parse("tomorrow at 8am")?.after == nil)
+        #expect(parse("in 3 days")?.after == nil)
+    }
+
+    @Test func notADurationFromNow() {
+        for s in ["超过5分钟", "经过30秒", "不过5分钟就好", "30秒前", "5 minutes ago", "it took 30 seconds", "跑了5分钟"] {
+            #expect(parse(s) == nil, "\(s)")
+        }
+    }
+
+    @Test func alarmWords() {
+        for s in ["一分钟后叫醒我", "定个闹钟", "明早七点的闹钟", "set an alarm for 7am", "wake me up in 20 minutes", "alarm in 30 seconds"] {
+            #expect(ReminderTime.asksForAlarm(s), "\(s)")
+        }
+        for s in ["30s后提醒我一下", "remind me in 5 min", "提醒我开会", "the fire alarmist"] {
+            #expect(!ReminderTime.asksForAlarm(s), "\(s)")
+        }
+    }
+
     @Test func zhNumerals() {
         #expect(ReminderTime.zhInt("八") == 8)
         #expect(ReminderTime.zhInt("十") == 10)

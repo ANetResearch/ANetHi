@@ -63,11 +63,39 @@ enum IntentCopy {
         return V4.home("when.at", day, clock)
     }
 
+    /// A duration said relative to now, said back the same way (round 6): "30 seconds" / "30 秒", "5 minutes" / "5 分钟",
+    /// "1 min 30 s" / "1 分 30 秒", "1 h 15 min". nil under a second and from an hour and a half up (a clock time reads better).
+    static func duration(_ seconds: TimeInterval) -> String? {
+        let s = Int(seconds.rounded())
+        guard s >= 1, s < 5400 else { return nil }
+        let m = s / 60, r = s % 60
+        switch (m, r) {
+        case (0, 1): return V4.home("when.second.one")
+        case (0, _): return V4.home("when.seconds", s)
+        case (1, 0): return V4.home("when.minute.one")
+        case (2..<60, 0): return V4.home("when.minutes", m)
+        case (1..<60, _): return V4.home("when.minutes.seconds", m, r)
+        case (60, 0): return V4.home("when.hour.one")
+        default: return V4.home("when.hour.minutes", m - 60)
+        }
+    }
+
     /// Trace / Stage 上说「发生了什么」的一句话。失败没有这一句（失败有自己的提示）。
-    static func line(for o: IntentOutcome) -> V4Sentence? {
+    /// `relative`: a reminder said as a duration reads "Reminder in 30 seconds" / "30 秒后提醒你" (the receipt right after the send);
+    /// false for a line that stays on (it would go stale), which says the clock time.
+    static func line(for o: IntentOutcome, relative: Bool = true) -> V4Sentence? {
+        let after = relative ? o.reminderAfter.flatMap(duration) : nil
         switch o.kind {
         case .kept: return .home("intent.out.kept")
-        case .todo(.scheduled(let d)): return .home("intent.out.remind.at", .text(time(d, now: o.at)))
+        case .todo(.scheduled(let d)):
+            if let after { return .home("intent.out.remind.in", .text(after)) }
+            return .home("intent.out.remind.at", .text(time(d, now: o.at)))
+        case .todo(.alarm(let d)):
+            if let after { return .home("intent.out.alarm.in", .text(after)) }
+            return .home("intent.out.alarm.at", .text(time(d, now: o.at)))
+        case .todo(.alarmOff(let d)):
+            if let after { return .home("intent.out.alarm.off.in", .text(after)) }
+            return .home("intent.out.alarm.off", .text(time(d, now: o.at)))
         case .todo(.notificationsOff(let d)): return .home("intent.out.remind.off", .text(time(d, now: o.at)))
         case .todo(.failed(let d)): return .home("intent.out.remind.fail", .text(time(d, now: o.at)))
         case .todo(.noTime): return .home("intent.out.todo")

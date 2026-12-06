@@ -36,7 +36,7 @@ private let devCases: [RuleCase] = [
     c("明早八点提醒我交报告", .remind), c("周五前给Aria回电话", .remind), c("buy milk", .remind), c("call mom", .remind), c("交房租", .remind),
     c("remind me to water the plants", .remind), c("提醒我下午三点开会", .remind), c("别忘了带身份证", .remind), c("don't forget the umbrella", .remind),
     c("pay the electricity bill", .remind), c("下周三交作业", .remind), c("记得给妈妈打电话", .remind),
-    c("remind me tomorrow at 9 to send the invoice to the accounting team", .remind), c("半小时后提醒我关火", .remind),
+    c("remind me tomorrow at 9 to send the invoice to the accounting team", .remind), c("半小时后提醒我关火", .remind), c("30s后提醒我一下", .remind), c("remind me in 30 seconds", .remind),
     c("pick up the dry cleaning", .remind), c("明天下午3点开会", .remind), c("待办：买打印纸", .remind), c("remember to book the dentist", .remind),
     // recall
     c("我上次停车在哪", .recall), c("what did Anna say about the contract", .recall), c("上周记了哪些想法", .recall), c("我明天有什么安排", .recall),

@@ -13,7 +13,7 @@ import UIKit
 /// `-HiScene intent`（夹具 `empty` / `typical-day` / `approval-low` …）+ 启动参数：
 /// - `-HiDraft <text>`：输入框里放这句话 · `-HiFocus 1`：弹出键盘 · `-HiSend 1`：等判别后按发送键发出（`-HiManual note|remind|recall|chat|task.phone|task.computer|app`：先手选）
 /// - `-HiOpen mode-menu|send-menu|change-menu`：打开对应的菜单 · `-HiAttach error|receipt|doc`：附一张在本机渲染出文字的截图（OCR 是真的 Vision）
-/// - `-HiNotifications denied`：提醒通知「被关」· `-HiPaired 1`：有一台已配对的电脑 · `-HiAgent none`：本机没有模型（任务无处可去）
+/// - `-HiNotifications denied`：提醒通知「被关」· `-HiAlarms denied`：闹钟权限「被关」（round 6）· `-HiPaired 1`：有一台已配对的电脑 · `-HiAgent none`：本机没有模型（任务无处可去）
 enum RouterScenes {
     private static var zh: Bool { LanguageStore.current == .zhHans }
     @MainActor static func wait(_ ms: Int) async { try? await Task.sleep(for: .milliseconds(ms)) }
@@ -21,7 +21,9 @@ enum RouterScenes {
     /// 把网络与系统换成可预期的替身。
     @MainActor static func fakes(_ s: NoteSession) {
         if DebugScenes.arg("-HiAgent") == "none" { _ = AgentScenes.useFake(configured: false) } else { _ = AgentScenes.useFake() }
-        s.reminders = FixtureReminderScheduler(granted: DebugScenes.arg("-HiNotifications") != "denied")
+        let r = FixtureReminderScheduler(granted: DebugScenes.arg("-HiNotifications") != "denied")
+        r.alarmsGranted = DebugScenes.arg("-HiAlarms") != "denied"
+        s.reminders = r
         let isZh = zh
         let answer = isZh ? "溏心蛋一般煮 6 到 7 分钟：水开后下锅，煮好立刻过冰水。" : "Soft-boiled eggs take about 6 to 7 minutes: lower them into boiling water, then move them to ice water."
         s.model.brainBox.chatOverride = { _, _, _ in

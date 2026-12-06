@@ -46,7 +46,11 @@ enum TraceMaker {
             case .live: return nil
             case .transcribing: return make(.voice, .home("transcribing"))
             case .failed: return make(.voice, .home("transcribe.fail"))
-            case .ready: return make(.voice, .home("trace.kept.voice", .text(HomeFormat.clock(p.duration ?? 0))))
+            case .ready:
+                // Round 6: words on their way through the router are not "Kept" yet; once routed, the Trace says what was made.
+                if session.model.listen.isFollowing(s.id) { return make(.voice, .home("trace.deciding")) }
+                if let v = session.voiceTraces[s.id] { return make(v.glyph, v.text) }
+                return make(.voice, .home("trace.kept.voice", .text(HomeFormat.clock(p.duration ?? 0))))
             }
         case .media(let p):
             _ = p

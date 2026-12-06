@@ -20,6 +20,9 @@ final class ListenCapture {
     private(set) var activeID: String?
     /// How the last capture ended (tests and the debug counters read it).
     private(set) var lastEnd: End?
+    /// Round 6: voice memories whose words go through the router (Ask Hi captures and Home mic recordings), from the stop until
+    /// the router has decided. The Trace says "Transcribing…" / "Understanding…" for them, never "Kept: voice" before it is.
+    private(set) var following: Set<String> = []
     enum End: String, Equatable { case secondPress, speechEnded, noSpeech, stopped, discarded, denied, failed }
 
     /// The Home session routes the transcript (`NoteSession.routeDictation`). Not installed yet (cold launch, the capture outlived
@@ -38,6 +41,10 @@ final class ListenCapture {
     @ObservationIgnored private weak var model: AppModel?
     @ObservationIgnored private var monitor: Task<Void, Never>?
     @ObservationIgnored private var routing: Set<String> = []
+    /// Home mic recordings being followed (round 6), with when they started: a long one (a meeting recap) stays a voice memory.
+    @ObservationIgnored private var homeStarts: [String: Date] = [:]
+    /// Longer than this, a Home mic recording is a recap, kept as it is; it is not read as one request.
+    static let routeLimit: TimeInterval = 120
     @ObservationIgnored private var pending: [(String, String)] = []
     @ObservationIgnored private var busy = false
     @ObservationIgnored private var pendingDenied = false
@@ -115,6 +122,105 @@ final class ListenCapture {
         lastEnd = nil
         log.info("ask hi: listening id=\(self.activeID ?? "-")")
         watch()
+        if diag != nil {
+            // The first buffer comes a moment after the start: give it up to a second for the diagnostic.
+            Task { [weak self] in
+                for _ in 0..<25 where self?.model?.voice.firstAudioAt == nil { try? await Task.sleep(for: .milliseconds(40)) }
+                self?.completeDiagnostic()
+            }
+        }
+    }
+
+    // MARK: the Action Button on the Lock Screen (round 6)
+
+    /// The diagnostic of the press in progress: the foreground fallback (`press` after `continueInForeground`) completes it.
+    @ObservationIgnored private var diag: ActionButtonDiagnostic?
+    @ObservationIgnored private var diagStarted: TimeInterval = 0
+    /// How long the background start waits for the first audio buffer before it counts as "no audio".
+    static let firstAudioWait: Duration = .milliseconds(1200)
+
+    /// The Ask Hi intent ran while Hi was not in front (`ListenIntent` / `AskHiControlIntent`, `AudioRecordingIntent`, round 6).
+    /// - Recording: a second press, it ends the capture (`.ended`).
+    /// - Unlocked phone, or no microphone permission yet: nothing to try here; the intent opens Hi and it listens in front.
+    /// - Locked: start recording now, without Face ID. The recording Live Activity is requested first (AudioRecordingIntent's
+    ///   rule), then the audio session is activated from inside the intent, then the engine. Recording = audio arrived within
+    ///   `firstAudioWait`. Apple DTS (forum 856176, Nov 2026) says this is refused outside CallKit / PushToTalk (`setActive` fails with
+    ///   561015905); it is still tried properly, and the result goes to the diagnostic, so a device press settles it.
+    func pressInBackground(from source: Source) async -> ListenBackgroundResult {
+        guard let model else { return .openApp }
+        let app = UIApplication.shared
+        diagStarted = ProcessInfo.processInfo.systemUptime
+        var d = ActionButtonDiagnostic(at: Date(), path: .unlocked, fromControl: source == .control, appState: app.applicationState.rawValue,
+                                       locked: !app.isProtectedDataAvailable)
+        defer { diag = d; d.save() }
+        if model.voice.isRecording || stoppingID != nil || model.voice.isFinishing {
+            d.path = .secondPress
+            await press(entry: .actionButton, from: source)
+            return .ended
+        }
+        #if DEBUG
+        let force = ProcessInfo.processInfo.arguments.contains("-HiForceBackgroundListen") || UserDefaults.standard.bool(forKey: "hi.debug.forceBackgroundListen")
+        #else
+        let force = false
+        #endif
+        guard d.locked || force else { d.path = .unlocked; return .openApp }
+        guard AVAudioApplication.shared.recordPermission == .granted else { d.path = .needsPermission; return .openApp }
+        guard !busy else { d.path = .secondPress; return .ended }
+        busy = true
+        defer { busy = false }
+        do {
+            try await model.voice.start(entry: .actionButton, vault: vault?() ?? model.vault, locked: true, activityFirst: true)
+        } catch {
+            d.liveActivity = model.voice.lastActivityResult
+            if case VoiceRecorder.RecError.audioSession(let step, let code) = error { d.sessionStep = step; d.sessionCode = code }
+            else { d.sessionStep = String(describing: error).prefix(40).description }
+            d.path = .backgroundFailed
+            log.info("ask hi: background start refused (\(String(describing: error))); opening Hi")
+            return .openApp
+        }
+        d.liveActivity = model.voice.lastActivityResult
+        let deadline = ContinuousClock.now.advanced(by: Self.firstAudioWait)
+        while model.voice.firstAudioAt == nil, ContinuousClock.now < deadline { try? await Task.sleep(for: .milliseconds(40)) }
+        guard let first = model.voice.firstAudioAt else {
+            d.path = .backgroundSilent
+            model.voice.cancel()
+            log.info("ask hi: background start gave no audio; opening Hi")
+            return .openApp
+        }
+        d.firstAudioMs = Int(first.timeIntervalSince(d.at) * 1000)
+        d.path = .backgroundRecording
+        HiHaptics.rigid()
+        if source == .control { UserDefaults.standard.set(true, forKey: Self.controlRanKey) }
+        activeID = model.voice.currentID
+        lastEnd = nil
+        log.info("ask hi: listening from the Lock Screen id=\(self.activeID ?? "-")")
+        watch()
+        return .recording
+    }
+
+    /// `continueInForeground` threw: the phone was not unlocked. A background recording goes on; otherwise nothing more happens.
+    func foregroundFailed(_ error: String) {
+        guard var d = diag ?? ActionButtonDiagnostic.load() else { return }
+        d.foregroundError = String(error.prefix(80))
+        diag = d
+        d.save()
+    }
+
+    /// The fallback reached listening in front: the time it took, and to the first audio.
+    private func completeDiagnostic() {
+        guard var d = diag, let model else { return }
+        diag = nil
+        guard d.path != .backgroundRecording, d.path != .secondPress else { return }
+        let elapsed = ProcessInfo.processInfo.systemUptime - diagStarted
+        guard elapsed < 60 else { return }           // a later, unrelated press
+        d.foregroundMs = Int(elapsed * 1000)
+        if let first = model.voice.firstAudioAt { d.firstAudioMs = Int(first.timeIntervalSince(d.at) * 1000) }
+        d.save()
+    }
+
+    /// The intent ran outside Hi's process or before Hi's hooks existed (it can only open Hi): noted for the diagnostic.
+    static func noteNotInApp(fromControl: Bool) {
+        ActionButtonDiagnostic(at: Date(), path: .notInApp, fromControl: fromControl, appState: -1, locked: false).save()
     }
 
     /// "Microphone is off" on Home, now or as soon as a Home session installs `onDenied`.
@@ -123,11 +229,29 @@ final class ListenCapture {
     }
 
     /// The person discarded it on Home (`x`): nothing is routed.
-    func abandon() {
+    func abandon(_ id: String? = nil) {
+        if let id { unfollow(id) }
         stopWatching()
         activeID = nil
         lastEnd = .discarded
     }
+
+    /// Round 6 (owner: the Home mic kept "帮我调研一下康冠科技" as a voice memo): a recording started from the Home mic is routed
+    /// like typed text once its transcript is in (`NoteSession.routeDictation`). Called when it starts.
+    func follow(_ id: String) {
+        routing.insert(id)
+        homeStarts[id] = Date()
+    }
+
+    /// Thrown away (Discard, Undo) before it was routed: nothing is routed.
+    func unfollow(_ id: String) {
+        routing.remove(id)
+        following.remove(id)
+        homeStarts[id] = nil
+        pending.removeAll { $0.1 == id }
+    }
+
+    func isFollowing(_ id: String) -> Bool { following.contains(id) }
 
     // MARK: end of speech
 
@@ -206,7 +330,17 @@ final class ListenCapture {
     func voiceFinished(_ item: MemoryItem) {
         guard item.id == activeID || routing.contains(item.id) else { return }
         if item.id == activeID { activeID = nil; stopWatching(); routing.insert(item.id) }
-        guard item.status != .processing else { return }
+        if item.status == .processing {
+            // Saved (the stop): a Home recording longer than `routeLimit` is a recap and stays a voice memory.
+            if let started = homeStarts.removeValue(forKey: item.id), Date().timeIntervalSince(started) > Self.routeLimit {
+                routing.remove(item.id)
+                log.info("voice: long recording kept as a voice memory id=\(item.id)")
+                return
+            }
+            following.insert(item.id)
+            return
+        }
+        homeStarts[item.id] = nil
         routing.remove(item.id)
         var text = (item.userText ?? item.contentText ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
         #if DEBUG
@@ -215,14 +349,16 @@ final class ListenCapture {
         if let i = a.firstIndex(of: "-HiListenSay"), i + 1 < a.count { text = a[i + 1] }
         #endif
         // No words (silence, or transcription failed): the voice memory stays as it is, nothing to route. Saved before understood.
-        guard !text.isEmpty else { return }
-        if let deliver { Task { await deliver(text, item.id) } } else { pending.append((text, item.id)) }
+        guard !text.isEmpty else { following.remove(item.id); return }
+        let id = item.id
+        following.insert(id)
+        if let deliver { Task { await deliver(text, id); self.following.remove(id) } } else { pending.append((text, id)) }
     }
 
     private func flushPending() {
         guard let deliver, !pending.isEmpty else { return }
         let items = pending
         pending = []
-        Task { for (t, id) in items { await deliver(t, id) } }
+        Task { for (t, id) in items { await deliver(t, id); self.following.remove(id) } }
     }
 }

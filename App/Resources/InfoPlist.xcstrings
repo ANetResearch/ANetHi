@@ -119,6 +119,23 @@
           }
         }
       }
+    },
+    "NSAlarmKitUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "When you ask Hi for an alarm, for example “wake me up at 7”, ANet Hi rings it at that time."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你让 Hi 定闹钟时（例如「七点叫醒我」），ANet Hi 会在那个时间响铃。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

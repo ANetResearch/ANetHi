@@ -14,6 +14,12 @@ extension AppModel {
     func applyDebugLaunchArguments() {
         let args = ProcessInfo.processInfo.arguments
         if args.contains("-HiDemoData") { seedDemo() }
+        // `-HiActionDiagSample`: a Lock Screen press as Apple DTS expects it to end (Settings > Developer screenshot / UI test).
+        if args.contains("-HiActionDiagSample") {
+            var d = ActionButtonDiagnostic(at: Date(), path: .backgroundFailed, fromControl: true, appState: 2, locked: true)
+            d.liveActivity = "started"; d.sessionStep = "active"; d.sessionCode = 561015905; d.foregroundMs = 1840; d.firstAudioMs = 1960
+            d.save()
+        }
     }
 
     private func seedDemo() {

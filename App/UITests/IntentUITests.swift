@@ -134,6 +134,34 @@ final class IntentUITests: XCTestCase {
         XCTAssertEqual(memories, 1, "the to-do is still kept (\(counts))")
     }
 
+    /// Round 6: a reminder said as a duration ("in 30 seconds") is set relative to now and the line says it the same way.
+    func testShortReminderSaysInThirtySeconds() {
+        launch()
+        type("Remind me in 30 seconds", "30秒后提醒我一下")
+        expectMode(word("Remind", "提醒"))
+        tapSend()
+        XCTAssertTrue(element(containing: word("Reminder in 30 seconds", "30 秒后提醒你")).waitForExistence(timeout: 8), "the line says when, as said")
+        shot("remind-30s")
+        XCTAssertEqual(memories, 1, "a reminder is kept as a to-do (\(counts))")
+    }
+
+    /// Round 6: the words ask for an alarm: an alarm is set (`Alarm in 1 minute`); with alarms off for Hi, a notification instead,
+    /// said honestly.
+    func testAlarmWordsSetAnAlarmOrSayAlarmsAreOff() {
+        launch()
+        type("Set an alarm in 1 minute", "一分钟后叫醒我")
+        expectMode(word("Remind", "提醒"))
+        tapSend()
+        XCTAssertTrue(element(containing: word("Alarm in 1 minute", "1 分钟后响铃")).waitForExistence(timeout: 8), "an alarm is set")
+        shot("alarm-1min")
+        app.terminate()
+        launch(extra: ["-HiAlarms", "denied"])
+        type("Set an alarm in 1 minute", "一分钟后叫醒我")
+        tapSend()
+        XCTAssertTrue(element(containing: word("alarms off", "闹钟未开启")).waitForExistence(timeout: 8), "alarms off is said")
+        shot("alarm-off")
+    }
+
     func testRecallQuestionShowsRecall() {
         launch(fixture: "typical-day")
         type("where did I park last time", "我上次停车在哪")

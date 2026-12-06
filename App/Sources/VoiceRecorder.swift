@@ -71,8 +71,11 @@ final class VoiceRecorder {
 
     enum RecError: Error, CustomStringConvertible {
         case micDenied, startFailed, noSpace
+        /// The audio session refused (`step` = "category" / "active"; `code` = the OSStatus, e.g. 561015905 from the Lock Screen).
+        case audioSession(step: String, code: Int)
         var description: String {
             switch self {
+            case .audioSession: String(localized: "Couldn’t start recording", bundle: .main.hi, locale: .hi, comment: "Voice recording error")
             case .micDenied: String(localized: "Microphone access was denied", bundle: .main.hi, locale: .hi, comment: "Voice recording error")
             case .startFailed: String(localized: "Couldn’t start recording", bundle: .main.hi, locale: .hi, comment: "Voice recording error")
             case .noSpace: String(localized: "Not saved: storage full", table: "Core", bundle: .main.hi, locale: .hi, comment: "Voice recording error: the phone has no free space")
@@ -108,22 +111,38 @@ final class VoiceRecorder {
 
     // MARK: 开始
 
+    /// When the first audio buffer of the current recording arrived (the Action Button diagnostic reads it; nil = none yet).
+    @ObservationIgnored private(set) var firstAudioAt: Date?
+    /// What the recording Live Activity request said at the last start ("started", "disabled", an error); the diagnostic reads it.
+    @ObservationIgnored private(set) var lastActivityResult: String?
+
     /// `locked: true` = 轻点 mic（开始并锁定）；false = 按住说话。
-    func start(entry: MemoryItem.Entry, vault: Vault, locked: Bool = false) async throws {
+    /// `activityFirst`: the Action Button from the Lock Screen (round 6). `AudioRecordingIntent` requires the recording Live Activity
+    /// to exist when the recording begins, so it is requested before the audio session is activated; ended again if the start fails.
+    func start(entry: MemoryItem.Entry, vault: Vault, locked: Bool = false, activityFirst: Bool = false) async throws {
         guard !isRecording else { return }
         guard await AVAudioApplication.requestRecordPermission() else { throw RecError.micDenied }
         self.vault = vault
         self.entry = entry
         isLocked = locked
+        firstAudioAt = nil
         #if DEBUG
         if Self.fakeMic { try fakeStart(); return }
         #endif
 
-        let session = AVAudioSession.sharedInstance()
-        try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP])
-        try session.setActive(true)
-        installInterruptionObserver()
-        try beginSegment(first: true)
+        if activityFirst { lastActivityResult = LiveActivityBridge.shared.recordingStarted(at: Date()) }
+        do {
+            let session = AVAudioSession.sharedInstance()
+            do { try session.setCategory(.playAndRecord, mode: .spokenAudio, options: [.defaultToSpeaker, .allowBluetoothHFP]) }
+            catch { throw RecError.audioSession(step: "category", code: (error as NSError).code) }
+            do { try session.setActive(true) }
+            catch { throw RecError.audioSession(step: "active", code: (error as NSError).code) }
+            installInterruptionObserver()
+            try beginSegment(first: true)
+        } catch {
+            if activityFirst { LiveActivityBridge.shared.recordingEnded() }
+            throw error
+        }
     }
 
     /// 开一段：落占位记忆 + 开引擎、写文件、接实时。
@@ -163,7 +182,7 @@ final class VoiceRecorder {
         installConfigObserver(engine)
         scheduleSegmentRoll()
         if live { startLive(pipe) } else { liveStatus = .off }
-        if first { LiveActivityBridge.shared.recordingStarted(at: now) }
+        if first, LiveActivityBridge.shared.isRecordingActivityUp == false { lastActivityResult = LiveActivityBridge.shared.recordingStarted(at: now) }
         onChange?()
     }
 
@@ -226,6 +245,7 @@ final class VoiceRecorder {
 
     private func pushLevel(_ l: Float) {
         guard isRecording else { return }
+        if firstAudioAt == nil { firstAudioAt = Date() }
         level = l
         for c in levelSinks.values { c.yield(l) }
     }

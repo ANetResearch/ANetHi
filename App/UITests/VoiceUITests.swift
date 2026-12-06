@@ -80,6 +80,58 @@ final class VoiceUITests: XCTestCase {
         XCTAssertEqual(XCTWaiter.wait(for: [expectation(for: p, evaluatedWith: primary)], timeout: 8), .completed)
     }
 
+    // MARK: round 6, owner item 1: what is said into the Home mic goes through the router like typed text
+
+    private func text(containing s: String) -> XCUIElement {
+        app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+    }
+
+    /// Records with the Home mic (tap, Allow on first use, tap to stop); `-HiListenSay` is what the silent fake microphone "heard".
+    private func sayIntoTheMic(_ said: String, extra: [String] = []) -> Int {
+        launch(extra: ["-HiScene", "intent", "-HiListenSay", said] + extra)
+        let before = Int(count("memories")) ?? -1
+        primary.tap()
+        let allow = micAlertButton(allow: true)
+        if allow.waitForExistence(timeout: 6) { allow.tap() }
+        XCTAssertTrue(waitForStop(), "recording (Stop)")
+        sleep(1)
+        primary.tap()                // stop: saved, transcribed, then understood
+        return before
+    }
+
+    /// "帮我调研一下康冠科技，形成一份报告" said into the mic starts the research task on this phone (it was kept as a voice memo:
+    /// "Kept: voice"). The voice memory stays as the task's source (its recording), so the count goes up by one, not two.
+    func testHomeMicResearchStartsATask() {
+        let before = sayIntoTheMic(zh ? "帮我调研一下康冠科技，形成一份报告" : "Research KTC Technology and write me a report")
+        XCTAssertTrue(text(containing: zh ? "在本机" : "On this phone").waitForExistence(timeout: 15), "the task's run card is on the Stage: \(counts)")
+        sleep(3)                     // the Stage hand-off (1.2 s) settles
+        shot("mic-research-task")
+        XCTAssertFalse(text(containing: zh ? "已记下：语音" : "Kept: voice").exists, "not a silent voice memo")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "the voice memory stays as the task's source, nothing else is written: \(counts)")
+    }
+
+    /// "30s后提醒我一下" becomes a reminder that rings in 30 s; the receipt says so ("30 秒后提醒你" / "Reminder in 30 seconds"). The
+    /// voice memory is the to-do (audio kept): one memory, not two.
+    func testHomeMicThirtySecondsIsAReminder() {
+        let before = sayIntoTheMic(zh ? "30s后提醒我一下" : "remind me in 30 seconds")
+        XCTAssertTrue(text(containing: zh ? "30 秒后提醒你" : "Reminder in 30 seconds").waitForExistence(timeout: 15), "the receipt says when: \(counts)")
+        sleep(3)                     // the Stage hand-off (1.2 s) settles
+        shot("mic-remind-30s")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "the voice memory is the to-do: \(counts)")
+    }
+
+    /// A plain memo said into the mic is kept as it was (audio + transcript), with the router's receipt, not a second copy.
+    func testHomeMicPlainMemoIsKept() {
+        let before = sayIntoTheMic(zh ? "停车在B2-35" : "I parked on level B2, spot 35")
+        // The router's receipt ("Kept" with Change), not the stream's own "Kept: voice" line.
+        XCTAssertTrue(app.descendants(matching: .any)["home.change"].firstMatch.waitForExistence(timeout: 15), "the Keep receipt with Change: \(counts)")
+        _ = counts
+        XCTAssertTrue(text(containing: zh ? "已记下" : "Kept").exists)
+        sleep(3)                     // the Stage hand-off (1.2 s) settles
+        shot("mic-plain-kept")
+        XCTAssertTrue(waitFor("memories", String(before + 1), timeout: 6), "one voice memory: \(counts)")
+    }
+
     /// Denied: an honest line and an Open Settings action on the Stage, every press (not only the first one).
     func testDeniedShowsOpenSettings() {
         launch()
@@ -227,10 +279,24 @@ extension VoiceUITests {
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Action Button row")
         scroll(to: row)
         XCTAssertTrue(row.isHittable, "Action Button row on screen")
-        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", zh ? "设置 › 操作按钮 › 控制 › ANet Hi › 问 Hi" : "Settings > Action Button > Controls > ANet Hi > Ask Hi")).firstMatch.exists)
+        // The path as the system names it (iOS 26: Action Button, the Controls page, its "Choose a Control" button, then the app's control).
+        XCTAssertTrue(app.staticTexts.containing(NSPredicate(format: "label CONTAINS %@", zh ? "设置 › 操作按钮，滑到「控制」› 选取控制 › ANet Hi › 问 Hi" : "Settings > Action Button, swipe to Controls > Choose a Control > ANet Hi > Ask Hi")).firstMatch.exists)
         // Only the Ask Hi control marks it; the debug link the other tests use does not.
         XCTAssertTrue(app.staticTexts[zh ? "现在按一下试试" : "Press it now to test"].exists, "untested until the control itself ran")
         shot("settings-actionbutton")
+    }
+
+    /// Round 6: Settings > Developer (Debug) shows what the last Lock Screen press did: the path, the audio session's code with its
+    /// four characters, the Live Activity request and the timings. `-HiActionDiagSample` writes a sample press (the device writes
+    /// the real one).
+    func testDeveloperShowsTheActionButtonDiagnostic() {
+        launch(extra: ["-HiScene", "page-settings", "-HiActionDiagSample"], resetMic: false, home: false)
+        let table = app.descendants(matching: .any)["settings.dev.actionButton"].firstMatch
+        XCTAssertTrue(table.waitForExistence(timeout: 10), "diagnostic table")
+        scroll(to: table, max: 30)
+        XCTAssertTrue(app.staticTexts["background-failed-opened"].waitForExistence(timeout: 4), "the path")
+        XCTAssertTrue(app.staticTexts["active 561015905 '!pla'"].exists, "the audio session code")
+        shot("settings-dev-actionbutton")
     }
 
     /// A phone without the Action Button (the owner's 13 Pro Max): no Action Button row, the Back Tap guide instead.

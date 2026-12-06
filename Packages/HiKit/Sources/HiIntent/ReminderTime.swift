@@ -5,7 +5,7 @@ import Foundation
 //   ReminderTime.date(in:now:calendar:) -> Date?                        只要 Date。
 //   ReminderDue                                                         date、规范化的 whenKey、是否带具体钟点、是否“某日前”。
 //
-// 解析顺序：相对时长（半小时后 / in 2 hours）-> 日期锚点（明天、周五、下周三、12月25日、tomorrow、next friday）
+// 解析顺序：相对时长（30秒后 / 过5分钟 / 半小时后 / in 30 seconds / in 2 hours）-> 日期锚点（明天、周五、下周三、12月25日、tomorrow、next friday）
 // + 钟点（八点、下午3点、15:30、8am）-> 兜底 NSDataDetector（仅当前面都没命中，且文本含英文月份名）。
 // 手写解析是主路径：NSDataDetector 无法注入“当前时间”，不可测。
 //
@@ -24,6 +24,13 @@ public struct ReminderDue: Equatable, Sendable {
     public let whenKey: String
     public let hasTimeOfDay: Bool
     public let isDeadline: Bool
+    /// A duration said relative to now ("in 30 seconds" = 30, "两小时后" = 7200); nil for a clock time or a date. Round 6: the
+    /// receipt says it as said ("In 30 seconds"), and the notification is a time interval, not a calendar match.
+    public let after: TimeInterval?
+
+    public init(date: Date, whenKey: String, hasTimeOfDay: Bool, isDeadline: Bool, after: TimeInterval? = nil) {
+        self.date = date; self.whenKey = whenKey; self.hasTimeOfDay = hasTimeOfDay; self.isDeadline = isDeadline; self.after = after
+    }
 }
 
 public enum ReminderTime {
@@ -44,47 +51,84 @@ public enum ReminderTime {
 
     // MARK: 相对时长
 
+    /// A unit word said after a number, to seconds. zh and en, short forms included ("30s", "5 min", "2h"); days and weeks are
+    /// handled as dates (nil here).
+    private static func unitSeconds(_ u: String) -> Double? {
+        let u = u.trimmingCharacters(in: .whitespaces)
+        switch u {
+        case "秒", "秒钟", "s", "sec", "secs", "second", "seconds": return 1
+        case "分钟", "分", "min", "mins", "minute", "minutes", "m": return 60
+        case "小时", "钟头", "个小时", "h", "hr", "hrs", "hour", "hours": return 3600
+        default: return nil
+        }
+    }
+
+    private static let zhUnits = "秒钟|秒|sec|secs|s|分钟|分|min|mins|小时|钟头|天|周|星期|礼拜"
+    private static let enWords: [String: Double] = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7,
+                                                     "eight": 8, "nine": 9, "ten": 10, "fifteen": 15, "twenty": 20, "thirty": 30, "forty": 40,
+                                                     "forty-five": 45, "fifty": 50, "sixty": 60, "ninety": 90]
+
+    /// Round 6 (owner: "30s后提醒我一下"): seconds and minutes in zh and en, said either way round: "30s后", "30秒后", "半分钟后",
+    /// "一分钟后", "过5分钟", "5分钟以后", "in 30 seconds", "in a minute", "in 5 min", "30 seconds from now", "after 5 minutes".
+    /// The date is exactly now + the duration (not rounded to the minute: "in 30 seconds" must not ring now), and `after` keeps
+    /// the duration as said, so the receipt can say "in 30 seconds" and the notification can be a time interval.
     private static func relative(_ t: String, now: Date, cal: Calendar, defaultHour: Int, deadline: Bool) -> ReminderDue? {
         var seconds: TimeInterval?
         var days: Int?
-        if let m = rx(#"(半个?小时|一个半小时|一刻钟|(\d+|[零一二两三四五六七八九十]{1,3})\s*个?\s*(分钟|分|小时|钟头|天|周|星期|礼拜))\s*(?:之|以)?后"#, t) {
+        let zhN = #"\d+(?:\.\d+)?|[零一二两三四五六七八九十]{1,3}"#
+        func zhUnit(_ n: Double, _ u: String) {
+            switch u {
+            case "天": days = Int(n)
+            case "周", "星期", "礼拜": days = Int(n) * 7
+            default: if let k = unitSeconds(u) { seconds = n * k }
+            }
+        }
+        func zhNumber(_ s: String) -> Double? { Double(s) ?? zhInt(s).map(Double.init) }
+        if let m = rx(#"(半个?小时|一个半小时|一刻钟|半分钟|半分|(\#(zhN))\s*个?\s*(\#(zhUnits)))\s*(?:之|以)?后"#, t) {
             let whole = m[1] ?? ""
-            if whole.hasPrefix("半") { seconds = 1800 }
+            if whole.hasPrefix("半个") || whole == "半小时" { seconds = 1800 }
+            else if whole.hasPrefix("半分") { seconds = 30 }
             else if whole.hasPrefix("一个半") { seconds = 5400 }
             else if whole.hasPrefix("一刻钟") { seconds = 900 }
-            else if let n = zhInt(m[2] ?? ""), let u = m[3] {
-                switch u {
-                case "分钟", "分": seconds = Double(n) * 60
-                case "小时", "钟头": seconds = Double(n) * 3600
-                case "天": days = n
-                default: days = n * 7
-                }
-            }
-        } else if let m = rx(#"\bin\s+(an?|one|two|three|four|five|six|seven|eight|nine|ten|half\s+an?|\d+(?:\.\d+)?)\s*(minutes?|mins?|hours?|hrs?|days?|weeks?)\b"#, t)
-                    ?? rx(#"\b()(\d+)\s*(minutes?|mins?|hours?|hrs?)\s+from\s+now\b"#, t).map({ [$0[0], $0[2], $0[3]] }) {
+            else if let n = zhNumber(m[2] ?? ""), let u = m[3] { zhUnit(n, u) }
+        } else if let m = rx(#"(?<![超经度通不越])过\s*(半分钟|半个?小时|(\#(zhN))\s*个?\s*(\#(zhUnits)))"#, t) {
+            // "过5分钟提醒我" (no 后): "过" + a duration. Not "超过 / 经过 / 不过 / 越过".
+            let whole = m[1] ?? ""
+            if whole.hasPrefix("半分") { seconds = 30 }
+            else if whole.hasPrefix("半") { seconds = 1800 }
+            else if let n = zhNumber(m[2] ?? ""), let u = m[3] { zhUnit(n, u) }
+        } else if let m = rx(#"\b(?:in|after)\s+(an?|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty-five|forty|fifty|sixty|ninety|half\s+an?|a\s+couple\s+of|\d+(?:\.\d+)?)\s*(seconds?|secs?|s|minutes?|mins?|m|hours?|hrs?|h|days?|weeks?)\b"#, t)
+                    ?? rx(#"\b()(\d+)\s*(seconds?|secs?|minutes?|mins?|hours?|hrs?)\s+from\s+now\b"#, t).map({ [$0[0], $0[2], $0[3]] }) {
             let word = m[1] ?? ""
             let n: Double
             if word.hasPrefix("half") { n = 0.5 }
+            else if word.hasPrefix("a couple") { n = 2 }
             else if let v = Double(word) { n = v }
-            else { n = ["a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5, "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10][word] ?? 0 }
+            else { n = enWords[word] ?? 0 }
             let u = m[2] ?? ""
             if n > 0 {
-                if u.hasPrefix("min") { seconds = n * 60 }
-                else if u.hasPrefix("h") { seconds = n * 3600 }
-                else if u.hasPrefix("d") { days = Int(n.rounded()) }
-                else { days = Int((n * 7).rounded()) }
+                if u.hasPrefix("d") { days = Int(n.rounded()) }
+                else if u.hasPrefix("w") { days = Int((n * 7).rounded()) }
+                else if let k = unitSeconds(u) { seconds = n * k }
             }
         }
         if let s = seconds, s > 0 {
-            let target = floor((now.timeIntervalSinceReferenceDate + s) / 60) * 60
-            let d = Date(timeIntervalSinceReferenceDate: target)
-            return ReminderDue(date: d, whenKey: key(d, cal, timed: true), hasTimeOfDay: true, isDeadline: deadline)
+            let d = now.addingTimeInterval(s)
+            return ReminderDue(date: d, whenKey: key(d, cal, timed: true), hasTimeOfDay: true, isDeadline: deadline, after: s)
         }
         if let n = days, n > 0 {
             let day = cal.date(byAdding: .day, value: n, to: cal.startOfDay(for: now))!
             return dateOnly(day, now: now, cal: cal, defaultHour: defaultHour, deadline: deadline)
         }
         return nil
+    }
+
+    /// The words ask for an alarm, not only a reminder: "闹钟", "闹铃", "叫醒我", "set an alarm", "wake me". The app then rings an
+    /// AlarmKit alarm when Hi is allowed to, else it sets a notification and says so.
+    public static func asksForAlarm(_ text: String) -> Bool {
+        let t = DecisionSerializer.normalize(text).lowercased()
+        if ["闹钟", "闹铃", "叫醒我", "叫我起床"].contains(where: t.contains) { return true }
+        return rx(#"\b(alarms?|wake\s+me(\s+up)?)\b"#, t) != nil
     }
 
     // MARK: 日期锚点 + 钟点

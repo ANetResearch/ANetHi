@@ -12,27 +12,29 @@ extension NoteSession {
         model.listen.vault = { [weak self] in self?.store.vault }
     }
 
-    /// Routes an "Ask Hi" transcript like a typed send, `via: .voice`, without touching the draft or its attachments.
-    ///
-    /// - note: the voice memory already is the note (audio + transcript, saved before it was understood): nothing more is made.
-    /// - anything else (remind, recall, chat, task, reply, app): the router does it with the transcript, and the voice memory is
-    ///   moved to Recently deleted (7 days), so one utterance leaves one thing behind, not two.
+    /// Routes what was said (an "Ask Hi" capture or a Home mic recording, round 6) like a typed send, `via: .voice`, without
+    /// touching the draft or its attachments. The voice memory is the source (`SendInput.source`), so the recording stays with what
+    /// was made (doc 20 section 6, audio retention):
+    /// - note: the voice memory is the note (audio + transcript, saved before it was understood); nothing is written again.
+    /// - remind: the voice memory becomes the to-do (marked, reminder or alarm scheduled); its recording stays.
+    /// - task: the task starts with the transcript; the voice memory stays as its source, tagged "Task".
+    /// - anything else (recall, chat, reply, app command): the answer is what stays; the voice memory moves to Recently deleted
+    ///   (7 days), so a question leaves one thing behind, not two.
     /// - the router could not do it (no agent, nothing to reply to, not saved): the voice memory stays, with the usual line.
     @discardableResult
     func routeDictation(_ text: String, voiceID: String) async -> IntentOutcome? {
         let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !t.isEmpty else { return nil }
+        // Thrown away meanwhile (Undo, Discard, deleted from the stream): nothing to act on.
+        guard let m = (try? store.vault.get(id: voiceID)) ?? nil, m.deletedAt == nil else { return nil }
         var ctx = contextInput(via: .voice)
         ctx.text = t
         ctx.attachments = []
-        // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
-        let r = await router.resolveSaid(ctx)
-        if r.resolved.mode == .note {
-            AccessibilityNotification.Announcement(nL("Saved")).post()
-            return nil
-        }
         stage.interacted = true
-        let o = await router.sendSaid(SendInput(context: ctx, attachments: []))
+        // A mode picked by hand for a typed draft is not a choice about what was just said, and it stays the draft's choice.
+        let o = await router.sendSaid(SendInput(context: ctx, attachments: [], source: voiceID))
+        // The router's receipt (with Change) replaces the hold-to-talk Undo: Change -> Keep is the way back.
+        if voiceUndo?.id == voiceID { voiceUndo = nil; undoTask?.cancel() }
         if o.failed {
             if case .failed(let reason) = o.kind {
                 switch reason {
@@ -43,11 +45,29 @@ extension NoteSession {
             }
             return o
         }
-        store.delete(voiceID)
+        settleVoice(o, voiceID: voiceID)
         store.refreshTail()
         AccessibilityNotification.Announcement(IntentCopy.line(for: o).map(V4.render) ?? nL("Saved")).post()
         try? await Task.sleep(for: .milliseconds(140))
         requestScroll("bottom", anchor: .bottom, animated: true)
         return o
+    }
+
+    /// What stays of a voice memory after the router acted on it (also after Change within 5 s): kept as the note or the to-do;
+    /// tagged as a task's source; or moved to Recently deleted when the answer is what stays. The Trace remembers the outcome.
+    func settleVoice(_ o: IntentOutcome, voiceID: String) {
+        if case .task = o.kind {} else if let tag = voiceTaskTags.removeValue(forKey: voiceID) { store.dismissAnnotation(tag) }
+        switch o.kind {
+        case .kept, .todo:
+            break
+        case .task:
+            if voiceTaskTags[voiceID] == nil { voiceTaskTags[voiceID] = store.annotate(voiceID, kind: .entity, text: V4.home("intent.voice.task.tag")) }
+        default:
+            if let m = (try? store.vault.get(id: voiceID)) ?? nil, m.deletedAt == nil { store.delete(voiceID) }
+        }
+        voiceTraces[voiceID] = IntentCopy.line(for: o, relative: false).map {
+            TraceItem(id: voiceID, entryID: voiceID, glyph: IntentCopy.glyph(for: o), text: $0, at: o.at)
+        }
+        lastVoiceSend = (o.id, voiceID)
     }
 }

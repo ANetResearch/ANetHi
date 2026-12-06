@@ -55,6 +55,8 @@ final class StageDriver {
         withObservationTracking {
             _ = session.entries
             _ = session.capture
+            _ = session.model.listen.following
+            _ = session.voiceTraces
             _ = session.model.voice.liveText
             _ = session.model.voice.liveStatus
             _ = session.pendingApprovalsSorted.map(\.id)

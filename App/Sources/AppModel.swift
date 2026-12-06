@@ -163,6 +163,10 @@ final class AppModel {
         }
         rt.stopVoice = { [weak self] in await self?.voice.stop() }
         rt.listen = { [weak self] fromControl in await self?.listen.press(from: fromControl ? .control : .intent) }
+        rt.listenInBackground = { [weak self] fromControl in
+            await self?.listen.pressInBackground(from: fromControl ? .control : .intent) ?? .openApp
+        }
+        rt.listenForegroundFailed = { [weak self] error in self?.listen.foregroundFailed(error) }
         rt.decideApproval = { [weak self] id, allow in
             guard let hub = self?.commandCenter as? CommandHub else { return false }
             // 远程表面：只允许一次；高风险由指令中心以 needsHold 拒绝（LA 上本来就没有按钮）。
@@ -206,6 +210,11 @@ final class AppModel {
         warmPrivacy()
         let new = Ingestor(vault: vault, spool: spool).drain()
         if !new.isEmpty { log.info("ingested \(new.count) spool entries") }
+        // An Ask Hi press that ran outside this process (round 6): listen now that Hi is in front, unless this process already got it.
+        if let fromControl = HiShared.takeListenRequest(), HiRuntime.shared.pendingRoute?.hasPrefix("listen") != true, !voice.isRecording {
+            ListenCapture.noteNotInApp(fromControl: fromControl)
+            Task { await listen.press(from: fromControl ? .control : .intent) }
+        }
         if let route = HiRuntime.shared.pendingRoute {
             HiRuntime.shared.pendingRoute = nil
             showMemory = false; showActivity = false

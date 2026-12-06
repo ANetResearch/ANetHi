@@ -47,6 +47,15 @@ final class NoteSession {
     @ObservationIgnored var intentEnv: SessionIntentEnvironment?
     /// 一次记下落了几条（文字 + 附件）：撤销 / Change 把它们一起删。键 = 主条 id。
     @ObservationIgnored var keptGroups: [String: [String]] = [:]
+    /// The to-do mark a reminder added to a note (annotation id, key = note id): undoing a spoken reminder takes off only the mark.
+    @ObservationIgnored var todoTags: [String: String] = [:]
+    /// Round 6: what the router made of a voice memory (key = its id), so the Trace keeps saying it after the 5 s Change window
+    /// instead of "Kept: voice" (this launch only; a memory routed earlier reads as a voice memory).
+    var voiceTraces: [String: TraceItem] = [:]
+    /// The "Task" tag on a voice memory that started a task (annotation id, key = memory id): Change away from the task takes it off.
+    @ObservationIgnored var voiceTaskTags: [String: String] = [:]
+    /// The last send that came from a voice memory: Change within 5 s settles that memory again (`settleVoice`).
+    @ObservationIgnored var lastVoiceSend: (outcome: UUID, voiceID: String)?
     /// 附件的媒体分析任务（键 = 附件 id）。
     @ObservationIgnored var analysisTasks: [String: Task<Void, Never>] = [:]
     /// 分析完成的信号（键 = 附件 id）：发送清空输入后，仍能按 id 取到。

@@ -55,6 +55,11 @@ final class HiRuntime {
     /// "Ask Hi" (Action Button / Control / Back Tap / Siri): listening starts, or (while listening) ends. Round 5.
     /// `fromControl`: the Ask Hi control ran it (the Action Button's Controls entry, or Control Center), not Siri or a shortcut.
     var listen: (@MainActor (_ fromControl: Bool) async -> Void)?
+    /// Round 6: the same press arriving while Hi is not in front (the Action Button on the Lock Screen). Tries to start recording
+    /// without unlocking; says whether the intent should now bring Hi forward.
+    var listenInBackground: (@MainActor (_ fromControl: Bool) async -> ListenBackgroundResult)?
+    /// Round 6: `continueInForeground` threw (the phone was not unlocked); for the Action Button diagnostic.
+    var listenForegroundFailed: (@MainActor (_ error: String) -> Void)?
     var ingestScreenshots: (@MainActor () async throws -> Int)?
     /// 远程表面（锁屏 / LA）上的审批：`allow == true` 仅「允许一次」，高风险由指令中心拒绝（needsHold）。
     var decideApproval: (@MainActor (_ id: String, _ allow: Bool) async -> Bool)?
@@ -73,12 +78,36 @@ final class HiRuntime {
 
 enum MemoryEntrySource: String { case control, actionButton = "action_button", shortcut, app }
 
+/// What an Ask Hi press managed while Hi was not in front (round 6).
+enum ListenBackgroundResult: Sendable {
+    /// A second press: the recording ended. Nothing to open.
+    case ended
+    /// Recording without unlocking (Live Activity on the Lock Screen). Hi comes forward when the phone is unlocked.
+    case recording
+    /// Could not record from here: open Hi (Face ID when locked), then listen in front.
+    case openApp
+}
+
 /// 控制中心控件读的跨进程小状态（App Group UserDefaults）。
 enum HiShared {
     static var defaults: UserDefaults? { UserDefaults(suiteName: HiPaths.appGroup) }
     static let recordKind = "chat.anet.hi.control.record"
     static let lockKind = "chat.anet.hi.control.lock"
     static let listenKind = "chat.anet.hi.control.listen"
+
+    /// Round 6: an Ask Hi press that ran outside Hi's process asks Hi to listen when it comes to the front (consumed once, if recent).
+    static func requestListen(fromControl: Bool) {
+        defaults?.set(Date().timeIntervalSince1970, forKey: "hi.listen.requestedAt")
+        defaults?.set(fromControl, forKey: "hi.listen.requestedFromControl")
+    }
+
+    /// The pending request, at most `maxAge` seconds old; cleared when read. nil = none. The value = it came from the control.
+    static func takeListenRequest(maxAge: TimeInterval = 20) -> Bool? {
+        guard let d = defaults, let t = d.object(forKey: "hi.listen.requestedAt") as? Double else { return nil }
+        d.removeObject(forKey: "hi.listen.requestedAt")
+        guard Date().timeIntervalSince1970 - t <= maxAge else { return nil }
+        return d.bool(forKey: "hi.listen.requestedFromControl")
+    }
 
     /// 录音开始时间；nil = 未在录。
     static var recordingSince: Date? {
