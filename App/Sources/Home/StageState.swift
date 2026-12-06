@@ -14,6 +14,8 @@ enum HomeDrawer: Equatable, Identifiable {
     case source(askID: String, index: Int)
     /// What was sent。
     case sent(askID: String)
+    /// A history row or folded result the stream has no entry for (a local run, a chat turn): its words and Hi's (round 6).
+    case record(id: String)
     /// 高风险批准的 VoiceOver 确认走 `ShAlertDialog`，不在这里。
     var id: String {
         switch self {
@@ -21,6 +23,7 @@ enum HomeDrawer: Equatable, Identifiable {
         case .peekList(let ids): "list:" + ids.joined(separator: ",")
         case .source(let a, let i): "source:\(a):\(i)"
         case .sent(let a): "sent:" + a
+        case .record(let r): "record:" + r
         }
     }
 }
@@ -106,6 +109,47 @@ final class StageState {
     /// 场景 / 夹具的显式请求（`StageDriver` 在下一次同步里消费；不依赖谁先启动）。
     var requestedOccupant: (StageOccupant, [StageOccupant])?
     var requestedAskID: String?
+
+    // MARK: Folding finished results (round 6, owner item 4)
+
+    /// Fold state per result id (run id / ask id / chat id). Rules: `ResultFold` (HiCore, tested).
+    var folds: [String: ResultFold] = [:]
+
+    /// The finished result on the Stage that folds (a run's result or report, a long answer), nil when the occupant is not one.
+    var foldableID: String? {
+        switch occupant {
+        case .run(let r):
+            guard r.phase == .done, !r.noteLookupPending, ResultFold.folds(text: r.result, hasDocument: r.noteID != nil) else { return nil }
+            return r.id
+        case .answer(let a):
+            guard a.phase == .done || a.phase == .stopped, let id = a.entryID, ResultFold.folds(text: a.text, hasDocument: false) else { return nil }
+            return id
+        default: return nil
+        }
+    }
+
+    func isFolded(_ id: String?) -> Bool { id.flatMap { folds[$0]?.folded } ?? false }
+
+    /// Feeds the fold rules. Only the result on the Stage takes signals (a result that left the Stage is history already).
+    func foldSignal(_ s: ResultFold.Signal, id: String? = nil) {
+        guard let id = id ?? foldableID else { return }
+        var f = folds[id] ?? ResultFold(id: id)
+        f.apply(s)
+        if folds[id] != f { folds[id] = f }
+    }
+
+    /// Ids on the Stage now and queued behind it: the history leaves them out (the present is not repeated above itself).
+    var presentIDs: Set<String> {
+        var out = Set<String>()
+        for o in [occupant] + waiting {
+            switch o {
+            case .answer(let a): if let id = a.entryID { out.insert(id) }
+            case .run(let r): out.insert(r.id)
+            default: break
+            }
+        }
+        return out
+    }
 
     /// 直接给 Stage 一个占用者（场景 / 夹具用；经仲裁器的路径在 `StageDriver`）。
     func present(_ o: StageOccupant, waiting w: [StageOccupant] = []) {

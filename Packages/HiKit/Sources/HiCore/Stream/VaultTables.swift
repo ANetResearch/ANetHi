@@ -301,6 +301,36 @@ extension Vault {
         return out
     }
 
+    // MARK: Home history (round 6): newest first, by time window
+
+    /// Memories captured strictly before `before` (nil = no upper bound) and at or after `since` (nil = no lower bound), newest first.
+    public func memoriesNewestFirst(before: Date?, since: Date? = nil, limit: Int) throws -> [MemoryItem] {
+        let (cond, args) = Self.window("captured_at", before: before, since: since)
+        return try withLock {
+            try query("SELECT json FROM memories WHERE deleted_at IS NULL\(cond) ORDER BY captured_at DESC LIMIT ?", args + [.int(Int64(limit))])
+        }
+    }
+
+    /// Asks in the same window, newest first.
+    public func asksNewestFirst(before: Date?, since: Date? = nil, limit: Int) throws -> [AskRecord] {
+        let (cond, args) = Self.window("created_at", before: before, since: since)
+        return try read("SELECT \(Self.askCols) FROM asks WHERE deleted_at IS NULL\(cond) ORDER BY created_at DESC LIMIT ?", args + [.int(Int64(limit))], Self.askMap)
+    }
+
+    /// Tasks in the same window, newest first.
+    public func tasksNewestFirst(before: Date?, since: Date? = nil, limit: Int) throws -> [TaskRecord] {
+        let (cond, args) = Self.window("created_at", before: before, since: since)
+        return try read("SELECT \(Self.taskCols) FROM tasks WHERE deleted_at IS NULL\(cond) ORDER BY created_at DESC LIMIT ?", args + [.int(Int64(limit))], Self.taskMap)
+    }
+
+    private static func window(_ column: String, before: Date?, since: Date?) -> (String, [SQLValue]) {
+        var cond = ""
+        var args: [SQLValue] = []
+        if let before { cond += " AND \(column) < ?"; args.append(.real(before.timeIntervalSince1970)) }
+        if let since { cond += " AND \(column) >= ?"; args.append(.real(since.timeIntervalSince1970)) }
+        return (cond, args)
+    }
+
     // MARK: 时长（语音/录屏；MemoryItem 不带时长字段，存 kv）
 
     public func setDuration(_ seconds: TimeInterval, for memoryID: String) throws { try setValue(String(seconds), for: "dur." + memoryID) }

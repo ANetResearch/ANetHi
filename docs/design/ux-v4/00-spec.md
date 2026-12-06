@@ -555,7 +555,7 @@ Portrait only (as v3). With the keyboard open the Stage zone shrinks (2.2) and s
 
 ### 4.1 The rule
 
-Vocabulary: **P** = Primary (on the Stage, full size, at most one). **S** = Secondary (the single Trace line, muted 15). **C** = Collapsed (not on Home; reached in Memory/Tasks/Approvals/Agents as one row per item). **H** = Hidden (never in product UI; Settings > Developer only). Home never scrolls to history (A2): the Stage scroll view scrolls only the current long answer.
+Vocabulary: **P** = Primary (on the Stage, full size, at most one). **S** = Secondary (the single Trace line, muted 15). **C** = Collapsed (not on Home; reached in Memory/Tasks/Approvals/Agents as one row per item). **H** = Hidden (never in product UI; Settings > Developer only). Home never scrolls to history (A2): the Stage scroll view scrolls only the current long answer. (Revised round 6, owner item 5: at rest A2 holds; scrolling up shows the history above the present, doc 33 "history".)
 
 Product conflict (must-fix 27): the owner's standing "interactive note" direction is satisfied by Memory (the full, note-like, day-grouped log, reachable in 2 actions); the owner's v3 feedback ("history need not all show; primary/secondary; focus on the current task") governs Home. No scroll-back on Home. A demoted answer is reopened from the Trace (Peek) with its citations intact.
 

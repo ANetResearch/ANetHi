@@ -11,6 +11,8 @@ struct CardShelf: View {
     let zone: CGRect
     /// The occupant's own frame (global), before the zone stretches it, and the occupant it was measured for.
     let content: OccupantFrame
+    /// The owner scrolled up into Home's history (round 6): the shelf belongs to the present, so it steps aside.
+    var away = false
 
     @Environment(\.dynamicTypeSize) private var dts
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -63,6 +65,7 @@ struct CardShelf: View {
             && hiddenFor == nil
             && !menuShowing && stage.topDrawer == nil
             && session.menu.drawer == nil
+            && !away
     }
 
     private var visible: Bool { store != nil && !cards.isEmpty && allowed }
