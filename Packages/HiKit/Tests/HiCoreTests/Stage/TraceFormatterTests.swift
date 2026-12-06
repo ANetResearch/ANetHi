@@ -71,4 +71,11 @@ import Testing
     @Test func everyGlyphHasALucideName() {
         for g in TraceGlyph.allCases { #expect(!g.lucideName.isEmpty) }
     }
+
+    @Test func aKeptReportIsNamedWithoutMarkup() {
+        let k = TraceFormatter.sentence("trace.kept.note", body: "# Kangguan Technology\n\n**Revenue** grew", budget: .kept)
+        guard case .text(let t)? = k.args.first else { Issue.record("shape: \(k)"); return }
+        #expect(!t.contains("#") && !t.contains("**"))
+        #expect(t.hasPrefix("Kangguan Technology"))
+    }
 }

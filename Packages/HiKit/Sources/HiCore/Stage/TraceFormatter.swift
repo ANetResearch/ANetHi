@@ -18,7 +18,8 @@ public enum TraceFormatter {
 
     /// 带动词的一行 Trace 文案：`key` 是 V4Home 表里的 `trace.*`，`body` 先按预算截断再作为 `{t}` / `{q}` 参数。
     public static func sentence(_ key: String, body: String, budget: Budget) -> V4Sentence {
-        .home(key, .text(truncate(body, limit: budget.rawValue)))
+        // A kept report or agent note is Markdown ("# Kangguan Technology ..."): the receipt names it in plain words, never raw markup.
+        .home(key, .text(truncate(MarkdownPlain.hasMarkup(body) ? MarkdownPlain.line(body) : body, limit: budget.rawValue)))
     }
 
     /// 同种回执 8 秒内合并（`Kept 3 notes`）。只合并「Kept」类；返回合并后的 Trace，或 nil（不可合并，调用方用 `new` 替换）。
