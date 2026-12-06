@@ -17,7 +17,9 @@ struct CardShelf: View {
     @Environment(\.dynamicTypeSize) private var dts
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.scenePhase) private var scenePhase
-    @ScaledMetric(relativeTo: .footnote) private var titleLine = HomeMetrics.cardTitleHeight
+    @Environment(\.locale) private var locale
+    /// One `caption` line box (18 Latin / 20 CJK, doc 35), scaled with the text size.
+    private var titleLine: CGFloat { HiFont.lineBox(.caption, script: .of(locale), size: dts) }
     /// The occupant (identity key) the fit rule hid the shelf for; nil = the fit rule allows the shelf.
     @State private var hiddenFor: String?
     @State private var seen = CardSeen()
@@ -146,7 +148,7 @@ struct CardShelf: View {
     }
 
     private var privacyLine: some View {
-        HiMetaText(V4.home("card.privacy.once"))
+        HiText(V4.home("card.privacy.once"), .caption)
             .frame(width: max(0, zone.width - 2 * HomeMetrics.contentInset), alignment: .leading)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { noteHeight = $0 }
             .accessibilityIdentifier("home.cards.privacy")
@@ -176,7 +178,7 @@ struct CardShelf: View {
     #if DEBUG
     @ViewBuilder private func titleMeasure(_ card: HiCard) -> some View {
         if showsTitles {
-            Text(card.title).font(.sh(.sm13)).lineLimit(1).fixedSize().hidden()
+            Text(card.title).hiType(.caption, script: .of(card.title)).lineLimit(1).fixedSize().hidden()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { probe.titleWidths[card.id] = $0 }
         }
     }
@@ -283,7 +285,7 @@ struct CardTile: View {
                               reveals: reveals, animates: animates, washPause: washPause)
                 if showsTitles {
                     Text(card.title)
-                        .font(.sh(.sm13))
+                        .hiType(.caption, script: .of(card.title))
                         .foregroundStyle(Color.sh.mutedForeground)
                         .lineLimit(titleLines)
                         .truncationMode(.tail)

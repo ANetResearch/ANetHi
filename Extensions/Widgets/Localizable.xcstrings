@@ -58,7 +58,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "APPROVE"
+            "value" : "Approve"
           }
         },
         "zh-Hans" : {
@@ -381,13 +381,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HI"
+            "value" : "Hi"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "HI"
+            "value" : "Hi"
           }
         }
       }
@@ -1333,7 +1333,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "TASK"
+            "value" : "Task"
           }
         },
         "zh-Hans" : {
@@ -1418,7 +1418,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "VOICE"
+            "value" : "Voice"
           }
         },
         "zh-Hans" : {

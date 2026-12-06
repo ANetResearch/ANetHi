@@ -88,8 +88,8 @@ public struct ShToastCard: View {
             case .normal: EmptyView()
             }
             VStack(alignment: .leading, spacing: 2) {
-                Text(t.title).font(.sh(.sm13, .medium)).foregroundStyle(Color.sh.foreground)
-                if let d = t.detail { Text(d).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+                Text(verbatim: t.title).hiType(.callout, script: .of(t.title)).foregroundStyle(Color.sh.foreground)
+                if let d = t.detail { HiText(d, .caption) }
             }
             Spacer(minLength: 0)
             if let at = t.actionTitle, let act = t.action {

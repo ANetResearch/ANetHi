@@ -140,12 +140,12 @@ private struct JevBenchView: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 16) {
-                Text("Jev bench").font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
+                Text("Jev bench").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(m.header).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
-                    if !m.modelLine.isEmpty { Text(m.modelLine).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground) }
+                    Text(m.header).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
+                    if !m.modelLine.isEmpty { Text(m.modelLine).hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     Text("\(JevBenchModel.contexts.count) fixed inputs x \(JevBenchModel.rounds) rounds = \(JevBenchModel.contexts.count * JevBenchModel.rounds) decisions per compute unit")
-                        .font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                        .hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 }
                 ShTable(caption: m.running ? "Running" : (m.finished ? "Done" : "Waiting"),
                         columns: [ShTableColumn(title: "Units", mono: true), ShTableColumn(title: "p50", alignment: .trailing, mono: true),
@@ -157,9 +157,9 @@ private struct JevBenchView: View {
                     ForEach(m.rows) { r in ShTableRow([r.units, r.load, r.tokenize]) }
                 }
                 ForEach(m.rows.filter { !$0.note.isEmpty }) { r in
-                    Text("\(r.units): \(r.note)\(r.shapes == "–" ? "" : " · shapes " + r.shapes)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text("\(r.units): \(r.note)\(r.shapes == "–" ? "" : " · shapes " + r.shapes)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                 }
-                if !m.footer.isEmpty { Text(m.footer).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+                if !m.footer.isEmpty { Text(m.footer).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 24)

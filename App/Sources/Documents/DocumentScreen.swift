@@ -87,7 +87,7 @@ struct DocumentScreen: View {
                     .accessibilityLabel(V4.docs("close"))
                     .accessibilityIdentifier("doc.close")
                 Text(verbatim: ref.title)
-                    .font(.sh(.sm, .medium))
+                    .hiType(.callout, strong: true, script: .of(ref.title))
                     .foregroundStyle(Color.sh.foreground)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity)

@@ -52,8 +52,8 @@ nonisolated enum HomeMetrics {
     static let cardGap: CGFloat = 12
     static let cardMax: CGFloat = 112
     static let cardTitleGap: CGFloat = 6
-    /// Geist 13/18 at the default size; scaled with `@ScaledMetric(relativeTo: .footnote)` where used.
-    static let cardTitleHeight: CGFloat = 18
+    /// The card title's box: one `caption` line box, 18 (Latin) / 20 (CJK) at the default size (doc 35); scaled with the role where used.
+    static func cardTitleHeight(cjk: Bool) -> CGFloat { HiType.caption.lineBox(cjk: cjk) }
     /// Minimum paper between the shelf and the Stage content.
     static let cardsToContent: CGFloat = 24
     /// Slack the content must leave before a hidden shelf comes back for the same occupant (fit-rule hysteresis, 1.1).
@@ -61,13 +61,4 @@ nonisolated enum HomeMetrics {
     /// Privacy line: 8 pt under the shelf (1.6.1).
     static let cardsNoteGap: CGFloat = 8
     static func cardSide(width: CGFloat) -> CGFloat { min(cardMax, floor((width - 2 * contentInset - 2 * cardGap) / 3)) }
-}
-
-extension StageSize {
-    /// 字重：Stage / M = 500，L / XL = 400（规格 2.3）。
-    var weightFace: String { self <= .m ? "Geist-Medium" : "Geist-Regular" }
-    /// 字距（em）。
-    var trackingEm: CGFloat { [-0.02, -0.015, -0.01, 0][rawValue] }
-    /// Dynamic Type 的相对样式（上限 AX1：见 `HiStageText`）。
-    var textStyle: Font.TextStyle { [.largeTitle, .title, .title2, .title3][rawValue] }
 }

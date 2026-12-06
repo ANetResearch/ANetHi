@@ -48,6 +48,8 @@ struct HomeStage: View {
                 HomeComposer(session: session, driver: driver, keyboardUp: keyboardUp)
             }
             .frame(width: g.size.width, height: g.size.height)
+            .onChange(of: g.size.width, initial: true) { _, w in StageMeasure.set(width: w - 2 * HomeMetrics.contentInset, size: dts) }
+            .onChange(of: dts) { _, s in StageMeasure.set(width: g.size.width - 2 * HomeMetrics.contentInset, size: s) }
         }
         .background(Color.sh.background)
         .previewCard(session: session)
@@ -137,7 +139,7 @@ struct HomeStage: View {
         return ShButton(variant: .ghost, size: .sm, action: { openTrace(t) }) {
             HStack(spacing: 8) {
                 if let glyph { MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true) }
-                Text(text).font(.custom("Geist-Regular", size: 15, relativeTo: .subheadline)).foregroundStyle(Color.sh.mutedForeground)
+                Text(text).hiType(.callout, script: .of(text)).foregroundStyle(Color.sh.mutedForeground)
                     .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -285,7 +287,7 @@ struct PeekList: View {
                     ShItem(size: .xs, action: { session.stage.open(.peek(entryID: id)) }) {
                         ShItemMedia(.icon(t.map { TraceGlyphIcon.icon($0.glyph) } ?? .penLine))
                         ShItemContent { ShItemTitle(t.map { V4.render($0.text) } ?? id) }
-                        ShItemActions { HiMonoCaption((t?.at ?? Date()).formatted(.dateTime.hour().minute().locale(.hi))) }
+                        ShItemActions { Text(verbatim: (t?.at ?? Date()).formatted(.dateTime.hour().minute().locale(.hi))).hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                 }
             }

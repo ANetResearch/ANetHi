@@ -34,7 +34,7 @@ public struct ResultFold: Equatable, Sendable {
 
     /// Being on screen this long counts as seen (for "returns later").
     public static let seenAfter: TimeInterval = 2
-    /// Long: more than this weighted length (`StageScale.weightedLength`; the size step where an answer drops to its smallest sizes),
+    /// Long: more than this weighted length (`StageScale.weightedLength`),
     /// or this many lines.
     public static let longLength: Double = 260
     public static let longLines = 6

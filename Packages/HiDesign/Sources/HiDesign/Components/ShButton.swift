@@ -27,7 +27,8 @@ public struct ShButtonStyle: ButtonStyle {
         let radius = shape == .pill ? size.height / 2 : ShRadius.md
         let outline = RoundedRectangle(cornerRadius: radius, style: .continuous)
         configuration.label
-            .font(.sh(.sm, .medium))
+            .hiType(.callout, strong: true)
+            .dynamicTypeSize(...DynamicTypeSize.accessibility3)
             .foregroundStyle(fg)
             .underline(variant == .link && p)
             .padding(.horizontal, size.hPad)

@@ -67,13 +67,13 @@ public struct ShDrawerFooter<Content: View>: View {
 public struct ShDrawerTitle: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground).accessibilityAddTraits(.isHeader) }
+    public var body: some View { HiText(text, .title, strong: true).accessibilityAddTraits(.isHeader) }
 }
 
 public struct ShDrawerDescription: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+    public var body: some View { HiText(text, .caption) }
 }
 
 /// Panel reveal 07：抽屉内层内容在容器滑入的同时 400 ms smooth-out 从 blur 2 / 透明淡入（减弱动效：只淡入 150 ms）。

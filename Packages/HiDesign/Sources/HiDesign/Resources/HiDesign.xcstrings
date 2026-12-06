@@ -87,7 +87,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ALLOWED"
+            "value": "Allowed"
           }
         },
         "zh-Hans": {
@@ -104,13 +104,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ANET HI"
+            "value": "ANet Hi"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "ANET HI"
+            "value": "ANet Hi"
           }
         }
       }
@@ -138,7 +138,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "APPROVE"
+            "value": "Approve"
           }
         },
         "zh-Hans": {
@@ -308,7 +308,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DENIED"
+            "value": "Denied"
           }
         },
         "zh-Hans": {
@@ -325,7 +325,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DONE"
+            "value": "Done"
           }
         },
         "zh-Hans": {
@@ -342,7 +342,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DRAFT"
+            "value": "Draft"
           }
         },
         "zh-Hans": {
@@ -359,7 +359,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DUP"
+            "value": "Duplicate"
           }
         },
         "zh-Hans": {
@@ -410,7 +410,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "EXPIRED"
+            "value": "Expired"
           }
         },
         "zh-Hans": {
@@ -478,7 +478,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "FAILED"
+            "value": "Failed"
           }
         },
         "zh-Hans": {
@@ -518,7 +518,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Hi 的批注:"
+            "value": "Hi 的批注："
           }
         }
       }
@@ -563,7 +563,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "LIVE"
+            "value": "Live"
           }
         },
         "zh-Hans": {
@@ -580,7 +580,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "LOCAL"
+            "value": "Local"
           }
         },
         "zh-Hans": {
@@ -699,7 +699,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "NOT SAVED"
+            "value": "Not saved"
           }
         },
         "zh-Hans": {
@@ -852,7 +852,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "QUEUED"
+            "value": "Queued"
           }
         },
         "zh-Hans": {
@@ -869,7 +869,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "RETRY"
+            "value": "Retry"
           }
         },
         "zh-Hans": {
@@ -886,7 +886,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "RUNNING"
+            "value": "Running"
           }
         },
         "zh-Hans": {
@@ -988,7 +988,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "SAVED"
+            "value": "Saved"
           }
         },
         "zh-Hans": {
@@ -1005,7 +1005,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "SHARE → HI"
+            "value": "Share → Hi"
           }
         },
         "zh-Hans": {
@@ -1022,13 +1022,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "STACK"
+            "value": "Stack"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "STACK"
+            "value": "叠"
           }
         }
       }
@@ -1243,7 +1243,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "TASK"
+            "value": "Task"
           }
         },
         "zh-Hans": {
@@ -1396,7 +1396,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "VOICE"
+            "value": "Voice"
           }
         },
         "zh-Hans": {
@@ -1413,7 +1413,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "WAITING"
+            "value": "Waiting"
           }
         },
         "zh-Hans": {
@@ -1453,7 +1453,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "说点什么,或按住说话"
+            "value": "说点什么，或按住说话"
           }
         }
       }

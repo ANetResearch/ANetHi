@@ -29,7 +29,7 @@ struct AgentsPage: View {
                     VStack(alignment: .leading, spacing: 20) {
                         VStack(alignment: .leading, spacing: 8) {
                             PageLabel(V4.pages("agents.computers.label"))
-                            Text(V4.pages("computers.how")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                            Text(V4.pages("computers.how")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                                 .fixedSize(horizontal: false, vertical: true)
                         }
                         if node.isAvailable { thisPhone }
@@ -46,7 +46,7 @@ struct AgentsPage: View {
                         } else if model.loaded {
                             let online = agents.filter { $0.isOnline(paired: paired, now: session.now) }.count
                             Text(V4.pages("agents.summary", agents.count, online))
-                                .font(.sh(.base, .semibold)).tracking(-0.32).foregroundStyle(Color.sh.foreground)
+                                .hiType(.body, strong: true).foregroundStyle(Color.sh.foreground)
                                 .accessibilityAddTraits(.isHeader)
                             if asTable { table(agents, paired: paired) } else { list(agents, paired: paired) }
                             footer
@@ -82,10 +82,10 @@ struct AgentsPage: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Text(V4.pages(ready ? "local.how" : "local.needs.d")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+            Text(V4.pages(ready ? "local.how" : "local.needs.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
             if recent.isEmpty {
-                if ready { Text(V4.pages("local.runs.none")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) }
+                if ready { Text(V4.pages("local.runs.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) }
             } else {
                 PageLabel(V4.pages("local.runs")).padding(.top, 4)
                 ShItemGroup(spacing: 4) {
@@ -203,7 +203,7 @@ struct AgentDrawer: View {
             }
             ScrollView {
                 VStack(alignment: .leading, spacing: 28) {
-                    if isLocal { Text(V4.pages("local.how")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) } else { details }
+                    if isLocal { Text(V4.pages("local.how")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) } else { details }
                     if t3Setup { t3Section } else { trustSection }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
@@ -248,15 +248,15 @@ struct AgentDrawer: View {
             ShToggleGroup(
                 selection: Binding(get: { level }, set: { request($0) }),
                 items: Self.levelItems, variant: .outline, size: .default)
-            Text(V4.pages("trust.s\(level)")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+            Text(V4.pages("trust.s\(level)")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
             if level == 3, let until = t3Until {
-                Text(V4.pages("trust.t3.until", PageFormat.time(until))).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
+                Text(V4.pages("trust.t3.until", PageFormat.time(until))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             }
             if unavailable {
-                Text(V4.pages("trust.t3.unavailable")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                Text(V4.pages("trust.t3.unavailable")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             }
-            Text(V4.pages("trust.never")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+            Text(V4.pages("trust.never")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
             if level >= 2 {
                 ShButton(V4.pages("trust.takeback"), variant: .ghost) { apply(1) }
@@ -273,7 +273,7 @@ struct AgentDrawer: View {
             ShField(V4.pages("trust.expiry")) {
                 ShToggleGroup(selection: $duration, items: Self.expiryItems, variant: .outline, size: .default)
             }
-            Text(V4.pages("trust.never")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            Text(V4.pages("trust.never")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 8) {
                 ShButton(V4.pages("common.cancel"), variant: .ghost) { Motion.animate { t3Setup = false } }
                 Spacer(minLength: 0)

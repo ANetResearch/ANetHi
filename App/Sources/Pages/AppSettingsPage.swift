@@ -139,7 +139,7 @@ struct AppSettingsPage: View {
                               items: [("never", V4.pages("settings.agents.delegation.never"), nil),
                                       ("ask", V4.pages("settings.agents.delegation.ask"), nil)],
                               variant: .outline, size: .sm)
-                Text(V4.pages("settings.agents.delegation.d")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                Text(V4.pages("settings.agents.delegation.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             }
             .padding(.vertical, 8)
         }
@@ -272,7 +272,7 @@ struct AppSettingsPage: View {
             ShField(V4.pages("set.model.name")) { ShInput("gpt-4o-mini", text: $s.customFastModel) }
             HStack(spacing: 12) {
                 ShButton(V4.pages("set.model.test"), variant: .outline, size: .sm, loading: testing) { Task { await runTest() } }
-                if let test { Text(test.text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+                if let test { Text(test.text).hiType(.caption, script: .of(test.text)).foregroundStyle(Color.sh.mutedForeground) }
             }
         }
         .padding(.vertical, 12)
@@ -495,12 +495,12 @@ struct AppSettingsPage: View {
         ShCollapsible(isOpen: $deletedOpen) {
             HStack(spacing: 8) {
                 ShFieldLabel(V4.pages("set.deleted"))
-                Text("\(stats.trash.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
+                Text("\(stats.trash.count)").hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
                 Spacer(minLength: 0)
             }
         } content: {
             if stats.trash.isEmpty {
-                Text(V4.pages("set.deleted.none")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).padding(.bottom, 12)
+                Text(V4.pages("set.deleted.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).padding(.bottom, 12)
             } else {
                 ShItemGroup(spacing: 2) {
                     ForEach(stats.trash) { m in
@@ -542,7 +542,7 @@ struct AppSettingsPage: View {
             Image("AgentNetworkWordmark").resizable().renderingMode(.template).scaledToFit().frame(height: 12)
                 .foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading)
                 .padding(.vertical, 12).padding(.horizontal, 8).accessibilityLabel(Text(V4.pages("about.wordmark")))
-            Text(V4.pages("set.about.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+            Text(V4.pages("set.about.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .padding(.horizontal, 8).padding(.bottom, 4).fixedSize(horizontal: false, vertical: true)
         }
     }

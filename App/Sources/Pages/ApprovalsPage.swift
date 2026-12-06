@@ -90,8 +90,8 @@ struct ApprovalsPage: View {
                     let rows = byDay[day] ?? []
                     ShAccordionItem(id: "r\(Int(day.timeIntervalSince1970))") {
                         HStack(spacing: 8) {
-                            Text(PageFormat.dayLabel(day, now: session.now, calendar: cal)).font(.sh(.base, .medium)).foregroundStyle(Color.sh.foreground)
-                            Text("\(rows.count)").font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
+                            Text(PageFormat.dayLabel(day, now: session.now, calendar: cal)).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
+                            Text("\(rows.count)").hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)   // lint-ui:allow
                             Spacer(minLength: 0)
                         }
                         .accessibilityElement(children: .combine)
@@ -136,8 +136,8 @@ private struct PendingRow: View {
     var body: some View {
         ShItem(variant: .outline, size: .default) {
             ShItemContent {
-                Text(item.title).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-                Text(detail).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                Text(item.title).hiType(.callout, script: .of(item.title)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                Text(detail).hiType(.caption, script: .of(detail)).foregroundStyle(Color.sh.mutedForeground)
                 HStack(spacing: 8) {
                     if risky {
                         HoldToApproveButton(title: V4.pages("approve.hold"), menu: session.menu) { decide(true) }

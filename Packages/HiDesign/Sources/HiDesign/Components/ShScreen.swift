@@ -23,8 +23,8 @@ public struct ShEmpty: View {
                 Icon(icon, size: 24).foregroundStyle(Color.sh.foreground)
                     .frame(width: 40, height: 40)
                     .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
-                title.font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
-                message.font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+                title.hiType(.body, strong: true).foregroundStyle(Color.sh.foreground)
+                message.hiType(.callout).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
             }
             .padding(32).frame(maxWidth: 320)
             .accessibilityElement(children: .combine)
@@ -58,13 +58,13 @@ public struct ShEmptyMedia: View {
 public struct ShEmptyTitle: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.base, .medium)).foregroundStyle(Color.sh.foreground).accessibilityAddTraits(.isHeader) }
+    public var body: some View { HiText(text, .body, strong: true).accessibilityAddTraits(.isHeader) }
 }
 
 public struct ShEmptyDescription: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center) }
+    public var body: some View { HiText(text, .callout, ink: .muted).multilineTextAlignment(.center) }
 }
 
 public struct ShEmptyContent<Content: View>: View {

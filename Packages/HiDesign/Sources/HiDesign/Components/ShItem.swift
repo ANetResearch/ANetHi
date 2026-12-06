@@ -96,14 +96,14 @@ public struct ShItemContent<Content: View>: View {
 public struct ShItemTitle: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).lineLimit(1) }
+    public var body: some View { HiText(text, .callout).lineLimit(1) }
 }
 
 public struct ShItemDescription: View {
     let text: String
     let lines: Int
     public init(_ text: String, lines: Int = 2) { self.text = text; self.lines = lines }
-    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(lines).truncationMode(.tail).multilineTextAlignment(.leading) }
+    public var body: some View { HiText(text, .caption).lineLimit(lines).truncationMode(.tail).multilineTextAlignment(.leading) }
 }
 
 public struct ShItemActions<Content: View>: View {

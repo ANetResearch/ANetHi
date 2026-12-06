@@ -56,39 +56,39 @@ public struct HiLiveSlipView<Trailing: View>: View {
         case .recording(let elapsed, let transcript):
             VStack(alignment: .leading, spacing: 6) {
                 HStack(spacing: 10) {
-                    Text(timerInterval: elapsed, countsDown: false, showsHours: false).hi(.time).foregroundStyle(Color.sh.foreground)
+                    Text(timerInterval: elapsed, countsDown: false, showsHours: false).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.foreground)
                     HiLevelMeter(level: 0.6, live: false).frame(width: 96)
                     Spacer(minLength: 4)
                     trailing
                 }
                 if !transcript.isEmpty {
-                    Text(transcript).hi(.margin).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
+                    HiText(transcript, .caption).lineLimit(2)
                 }
             }
         case .task(_, let step):
             HStack(spacing: 8) {
                 Icon(.loader, size: 16).foregroundStyle(Color.sh.mutedForeground)
-                Text(step).hi(.note).lineLimit(2)
+                HiText(step, .body).lineLimit(2)
                 Spacer(minLength: 4)
                 trailing
             }
         case .approve(let summary, let risk):
             VStack(alignment: .leading, spacing: 6) {
-                Text(summary).hi(.note).lineLimit(2)
+                HiText(summary, .body).lineLimit(2)
                 HStack(spacing: 8) {
-                    Text(hiL("Risk")).hi(.margin).foregroundStyle(Color.sh.mutedForeground)
+                    HiText(hiL("Risk"), .caption)
                     HiCells(filled: min(3, max(0, risk) + 1), total: 3)
-                    Text(riskLabel(risk)).hi(.margin).foregroundStyle(Color.sh.mutedForeground)
+                    HiText(riskLabel(risk), .caption)
                     Spacer(minLength: 4)
                     trailing
                 }
             }
         case .share(let preview, let state):
             HStack(spacing: 8) {
-                Text(preview).hi(.note).lineLimit(1)
+                HiText(preview, .body).lineLimit(1)
                 Spacer(minLength: 4)
                 if state == .failed, Trailing.self == EmptyView.self {
-                    Text(hiL("Not saved · Retry")).hi(.margin).foregroundStyle(Color.sh.mutedForeground)
+                    HiText(hiL("Not saved · Retry"), .caption)
                 }
                 trailing
             }

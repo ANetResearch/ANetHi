@@ -13,8 +13,8 @@ struct QuestionStage: View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 12) {
             VStack(alignment: .leading, spacing: 4) {
-                if let d = notice.detail { HiMetaText(V4.render(d)).lineLimit(2) }
-                HiStageText(V4.render(notice.title))
+                if let d = notice.detail { HiText(V4.render(d), .caption).lineLimit(2) }
+                HiText(V4.render(notice.title), .display).stageBlock()
             }
             .accessibilityElement(children: .combine)
             .accessibilityIdentifier("stage.question")

@@ -86,14 +86,13 @@ enum PageFormat {
     }
 }
 
-// MARK: - 区块标签（Geist Mono 11 大写 +0.08em muted：lieflat 来源线同款）
+// MARK: - 区块标签（`caption` strong muted, sentence case：文档 35）
 
 struct PageLabel: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase)
-            .foregroundStyle(Color.sh.mutedForeground)
+        HiText(text, .caption, strong: true, ink: .muted)
             .accessibilityAddTraits(.isHeader)
     }
 }

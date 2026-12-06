@@ -72,7 +72,7 @@ final class StageState {
     /// 审批接管时被挤下来的答案（Trace 说 `Answer ready`，Peek 读它）。
     var readyAnswerID: String?
     /// 字号只降不升：`StageScale.next`。随占用者换而复位。
-    var scaleSize: StageSize = .stage
+    var scaleSize: StageRole = .display
     /// 引用预览卡（点了哪个角标）。`HomeStage` 在整页层画 `ShHoverCard`（不被 Stage 滚动区裁切）。
     struct MarkerPreview: Equatable { var occurrence: Int; var display: Int; var info: CitationInfo; var askID: String; var index: Int }
     var preview: MarkerPreview?
@@ -154,7 +154,7 @@ final class StageState {
     /// 直接给 Stage 一个占用者（场景 / 夹具用；经仲裁器的路径在 `StageDriver`）。
     func present(_ o: StageOccupant, waiting w: [StageOccupant] = []) {
         occupant = o; waiting = w
-        scaleSize = .stage
+        scaleSize = .display
     }
 }
 

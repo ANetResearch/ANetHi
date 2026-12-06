@@ -52,7 +52,7 @@ struct MemoryPage: View {
         ShButton(variant: .outline, size: .lg, fill: true, action: { session.menu.present(.search("")) }) {
             HStack(spacing: 8) {
                 Icon(.search, size: 16).foregroundStyle(Color.sh.mutedForeground)
-                Text(V4.pages("memory.search")).font(.custom("Geist-Regular", size: 15, relativeTo: .body)).foregroundStyle(Color.sh.mutedForeground)
+                Text(V4.pages("memory.search")).hiType(.callout).foregroundStyle(Color.sh.mutedForeground)
                 Spacer(minLength: 0)
             }
         }
@@ -137,8 +137,8 @@ struct MemoryPage: View {
 
     private func dayTrigger(_ label: String, _ count: Int, primary: Bool) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.sh(.base, primary ? .semibold : .medium)).foregroundStyle(primary ? Color.sh.foreground : Color.sh.foreground.opacity(0.9))
-            Text(count.formatted(.number.locale(.hi))).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+            Text(label).hiType(.caption, strong: true, script: .of(label)).foregroundStyle(primary ? Color.sh.foreground : Color.sh.mutedForeground)
+            Text(count.formatted(.number.locale(.hi))).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -146,8 +146,8 @@ struct MemoryPage: View {
 
     private func monthTrigger(_ label: String, _ count: Int) -> some View {
         HStack(spacing: 8) {
-            Text(label).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
-            Text(count.formatted(.number.locale(.hi))).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+            Text(label).hiType(.caption, strong: true, script: .of(label)).foregroundStyle(Color.sh.mutedForeground)
+            Text(count.formatted(.number.locale(.hi))).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
             Spacer(minLength: 0)
         }
         .accessibilityElement(children: .combine)
@@ -269,7 +269,7 @@ private struct MemoryRow: View {
             ShItemMedia(.icon(PageFormat.kindIcon(item.kind)))
             ShItemContent { ShItemTitle(PageFormat.rowTitle(item, duration: duration)) }
             ShItemActions {
-                Text(PageFormat.time(item.capturedAt)).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                Text(PageFormat.time(item.capturedAt)).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
             }
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in menu = true })

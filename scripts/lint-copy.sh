@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# UX v3 + v4 文案 / 规则检查：hero 长度、P9「sent」规则、Locale.current 禁用、SF Symbols 禁用、emoji 禁用（所有 .xcstrings 与 Swift 字符串）、catalog en+zh-Hans 齐全、
+# UX v3 + v4 文案 / 规则检查：zh-Hans 全角标点（文档 35）、hero 长度、P9「sent」规则、Locale.current 禁用、SF Symbols 禁用、emoji 禁用（所有 .xcstrings 与 Swift 字符串）、catalog en+zh-Hans 齐全、
 # V4 表（V4Home/V4Menu/V4Pages/V4Node）：en+zh 齐全、占位符数一致、en 无 `!`、P9（排队类文案不得说 sent）、问候 ≤ 8 词 / ≤ 14 字、无命令式帮助（白名单：输入框占位符等）。
 set -euo pipefail
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
@@ -61,9 +61,14 @@ for n, strs in cats.items():
 # V4 表必须有 key 且 en/zh 齐全（上面循环已逐 key 检查缺失）；这里检查表本身非空。
 for n in V4NAMES:
     if not cats[n]: fail.append(f"{n}: empty catalog")
+# 中文标点（文档 35 §2.3）：zh-Hans 值里汉字后面直接跟 ASCII , : ; ? ! 即失败（用全角 ，：；？！）。
+HAN_ASCII = re.compile(r"[\u3400-\u9fff\uf900-\ufaff][,:;?!]")
 # emoji：所有 .xcstrings（含 HiDesign / HiKit 包内）
 for f in glob.glob("**/*.xcstrings", recursive=True):
     if "/build/" in f or f.startswith("refs/") or "/.build/" in f: continue
+    for k, v in json.load(open(f, encoding="utf-8"))["strings"].items():
+        zh = v.get("localizations", {}).get("zh-Hans", {}).get("stringUnit", {}).get("value", "")
+        if HAN_ASCII.search(zh): fail.append(f"{f}: {k!r}: ASCII punctuation after Han in zh-Hans ({zh!r}); use full-width")
     for i, line in enumerate(open(f, encoding="utf-8").read().splitlines(), 1):
         if EMOJI.search(line): fail.append(f"{f}:{i}: emoji")
 newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell", "App/Sources/Thread", "App/Sources/Composer",

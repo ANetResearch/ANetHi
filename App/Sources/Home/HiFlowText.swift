@@ -112,7 +112,7 @@ struct HiFlowLayout: Layout {
 /// - 整段对 VoiceOver 是一个元素；来源经 `accessibilityActions` 暴露（"Source 1: …"）。
 struct HiFlowText: View {
     let markup: AnswerMarkup
-    let size: StageSize
+    let size: StageRole
     /// 当前打开预览的角标（出现序号）。
     var selected: Int?
     /// 角标的朗读标签：显示编号 -> "Source 1: Contract email, 2 December"。
@@ -121,13 +121,21 @@ struct HiFlowText: View {
     var animatesArrival = false
 
     @Environment(\.accessibilityReduceMotion) private var reduce
+    @Environment(\.dynamicTypeSize) private var dts
 
     private static let wordLimit = 400
 
-    private var font: Font { HiStageFont.font(size) }
-    private var ui: UIFont { HiStageFont.ui(size) }
+    /// The Stage holds at AX1 (`.dynamicTypeSize` below), so the measured fonts do too.
+    private var typeSize: DynamicTypeSize { min(dts, .accessibility1) }
+    private var role: HiType { HiType(size) }
+    private var script: HiScript { HiScript.of(markup.plain) }
+    private var font: Font { HiFont.font(role, size: typeSize) }
+    private var ui: UIFont { HiFont.ui(role, size: typeSize) }
+    private var tracking: CGFloat { HiFont.tracking(role, script: script, size: typeSize) }
+    /// The role's line box for the answer's script (doc 35: PingFang's box for CJK), scaled with the text size.
+    private var lineBox: CGFloat { HiFont.lineBox(role, script: script, size: typeSize) }
     private var spaceWidth: CGFloat { (" " as NSString).size(withAttributes: [.font: ui]).width }
-    private var baseline: CGFloat { (size.leading - ui.lineHeight) / 2 + ui.ascender }
+    private var baseline: CGFloat { (lineBox - ui.lineHeight) / 2 + ui.ascender }
 
     struct Item: Identifiable { let id: Int; let token: AnswerToken; let occurrence: Int? }
 
@@ -148,7 +156,7 @@ struct HiFlowText: View {
     var body: some View {
         let paras = paragraphs
         let long = wordCount > Self.wordLimit      // 每次 body 只算一次
-        VStack(alignment: .leading, spacing: 12) {
+        VStack(alignment: .leading, spacing: HiFont.paragraphGap(role, script: script, size: typeSize)) {
             ForEach(Array(paras.enumerated()), id: \.offset) { _, para in
                 if long { fallback(para) } else { flow(para) }
             }
@@ -171,7 +179,7 @@ struct HiFlowText: View {
     }
 
     private func flow(_ para: [Item]) -> some View {
-        HiFlowLayout(spaceWidth: spaceWidth, lineHeight: size.leading, baseline: baseline) {
+        HiFlowLayout(spaceWidth: spaceWidth, lineHeight: lineBox, baseline: baseline) {
             ForEach(para) { item in
                 tokenView(item.token, occurrence: item.occurrence)
                     .layoutValue(key: FlowKindKey.self, value: kind(item.token))
@@ -186,7 +194,7 @@ struct HiFlowText: View {
         let body = AnswerMarkup.render(para.map(\.token))
         let markers: [(Int, Int)] = para.compactMap { i in if case .marker(let d, _) = i.token, let o = i.occurrence { return (o, d) } else { return nil } }
         return VStack(alignment: .leading, spacing: 6) {
-            HiStageText(body, size: size)
+            HiText(body, role).stageBlock()
             if !markers.isEmpty {
                 HStack(spacing: 3) { ForEach(markers, id: \.0) { o, d in markerView(display: d, occurrence: o) } }
             }
@@ -206,7 +214,7 @@ struct HiFlowText: View {
     @ViewBuilder private func tokenView(_ t: AnswerToken, occurrence: Int?) -> some View {
         switch t {
         case .word(let s, _), .char(let s, _), .glue(let s):
-            Text(s).font(font).tracking(size.points * size.trackingEm).foregroundStyle(Color.sh.foreground).fixedSize()
+            Text(s).font(font).tracking(tracking).foregroundStyle(Color.sh.foreground).fixedSize()   // lint-type:allow word layout: role font and tracking from HiFont, measured with the same UIFont
         case .marker(let d, _):
             markerView(display: d, occurrence: occurrence ?? 0)
         case .paragraph:

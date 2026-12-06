@@ -15,7 +15,7 @@ struct CaptureLiveActivity: Widget {
             DynamicIsland {
                 DynamicIslandExpandedRegion(.leading) { IslandLabel(text: "VOICE", icon: .mic).foregroundStyle(Color.sh.foreground) }
                 DynamicIslandExpandedRegion(.trailing) {
-                    HStack(spacing: 6) { LiveDot(); IslandTimer(start: ctx.state.startedAt, size: .sm) }
+                    HStack(spacing: 6) { LiveDot(); IslandTimer(start: ctx.state.startedAt) }
                 }
                 DynamicIslandExpandedRegion(.bottom) { IslandExpandedBottom(state: ctx.state) }
             } compactLeading: {
@@ -43,15 +43,15 @@ struct AgentLiveActivity: Widget {
                         .foregroundStyle(Color.sh.foreground)
                 }
                 DynamicIslandExpandedRegion(.trailing) {
-                    Text(ctx.attributes.agent ?? "").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(ctx.attributes.agent ?? "").hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
                 }
                 DynamicIslandExpandedRegion(.bottom) {
-                    Text(ctx.state.text).font(.sh(.sm)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
+                    Text(ctx.state.text).hiType(.callout, script: .of(ctx.state.text)).lineLimit(2).frame(maxWidth: .infinity, alignment: .leading)
                 }
             } compactLeading: {
                 Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 12)
             } compactTrailing: {
-                Text(ctx.state.phase == .approve ? "!" : "…").font(.shMono(.xs))
+                Text(ctx.state.phase == .approve ? "!" : "…").hiType(.meta)
             } minimal: {
                 Icon(ctx.state.phase == .approve ? .circleAlert : .bot, size: 12)
             }

@@ -65,7 +65,7 @@ public struct HiChartCard<Chart: View, Table: View>: View {
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack(alignment: .center, spacing: 8) {
-                Text(title).font(.sh(.base, .semibold)).tracking(-0.32).foregroundStyle(Color.sh.foreground)
+                Text(verbatim: title).hiType(.body, strong: true, script: .of(title)).foregroundStyle(Color.sh.foreground)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
@@ -79,8 +79,8 @@ public struct HiChartCard<Chart: View, Table: View>: View {
                     .padding(.vertical, -6)                       // 命中区 44，布局行高不被撑开
                 }
             }
-            if case .empty(let line) = state { Text(line).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
-            else if let subtitle { Text(subtitle).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+            if case .empty(let line) = state { HiText(line, .caption) }
+            else if let subtitle { HiText(subtitle, .caption) }
             Group {
                 switch state {
                 case .ready:
@@ -97,7 +97,7 @@ public struct HiChartCard<Chart: View, Table: View>: View {
                 }
             }
             .padding(.vertical, 8)
-            Text(source).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+            HiText(source, .caption)
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .accessibilityElement(children: .contain)

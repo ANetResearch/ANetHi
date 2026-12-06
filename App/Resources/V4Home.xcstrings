@@ -4632,13 +4632,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "SENT TO DEEPSEEK · %1$lld REPLACED · %2$lld BLOCKED · %3$@"
+            "value" : "Sent to DeepSeek · %1$lld replaced · %2$lld blocked · %3$@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已发送至 DEEPSEEK · 替换 %1$lld · 拦截 %2$lld · %3$@"
+            "value" : "已发送至 DeepSeek · 替换 %1$lld · 拦截 %2$lld · %3$@"
           }
         }
       }

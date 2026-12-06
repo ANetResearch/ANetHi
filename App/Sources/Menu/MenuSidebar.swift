@@ -22,7 +22,7 @@ struct MenuSidebar: View {
             // 品牌标（round 5, doc 32 motion c）：官方 ANet smiley（28 pt 全标，浅色底用浅脸、深色模式用深脸）+ `Hi`。
             // 红色只在标里（品牌，不是提醒）；红点在本 App 里只表示「等你处理」，品牌处没有单独的红点。HStack 间距 8 >= 留白 7。
             AnetSmiley(size: HiStageMark.size, face: .auto, clearSpace: false).accessibilityHidden(true)
-            Text(V4.menu("brand")).font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground)
+            Text(V4.menu("brand")).hiType(.body, strong: true).foregroundStyle(Color.sh.sidebarForeground)
             Spacer(minLength: 0)
             ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) { newNote() }
                 .accessibilityLabel(V4.menu("new"))
@@ -103,7 +103,7 @@ struct MenuSidebar: View {
         let label = paired ? (agent.map { V4.menu("paired", $0) } ?? V4.menu("paired.plain")) : (waiting ? V4.node("pair.wait") : V4.menu("unpaired"))
         return HStack(spacing: 8) {
             Icon(paired ? .wifi : .wifiOff, size: 16).foregroundStyle(Color.sh.mutedForeground)
-            Text(label).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+            Text(label).hiType(.caption, script: .of(label)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             Spacer(minLength: 0)
             if !paired && !waiting { ShButton(V4.menu("pair"), variant: .outline, size: .sm) { pair() } }
         }

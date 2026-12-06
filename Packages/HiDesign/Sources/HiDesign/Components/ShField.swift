@@ -48,19 +48,19 @@ public struct ShField<Control: View>: View {
 public struct ShFieldLabel: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground) }
+    public var body: some View { HiText(text, .caption, strong: true, ink: .primary) }
 }
 
 public struct ShFieldDescription: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+    public var body: some View { HiText(text, .caption) }
 }
 
 public struct ShFieldError: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.destructive).accessibilityAddTraits(.updatesFrequently) }
+    public var body: some View { Text(verbatim: text).hiType(.caption, script: .of(text)).foregroundStyle(Color.sh.destructive).accessibilityAddTraits(.updatesFrequently) }
 }
 
 public struct ShFieldSeparator: View {

@@ -69,15 +69,15 @@ public struct HiStamp: View {
     public var body: some View {
         Group {
             if dts.isAccessibilitySize {
-                // AX：去掉描边框，变为前置 mono 文字 `[待批]`。
+                // AX：去掉描边框，变为前置文字 `[待批]`。
                 HStack(spacing: 4) {
                     if kind == .live { PulseDot(size: 8) }
-                    Text("[\(kind.label)]").hi(.stamp).foregroundStyle(ink)
+                    Text(verbatim: "[\(kind.label)]").hiType(.caption, strong: true, script: .of(kind.label)).foregroundStyle(ink)
                 }
             } else {
                 HStack(spacing: 4) {
                     if kind == .live { PulseDot(size: 6) }
-                    Text(kind.label).hi(.stamp)
+                    Text(verbatim: kind.label).hiType(.caption, strong: true, script: .of(kind.label))
                         .foregroundStyle(kind.inverted ? Color.sh.background : ink)
                 }
                 .padding(.horizontal, 5).padding(.vertical, 2)

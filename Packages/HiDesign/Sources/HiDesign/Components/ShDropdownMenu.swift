@@ -72,7 +72,7 @@ public struct ShDropdownMenuItem: View {
         Button { dismiss(); action() } label: {
             HStack(spacing: 8) {
                 if let icon { Icon(icon, size: 16).foregroundStyle(role == .destructive ? Color.sh.destructive : Color.sh.mutedForeground) }
-                Text(title).font(.sh(.sm)).foregroundStyle(role == .destructive ? Color.sh.destructive : Color.sh.foreground)
+                Text(verbatim: title).hiType(.callout, script: .of(title)).foregroundStyle(role == .destructive ? Color.sh.destructive : Color.sh.foreground)
                 Spacer(minLength: 0)
                 if checked { Icon(.check, size: 16).foregroundStyle(Color.sh.foreground).padding(.leading, 16) }
             }
@@ -99,7 +99,7 @@ public struct ShDropdownMenuLabel: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        Text(text).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).padding(.horizontal, 8).padding(.vertical, 6)
+        HiText(text, .callout, strong: true).padding(.horizontal, 8).padding(.vertical, 6)
             .accessibilityAddTraits(.isHeader)
     }
 }

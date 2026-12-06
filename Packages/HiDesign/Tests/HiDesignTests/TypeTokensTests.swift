@@ -1,0 +1,100 @@
+import HiCore
+import SwiftUI
+import Testing
+import UIKit
+@testable import HiDesign
+
+/// Doc 35: the type scale is six sizes on Apple's default curve, two weights, per-script line boxes. These pins keep it from growing
+/// quietly (scripts/lint-type.sh keeps stray sizes out of the views).
+@Suite struct TypeTokensTests {
+    @Test func exactlySixSizes() {
+        #expect(HiType.allCases.map(\.size) == [28, 22, 17, 15, 13, 12])
+        #expect(Set(HiType.allCases.map(\.size)).count == 6)
+    }
+
+    @Test func textStylesAreOneToOne() {
+        #expect(HiType.allCases.map(\.textStyle) == [.title, .title2, .body, .subheadline, .footnote, .caption])
+        #expect(HiType.allCases.map(\.uiTextStyle) == [.title1, .title2, .body, .subheadline, .footnote, .caption1])
+        // The default size of each text style is the role's size: Dynamic Type has no off-by-one steps.
+        for r in HiType.allCases {
+            #expect(abs(HiFont.pointSize(r, at: .large) - r.size) < 0.01, "\(r)")
+        }
+    }
+
+    @Test func lineBoxesAndGapsPerScript() {
+        #expect(HiType.allCases.map { $0.lineBox(cjk: false) } == [34, 28, 26, 22, 18, 16])
+        #expect(HiType.allCases.map { $0.lineBox(cjk: true) } == [40, 32, 28, 24, 20, 16])
+        #expect(HiType.body.lineBox(cjk: false, field: true) == 24 && HiType.body.lineBox(cjk: true, field: true) == 26)
+        for r in HiType.allCases { #expect(r.lineBox(cjk: true).truncatingRemainder(dividingBy: 2) == 0) }
+        #expect(HiType.body.paragraphGap.en == 12 && HiType.body.paragraphGap.zh == 14)
+    }
+
+    @Test func trackingOnlyOnLatinDisplay() {
+        #expect(abs(HiType.display.tracking(cjk: false) + 0.28) < 0.0001)
+        #expect(HiType.display.tracking(cjk: true) == 0)
+        for r in HiType.allCases where r != .display { #expect(r.tracking(cjk: false) == 0 && r.tracking(cjk: true) == 0) }
+    }
+
+    @Test func twoWeightsAndMonoOnlyForMeta() {
+        let faces = Set(HiType.allCases.flatMap { [$0.face(strong: false), $0.face(strong: true)] })
+        #expect(faces == ["Geist-Regular", "Geist-Medium", "GeistMono-Regular", "GeistMono-Medium"])
+        #expect(HiType.allCases.filter(\.isMono) == [.meta])
+        #expect(HiType.cjkFace(strong: false) == "PingFangSC-Regular" && HiType.cjkFace(strong: true) == "PingFangSC-Medium")
+        #expect(!HiDesign.fontNames.contains { $0.contains("SemiBold") || $0.contains("Bold") })
+    }
+
+    @Test func scriptIsReadFromTheString() {
+        #expect(HiScript.of("Evening.") == .latin)
+        #expect(HiScript.of("晚上好。") == .cjk)
+        #expect(HiScript.of("发送到 Mac") == .cjk)            // mixed: the tallest face decides
+        #expect(HiScript.of("Done，") == .cjk)                 // full-width punctuation
+        #expect(HiScript.of("（a）") == .cjk)
+        #expect(HiScript.of("14:05") == .latin)
+        #expect(HiScript.of(Locale(identifier: "zh-Hans")) == .cjk && HiScript.of(Locale(identifier: "en")) == .latin)
+    }
+
+    @Test func fontsCascadeToPingFangByWeight() {
+        let regular = HiFont.ui(.body)
+        let medium = HiFont.ui(.body, strong: true)
+        #expect(regular.fontName == "Geist-Regular" && medium.fontName == "Geist-Medium")
+        let cascade = { (f: UIFont) in (f.fontDescriptor.fontAttributes[.cascadeList] as? [UIFontDescriptor])?.first?.fontAttributes[.name] as? String }
+        #expect(cascade(regular) == "PingFangSC-Regular")
+        #expect(cascade(medium) == "PingFangSC-Medium")
+        #expect(HiFont.ui(.meta).fontName == "GeistMono-Regular")
+        #expect(HiFont.ui(.body, mono: true).fontName == "GeistMono-Regular" && HiFont.ui(.body, mono: true).pointSize == 17)
+        #expect(HiFont.ui(.meta, fixed: true).pointSize == 12 && HiFont.ui(.meta, size: .accessibility3, fixed: true).pointSize == 12)
+    }
+
+    /// Line spacing comes from the measured face metrics (Geist 1.30 em, PingFang 1.40 em), never `size * 1.2`.
+    @Test func lineSpacingUsesMeasuredFaceMetrics() {
+        let geist = HiFont.ui(.body).lineHeight / 17
+        #expect(abs(geist - 1.30) < 0.02, "Geist line height \(geist) em")
+        let han = HiFont.naturalLineHeight(.body, script: .cjk) / 17
+        #expect(abs(han - 1.40) < 0.03, "PingFang line height \(han) em")
+        let en = HiFont.lineSpacing(.body, script: .latin)
+        let zh = HiFont.lineSpacing(.body, script: .cjk)
+        #expect(abs(en - (26 - HiFont.ui(.body).lineHeight)) < 0.01)
+        #expect(abs(zh - (28 - HiFont.naturalLineHeight(.body, script: .cjk))) < 0.01)
+        #expect(abs(en - (26 - 17 * 1.2)) > 1)                 // not the old formula
+    }
+
+    @Test func dynamicTypeScalesEachRoleOnItsCurve() {
+        // Apple's table (doc 35 section 2.5), AX1 column.
+        let ax1: [HiType: CGFloat] = [.display: 38, .title: 34, .body: 28, .callout: 25, .caption: 23, .meta: 22]
+        for (r, s) in ax1 {
+            let ours = HiFont.pointSize(r, at: .accessibility1)
+            let system = UIFont.preferredFont(forTextStyle: r.uiTextStyle, compatibleWith: UITraitCollection(preferredContentSizeCategory: .accessibilityMedium)).pointSize
+            #expect(abs(ours - system) < 1, "\(r) at AX1: ours \(ours), system \(system), table \(s)")
+        }
+        #expect(HiFont.lineBox(.body, script: .latin, size: .accessibility1) > 26)
+        #expect(HiType.display.cap == .accessibility1 && HiType.meta.cap == .accessibility3 && HiType.body.cap == .accessibility5)
+    }
+
+    @Test func stageRolesMapOntoTheScale() {
+        #expect(StageRole.allCases.map { HiType($0) } == [.display, .title, .body])
+    }
+}
+
+@Test func stackGapsOverCaptions() {
+    #expect([HiType.display, .title, .body, .callout, .caption].map { $0.gap(above: .caption) } == [12, 8, 8, 2, 4])
+}

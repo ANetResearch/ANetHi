@@ -770,7 +770,7 @@ Pass = I1-I9, I11 and I12 green twice in a row from a clean rig (`anet-rig.sh cl
 ### 7.6 Other checks (merge phase)
 
 - `scripts/mac.sh test` (kit + design + new `anet` and `app` modes), `scripts/mac.sh build-sim`, `scripts/mac.sh check-device`.
-- `scripts/lint-ui.sh`, `scripts/lint-copy.sh`, `scripts/lint-icons.sh` (Track UI), `scripts/lint-bg.sh`, `scripts/check-deps.sh`, `scripts/check-owners.sh`; secrets scan (`gitleaks`-style grep for `sk-`, `DEEPSEEK`, `BEGIN .* PRIVATE KEY`) before every push.
+- `scripts/lint-ui.sh`, `scripts/lint-copy.sh`, `scripts/lint-icons.sh` (Track UI), `scripts/lint-type.sh` (doc ux-v4/35), `scripts/lint-bg.sh`, `scripts/check-deps.sh`, `scripts/check-owners.sh`; secrets scan (`gitleaks`-style grep for `sk-`, `DEEPSEEK`, `BEGIN .* PRIVATE KEY`) before every push.
 - Screenshots of every new scene (5.5) with `scripts/shots.sh`, en+zh, light+dark, plus 375 pt.
 - Device smoke: section 9.2 (human).
 

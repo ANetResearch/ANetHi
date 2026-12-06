@@ -178,7 +178,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ABOUT"
+            "value": "About"
           }
         },
         "zh-Hans": {
@@ -229,7 +229,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "ARCHIVE"
+            "value": "Archive"
           }
         },
         "zh-Hans": {
@@ -246,7 +246,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "AUTHORIZED AGENTS"
+            "value": "Authorized agents"
           }
         },
         "zh-Hans": {
@@ -354,7 +354,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后交给 DeepSeek 作答,先在本机脱敏。"
+            "value": "之后交给 DeepSeek 作答，先在本机脱敏。"
           }
         }
       }
@@ -371,7 +371,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后交给你自己的模型作答,先在本机脱敏。"
+            "value": "之后交给你自己的模型作答，先在本机脱敏。"
           }
         }
       }
@@ -467,7 +467,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "CLOUD ANSWERS"
+            "value": "Cloud answers"
           }
         },
         "zh-Hans": {
@@ -654,7 +654,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "DISPLAY"
+            "value": "Display"
           }
         },
         "zh-Hans": {
@@ -790,7 +790,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "FASTER WAYS IN"
+            "value": "Faster ways in"
           }
         },
         "zh-Hans": {
@@ -1005,40 +1005,6 @@
         }
       }
     },
-    "Hi's margin notes are one size larger.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hi's margin notes are one size larger."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hi 的批注加大了一号。"
-          }
-        }
-      }
-    },
-    "Hi's margin notes are the default size.": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hi's margin notes are the default size."
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Hi 的批注恢复默认字号。"
-          }
-        }
-      }
-    },
     "I only notify you for: approvals, finished tasks, failed captures.": {
       "extractionState": "manual",
       "localizations": {
@@ -1051,7 +1017,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只在三种情况通知你:需要批准、任务完成、采集失败。"
+            "value": "只在三种情况通知你：需要批准、任务完成、采集失败。"
           }
         }
       }
@@ -1130,7 +1096,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "LIMITED"
+            "value": "Limited"
           }
         },
         "zh-Hans": {
@@ -1205,23 +1171,6 @@
           "stringUnit": {
             "state": "translated",
             "value": "管理"
-          }
-        }
-      }
-    },
-    "Margin text +1": {
-      "extractionState": "manual",
-      "localizations": {
-        "en": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "Margin text +1"
-          }
-        },
-        "zh-Hans": {
-          "stringUnit": {
-            "state": "translated",
-            "value": "批注字号 +1"
           }
         }
       }
@@ -1351,7 +1300,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "NEEDED"
+            "value": "Needed"
           }
         },
         "zh-Hans": {
@@ -1368,7 +1317,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "NOW"
+            "value": "Now"
           }
         },
         "zh-Hans": {
@@ -1606,7 +1555,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "OFF"
+            "value": "Off"
           }
         },
         "zh-Hans": {
@@ -1810,7 +1759,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "PERMISSIONS"
+            "value": "Permissions"
           }
         },
         "zh-Hans": {
@@ -1827,7 +1776,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "PRIVACY"
+            "value": "Privacy"
           }
         },
         "zh-Hans": {
@@ -1884,7 +1833,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "读取相册,只读"
+            "value": "读取相册，只读"
           }
         }
       }
@@ -2071,7 +2020,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发出去之前,先在本机脱敏。"
+            "value": "发出去之前，先在本机脱敏。"
           }
         }
       }
@@ -2156,7 +2105,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "回车换行,用箭头保存。"
+            "value": "回车换行，用箭头保存。"
           }
         }
       }
@@ -2167,7 +2116,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "SETTING"
+            "value": "Setting"
           }
         },
         "zh-Hans": {
@@ -2184,7 +2133,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "STEP %lld/3"
+            "value": "Step %lld/3"
           }
         },
         "zh-Hans": {
@@ -2422,7 +2371,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "THIS PHONE"
+            "value": "This phone"
           }
         },
         "zh-Hans": {
@@ -2513,7 +2462,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这是你的便笺。写、说、贴,什么都行。"
+            "value": "这是你的便笺。写、说、贴，什么都行。"
           }
         }
       }
@@ -2547,7 +2496,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要录音,需要麦克风和语音识别。音频与转写只存在这部手机上。"
+            "value": "要录音，需要麦克风和语音识别。音频与转写只存在这部手机上。"
           }
         }
       }
@@ -2564,7 +2513,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要自动存下截屏,需要读取相册里的截屏。只读截屏,不上传。"
+            "value": "要自动存下截屏，需要读取相册里的截屏。只读截屏，不上传。"
           }
         }
       }
@@ -2598,7 +2547,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "试一句。按下面的麦克风说话,或直接打字。"
+            "value": "试一句。按下面的麦克风说话，或直接打字。"
           }
         }
       }
@@ -2626,7 +2575,7 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "UNDONE"
+            "value": "Undone"
           }
         },
         "zh-Hans": {
@@ -2768,7 +2717,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "说点什么,或按住说话"
+            "value": "说点什么，或按住说话"
           }
         }
       }

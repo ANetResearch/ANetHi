@@ -118,7 +118,7 @@ public struct ShSidebarGroupLabel: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        Text(text).font(.sh(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
+        HiText(text, .caption, strong: true, ink: .muted)
             .frame(maxWidth: .infinity, minHeight: 32, alignment: .leading).padding(.horizontal, 8)
             .accessibilityAddTraits(.isHeader)
     }
@@ -156,7 +156,7 @@ public struct ShSidebarMenuButton: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 Icon(icon, size: 16)
-                Text(title).font(.custom(isActive ? "Geist-Medium" : "Geist-Regular", size: 15, relativeTo: .body))
+                Text(verbatim: title).hiType(.callout, strong: isActive, script: .of(title))
                 Spacer(minLength: 0)
             }
         }
@@ -185,7 +185,7 @@ public struct ShSidebarMenuBadge: View {
     public init(_ count: Int) { self.count = count }
     public var body: some View {
         if count > 0 {
-            Text("\(count)").font(.sh(.xs, .medium)).monospacedDigit()
+            Text(verbatim: "\(count)").hiType(.meta).monospacedDigit()
                 .contentTransition(.numericText(value: Double(count)))
                 .foregroundStyle(Color.sh.sidebarForeground)
                 .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)

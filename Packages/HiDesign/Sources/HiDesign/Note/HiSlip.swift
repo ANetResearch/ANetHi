@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// 条的外框（§2.3 / §4.1）：1px 边框 + `ShRadius.sm` 圆角 + 无填充；标签栏 h24、`muted` 50%、mono。
+/// 条的外框（§2.3 / §4.1）：1px 边框 + `ShRadius.sm` 圆角 + 无填充；标签栏 h24、`muted` 50%、`caption` strong。
 /// `HiSlip` 与 `HiCluster` 共用。内部 API。
 struct HiSlipChrome<Content: View, Actions: View>: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -76,7 +76,7 @@ struct HiSlipChrome<Content: View, Actions: View>: View {
         let head = Text(verbatim: label).foregroundStyle(Color.sh.foreground)
         let tail = Text(verbatim: sub.map { " · \($0)" } ?? "").foregroundStyle(Color.sh.mutedForeground)
         return Text("\(head)\(tail)")
-            .hi(.stamp)
+            .hiType(.caption, strong: true, script: .of(label + (sub ?? "")))
             .lineLimit(dts.isAccessibilitySize ? 3 : 1)
             .truncationMode(.tail)
     }

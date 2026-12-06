@@ -331,8 +331,8 @@ struct GreetingStage: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 12) {
-            HiStageText(V4.render(sentence))
-            if sentence.key == "first.hi", showsIntentLine { HiMetaText(V4.home("first.intent")) }
+            HiText(V4.render(sentence), .display).stageBlock()
+            if sentence.key == "first.hi", showsIntentLine { HiText(V4.home("first.intent"), .caption) }
         }
         .accessibilityElement(children: .combine)
     }
@@ -343,7 +343,7 @@ struct GreetingStage: View {
 struct RecordingStage: View {
     let session: NoteSession
     let recording: StageRecording
-    let size: StageSize
+    let size: StageRole
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -351,7 +351,7 @@ struct RecordingStage: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ShDot(size: 8, pulsing: live).accessibilityLabel(V4.home(recording.isShowAndTell ? "watching" : "listening"))
-                HiMetaText(V4.home(recording.isShowAndTell ? "watching" : "listening"))      // 计时只在输入区里出现（一个计时器）
+                HiText(V4.home(recording.isShowAndTell ? "watching" : "listening"), .caption)      // 计时只在输入区里出现（一个计时器）
             }
             if !recording.isShowAndTell { transcript }
         }
@@ -363,9 +363,7 @@ struct RecordingStage: View {
     @ViewBuilder private var transcript: some View {
         if !(recording.transcript + recording.pendingTail).isEmpty {
             (Text(recording.transcript).foregroundStyle(Color.sh.foreground) + Text(recording.pendingTail).foregroundStyle(Color.sh.mutedForeground))
-                .font(HiStageFont.font(size))
-                .tracking(size.points * size.trackingEm)
-                .lineSpacing(size.leading - size.points * 1.2)
+                .hiType(HiType(size), script: .of(recording.transcript + recording.pendingTail))
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -379,7 +377,7 @@ struct RecordingStage: View {
 struct AnswerStage: View {
     let session: NoteSession
     let answer: StageAnswer
-    let size: StageSize
+    let size: StageRole
     /// On Home's Stage (folds, round 6); false inside a Peek, which always shows the whole answer.
     var onStage = false
 
@@ -454,7 +452,7 @@ struct AnswerStage: View {
     @ViewBuilder private func chatFooter(_ id: String) -> some View {
         let kept = session.chat.turn(id)?.keptID != nil
         HStack(spacing: 4) {
-            HiMetaText(V4.home(kept ? "chat.saved" : "chat.notsaved"))
+            HiText(V4.home(kept ? "chat.saved" : "chat.notsaved"), .caption)
             if !kept {
                 ShButton(V4.home("chat.keep"), variant: .ghost, size: .sm) { session.keepChat(id) }
                     .accessibilityIdentifier("chat.keep")
@@ -534,7 +532,7 @@ struct ThinkingStatus: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        HiStageText(text, size: .stage, muted: true)
+        HiText(text, .title, ink: .muted).stageBlock()
             .overlay { if !reduce { ShimmerSweep(text: text) } }
             .id(step)
             .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))
@@ -549,7 +547,7 @@ struct ShimmerSweep: View {
     var body: some View {
         TimelineView(.animation) { ctx in
             let t = ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 2) / 2
-            HiStageText(text, size: .stage)
+            HiText(text, .title, ink: .primary).stageBlock()
                 .mask {
                     GeometryReader { g in
                         LinearGradient(colors: [.clear, .black, .clear], startPoint: .leading, endPoint: .trailing)
@@ -569,7 +567,7 @@ struct ApprovalStage: View {
     let session: NoteSession
     let driver: StageDriver
     let approval: StageApproval
-    let size: StageSize
+    let size: StageRole
 
     private var stage: StageState { session.stage }
     @Environment(\.accessibilityReduceMotion) private var reduce
@@ -599,15 +597,15 @@ struct ApprovalStage: View {
         let meta = info
         let lingering = stage.approvedLinger == approval.id
         VStack(alignment: .leading, spacing: 16) {
-            HiStageText(approval.sentence, size: size)
+            HiText(approval.sentence, HiType(size)).stageBlock()
             HStack(spacing: 8) {
                 ShBadge("T\(meta.trust)", variant: .outline)
                 if approval.count > 1 {
-                    HiMetaText(V4.home("approval.of", approval.position, approval.count)).contentTransition(.numericText())
+                    HiText(V4.home("approval.of", approval.position, approval.count), .caption).contentTransition(.numericText())
                         .motion(Motion.td.smoothOut(0.455), value: approval.position)
-                    if meta.line != nil { HiMetaText("·") }
+                    if meta.line != nil { HiText("·", .caption) }
                 }
-                if let l = meta.line { HiMetaText(l).lineLimit(2) }
+                if let l = meta.line { HiText(l, .caption).lineLimit(2) }
             }
             ZStack(alignment: .leading) {
                 HStack(spacing: 12) {
@@ -627,7 +625,7 @@ struct ApprovalStage: View {
             .padding(.top, 4)
             // 你说了「可以」：只复述、不执行。批不批准仍是一次点按（规格 8.3）。
             if let said, !lingering {
-                HiMetaText(V4.home("approval.said", said))
+                HiText(V4.home("approval.said", said), .caption)
                     .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))
                     .accessibilityIdentifier("approval.said")
             }
@@ -744,8 +742,8 @@ struct NoticeStage: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 12) {
-            HiStageText(V4.render(notice.title), size: notice.kind == .askOffline ? .m : .stage, muted: muted)
-            if let d = notice.detail { HiMetaText(V4.render(d)).lineLimit(3) }
+            HiText(V4.render(notice.title), notice.kind == .askOffline ? .title : .display, ink: muted ? .muted : .primary).stageBlock()
+            if let d = notice.detail { HiText(V4.render(d), .caption).lineLimit(3) }
             if !notice.actions.isEmpty {
                 HStack(spacing: 12) {
                     ForEach(Array(notice.actions.enumerated()), id: \.offset) { i, a in

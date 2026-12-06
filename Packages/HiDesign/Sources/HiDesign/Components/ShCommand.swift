@@ -18,7 +18,7 @@ public struct ShCommand<Content: View>: View {
                 .buttonStyle(.plain).accessibilityHidden(query.isEmpty)
                 TextField("", text: $query, prompt: Text(placeholder).foregroundStyle(Color.sh.mutedForeground))
                     .focused($focused)
-                    .font(.sh(.base)).foregroundStyle(Color.sh.foreground).tint(Color.sh.foreground)
+                    .hiType(.body, field: true).foregroundStyle(Color.sh.foreground).tint(Color.sh.foreground)
                     .submitLabel(.search)
             }
             .padding(.horizontal, 12).frame(height: 44)
@@ -35,7 +35,7 @@ public struct ShCommandGroup<Content: View>: View {
     public init(heading: String, @ViewBuilder content: () -> Content) { self.heading = heading; self.content = content() }
     public var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(heading).font(.shMono(.xs, .medium)).tracking(0.96).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+            HiText(heading, .caption, strong: true, ink: .muted)
                 .padding(.horizontal, 8).padding(.top, 12).padding(.bottom, 4).accessibilityAddTraits(.isHeader)
             content
         }
@@ -54,9 +54,9 @@ public struct ShCommandItem: View {
         Button(action: action) {
             HStack(spacing: 8) {
                 if let icon { Icon(icon, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-                Text(title).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                Text(verbatim: title).hiType(.callout, script: .of(title)).foregroundStyle(Color.sh.foreground).lineLimit(1)
                 Spacer(minLength: 8)
-                if let trailing { Text(trailing).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                if let trailing { Text(verbatim: trailing).hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
             }
             .padding(.horizontal, 8).padding(.vertical, 10).frame(minHeight: 44).contentShape(.rect)
         }
@@ -67,7 +67,7 @@ public struct ShCommandItem: View {
 public struct ShCommandEmpty: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity).padding(.vertical, 24) }
+    public var body: some View { HiText(text, .callout, ink: .muted).frame(maxWidth: .infinity).padding(.vertical, 24) }
 }
 
 public struct ShCommandSeparator: View {

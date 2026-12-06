@@ -49,7 +49,7 @@ struct PresenceStateBadge: View {
         HStack(spacing: 6) {
             if state.usesAccent { PresenceAccentDot() }
             if showsGlyph { Icon(state.glyph, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-            Text(verbatim: hiL(state.labelKey)).font(.shMono(.xs)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+            Text(verbatim: hiL(state.labelKey)).hiType(.caption).foregroundStyle(Color.sh.foreground).lineLimit(1)
                 .minimumScaleFactor(showsGlyph ? 1 : 0.85)
                 .contentTransition(.opacity)
         }
@@ -92,10 +92,10 @@ struct PresencePlaceLine: View {
         HStack(spacing: 6) {
             Icon(icon, size: 12).foregroundStyle(Color.sh.mutedForeground)
             if isStale {
-                (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                (Text(verbatim: hiL("Last update") + " ") + Text(updatedAt, style: .time)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             } else {
                 Text(verbatim: Self.text(for: place, state: state) + (others <= 0 ? "" : shortOthers ? " · +\(others)" : " · " + String(format: hiL("and %lld more"), locale: .hi, others)))
-                    .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                    .hiType(.caption).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
                     .contentTransition(.opacity)
             }
         }
@@ -116,7 +116,7 @@ struct PresenceProgress: View {
             }
             .frame(height: 8)
             Text(verbatim: "\(progress.done)/\(progress.total)")
-                .font(.shMono(.xs)).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                .hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
                 .contentTransition(.numericText())
         }
         .accessibilityElement(children: .ignore)
@@ -227,9 +227,9 @@ struct PresenceLockView: View {
             HStack(alignment: .top, spacing: 12) {
                 AnetSmiley(size: Self.smileySize, face: Self.smileyFace, clearSpace: false)
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(verbatim: state.taskTitle).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                    Text(verbatim: state.taskTitle).hiType(.callout, strong: true, script: .of(state.taskTitle)).foregroundStyle(Color.sh.foreground).lineLimit(1)
                     if !state.stepLine.isEmpty {
-                        PresenceTicker(text: state.stepLine, font: .sh(.sm), lineLimit: 2).foregroundStyle(Color.sh.mutedForeground)
+                        PresenceTicker(text: state.stepLine, role: .caption, strong: false, lineLimit: 2).foregroundStyle(Color.sh.mutedForeground)
                     }
                 }
                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -342,13 +342,15 @@ struct PresenceMark: View {
 /// bridge already sends (at most one step change per 5 s, `PresenceCoalescer`); no extra payload. Reduce Motion: a cross-fade.
 struct PresenceTicker: View {
     let text: String
-    var font: Font = .sh(.sm, .medium)
+    /// Expanded island: `callout` strong, one line (doc 35). Lock Screen: `caption` muted, two lines.
+    var role: HiType = .callout
+    var strong = true
     var lineLimit = 1
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
 
     var body: some View {
         ZStack(alignment: .leading) {
-            Text(verbatim: text).font(font).lineLimit(lineLimit)
+            Text(verbatim: text).hiType(role, strong: strong, script: .of(text)).lineLimit(lineLimit)
                 .frame(maxWidth: .infinity, alignment: .leading)
                 .id(text)
                 .transition(reduceMotion ? .opacity : .tdTextSwap)

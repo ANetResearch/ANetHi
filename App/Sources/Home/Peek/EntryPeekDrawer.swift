@@ -11,6 +11,7 @@ struct EntryPeekDrawer: View {
     let session: NoteSession
     let entryID: String
     init(session: NoteSession, entryID: String) { self.session = session; self.entryID = entryID }
+    @Environment(\.dynamicTypeSize) private var dts
 
     private var stage: StageState { session.stage }
 
@@ -20,7 +21,7 @@ struct EntryPeekDrawer: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ShBadge(p.kindLabel, icon: p.icon, variant: .outline)
-                if let at = p.at { HiMonoCaption(at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(.hi))) }
+                if let at = p.at { HiText(at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(.hi)), .caption) }
                 Spacer(minLength: 0)
             }
             body(for: p)
@@ -36,15 +37,15 @@ struct EntryPeekDrawer: View {
     @ViewBuilder private func body(for p: PeekModel) -> some View {
         switch p.content {
         case .text(let t):
-            HiStageText(t, size: .l)
+            HiText(t, StageMeasure.peekRole(t, size: dts)).stageBlock()
                 .textSelection(.enabled)
         case .voice(let transcript, let duration, let url, let state):
             VStack(alignment: .leading, spacing: 12) {
                 if let url { PeekVoiceRow(session: session, id: entryID, url: url, duration: duration) }
                 switch state {
-                case .transcribing: HiMetaText(V4.home("transcribing"))
-                case .failed: HiMetaText(V4.home("transcribe.fail"))
-                default: if let transcript { HiStageText(transcript, size: .l).textSelection(.enabled) }
+                case .transcribing: HiText(V4.home("transcribing"), .caption)
+                case .failed: HiText(V4.home("transcribe.fail"), .caption)
+                default: if let transcript { HiText(transcript, StageMeasure.peekRole(transcript, size: dts)).stageBlock().textSelection(.enabled) }
                 }
             }
         case .media(let ocr, let image):
@@ -52,24 +53,24 @@ struct EntryPeekDrawer: View {
                 if let image {
                     Image(uiImage: image).resizable().scaledToFit().frame(maxWidth: .infinity).clipShape(.rect(cornerRadius: ShRadius.md))
                 }
-                if let ocr, !ocr.isEmpty { Text(ocr).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground).lineLimit(6).textSelection(.enabled) }
+                if let ocr, !ocr.isEmpty { HiText(ocr, .callout, ink: .muted).lineLimit(6).textSelection(.enabled) }
             }
         case .link(let title, let host, let summary):
             VStack(alignment: .leading, spacing: 8) {
-                HiStageText(title, size: .l)
-                HiMonoCaption(host)
-                if let summary, !summary.isEmpty { HiMetaText(summary) }
+                HiText(title, StageMeasure.peekRole(title, size: dts)).stageBlock()
+                HiText(host, .caption)
+                if let summary, !summary.isEmpty { HiText(summary, .caption) }
             }
         case .ask(let askID):
             if let snap = AskSnapshot.read(askID, session: session) {
                 VStack(alignment: .leading, spacing: 12) {
-                    HiMetaText(snap.question)
+                    HiText(snap.question, .caption)
                     switch snap.occupant(session: session, stopped: false) {
-                    case .answer(let a): AnswerStage(session: session, answer: a, size: StageScale.answerFloor)
+                    case .answer(let a): AnswerStage(session: session, answer: a, size: StageMeasure.peekStageRole(a.text, size: dts))
                     case .notice(let n):
                         VStack(alignment: .leading, spacing: 8) {
-                            HiStageText(V4.render(n.title), size: .m, muted: true)
-                            if let d = n.detail { HiMetaText(V4.render(d)) }
+                            HiText(V4.render(n.title), .title, ink: .muted).stageBlock()
+                            if let d = n.detail { HiText(V4.render(d), .caption) }
                         }
                     default: EmptyView()
                     }
@@ -81,7 +82,7 @@ struct EntryPeekDrawer: View {
                 if !steps.isEmpty {
                     HiTickGauge(value: Double(done) / Double(max(steps.count, 1)), ticks: 10)
                     ShCollapsible(isOpen: .constant(true), chevron: false) {
-                        HiMetaText(V4.pages("task.steps"))
+                        HiText(V4.pages("task.steps"), .caption)
                     } content: {
                         ShItemGroup(spacing: 4) {
                             ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
@@ -237,7 +238,7 @@ private struct PeekVoiceRow: View {
             ShButton(variant: .outline, size: .iconSm, action: { session.player.toggle(id: id, url: url) }) { MorphIcon(playing ? .pause : .play, size: 16) }
                 .accessibilityLabel(playing ? V4.home("a11y.pause") : V4.home("a11y.play"))
             HiTickGauge(value: playing ? session.player.progress : 0, ticks: 20)
-            Text(HomeFormat.clock(duration ?? 0)).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
+            Text(verbatim: HomeFormat.clock(duration ?? 0)).hiType(.meta).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
         }
     }
 }

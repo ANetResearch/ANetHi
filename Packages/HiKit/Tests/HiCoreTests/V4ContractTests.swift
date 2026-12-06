@@ -11,12 +11,11 @@ import Testing
     }
 
     @Test func stageScaleThresholds() {
-        #expect(StageScale.size(forLength: 120) == .stage)
-        #expect(StageScale.size(forLength: 121) == .m)
-        #expect(StageScale.size(forLength: 261) == .l)
-        #expect(StageScale.size(forLength: 521) == .xl)
+        #expect(StageScale.role(for: String(repeating: "a", count: 80)) == .display)
+        #expect(StageScale.role(for: String(repeating: "a", count: 81)) == .title)
+        #expect(StageScale.role(for: String(repeating: "a", count: 201)) == .body)
         #expect(StageScale.weightedLength("你好") == 3.2)
-        #expect(StageScale.next(current: .l, text: "short") == .l)   // 只降不升
+        #expect(StageScale.next(current: .title, text: "short") == .title)   // 只降不升
     }
 
     @Test func occupantPriority() {

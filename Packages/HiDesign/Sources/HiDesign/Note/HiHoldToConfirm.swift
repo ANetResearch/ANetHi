@@ -72,7 +72,7 @@ public struct HiHoldToConfirm: View {
             }
             .frame(width: 16, height: 16)
             Text(armed ? hiL("Tap again to confirm (within 5 s)") : title)
-                .hi(.note).lineLimit(2).multilineTextAlignment(.leading)
+                .hiType(.body).lineLimit(2).multilineTextAlignment(.leading)
         }
         .foregroundStyle(Color.sh.primaryForeground)
         .padding(.horizontal, 16).padding(.vertical, 10)

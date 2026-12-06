@@ -167,7 +167,7 @@ struct HomeComposer: View {
             HStack(spacing: 4) {
                 ZStack(alignment: .leading) {
                     Text(label)
-                        .font(.sh(.sm, .medium))
+                        .hiType(.callout, strong: true)
                         .foregroundStyle(Color.sh.mutedForeground)
                         .lineLimit(1)
                         .id(label)
@@ -256,7 +256,7 @@ struct HomeComposer: View {
             }
             TimelineView(.periodic(from: .now, by: 1)) { ctx in
                 Text(HomeFormat.clock(session.recordingElapsed(at: ctx.date)))
-                    .font(.shMono(.sm, .medium)).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
+                    .hiType(.callout, script: .latin).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
             }
         }
         .padding(.horizontal, 8)
@@ -376,7 +376,7 @@ private struct GhostText: View {
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        Text(text).font(.custom("Geist-Regular", size: 17, relativeTo: .body)).foregroundStyle(Color.sh.foreground)
+        Text(text).hiType(.body, script: .of(text), field: true).foregroundStyle(Color.sh.foreground)
             .lineLimit(3)
             .frame(maxWidth: .infinity, alignment: .leading)
             .offset(y: reduce ? 0 : -Motion.td.d12 * p)

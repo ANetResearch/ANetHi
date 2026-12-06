@@ -19,7 +19,7 @@ struct MarkerPreviewContent: View {
                     ShItemTitle(info.deleted ? V4.home("cite.removed") : info.title)
                     if !info.deleted, !info.excerpt.isEmpty { ShItemDescription(info.excerpt) }
                 }
-                ShItemActions { HiMetaText(info.shortDate) }
+                ShItemActions { HiText(info.shortDate, .caption) }
             }
             .padding(.horizontal, -12).padding(.vertical, -8)
             if !info.deleted {
@@ -54,7 +54,7 @@ struct SourcesBlock: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         ShCollapsible(isOpen: Bindable(stage).sourcesOpen) {
-            HiMetaText(lineText).lineLimit(1)
+            HiText(lineText, .caption).lineLimit(1)
         } content: {
             VStack(alignment: .leading, spacing: 8) {
                 ShItemGroup(spacing: 8) {
@@ -80,7 +80,7 @@ struct SourcesBlock: View {
                 }
                 if !info.deleted, !info.excerpt.isEmpty { ShItemDescription(info.excerpt, lines: 1) }
             }
-            ShItemActions { HiMetaText(info.shortDate) }
+            ShItemActions { HiText(info.shortDate, .caption) }
         }
         .opacity(info.deleted ? 0.6 : 1)
     }
@@ -110,6 +110,7 @@ struct SourceDrawerContent: View {
     let askID: String
     let index: Int
     @State private var confirmForget = false
+    @Environment(\.dynamicTypeSize) private var dts
 
     private var stage: StageState { session.stage }
 
@@ -127,8 +128,8 @@ struct SourceDrawerContent: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 ShBadge(info.kindLabel, variant: .outline)
-                HiMonoCaption(info.longDate)
-                if let app = info.sourceApp { HiMonoCaption(app) }
+                HiText(info.longDate, .caption)
+                if let app = info.sourceApp { HiText(app, .caption) }
                 Spacer(minLength: 0)
             }
             if info.deleted {
@@ -136,8 +137,8 @@ struct SourceDrawerContent: View {
             } else {
                 HStack(alignment: .top, spacing: 16) {
                     Color.sh.border.frame(width: 2)
-                    Text(Self.styled(info.fullText, matched: info.matched))
-                        .font(.custom("Geist-Regular", size: 17, relativeTo: .body)).lineSpacing(9)
+                    Text(Self.styled(info.fullText, matched: info.matched, size: dts))
+                        .hiType(.body, script: .of(info.fullText))
                         .foregroundStyle(Color.sh.foreground)
                         .fixedSize(horizontal: false, vertical: true)
                         .frame(maxWidth: .infinity, alignment: .leading)
@@ -165,10 +166,10 @@ struct SourceDrawerContent: View {
         })
     }
 
-    /// 命中的片段字重 600（不加高亮色：A6）。
-    static func styled(_ text: String, matched: String?) -> AttributedString {
+    /// 命中的片段 `body` strong（500；不加高亮色：A6）。
+    static func styled(_ text: String, matched: String?, size: DynamicTypeSize = .large) -> AttributedString {
         var a = AttributedString(text)
-        if let m = matched, !m.isEmpty, let r = a.range(of: m, options: .caseInsensitive) { a[r].font = .custom("Geist-SemiBold", size: 17, relativeTo: .body) }
+        if let m = matched, !m.isEmpty, let r = a.range(of: m, options: .caseInsensitive) { a[r].font = HiFont.font(.body, strong: true, size: min(size, HiType.body.cap)) }
         return a
     }
 }
@@ -188,8 +189,8 @@ struct SentDrawerContent: View {
             let local = snap.state == .local || snap.model.isEmpty
             VStack(alignment: .leading, spacing: 16) {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(V4.home("sent.title")).font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground).accessibilityAddTraits(.isHeader)
-                    HiMetaText(local ? V4.home("sent.local") : V4.home("sent.sub", snap.citations.count))
+                    HiText(V4.home("sent.title"), .title, strong: true).accessibilityAddTraits(.isHeader)
+                    HiText(local ? V4.home("sent.local") : V4.home("sent.sub", snap.citations.count), .caption)
                 }
                 if local {
                     ShEmpty(icon: .shieldCheck, title: V4.home("sent.local"), message: "").frame(maxWidth: .infinity)

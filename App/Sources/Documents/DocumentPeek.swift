@@ -22,7 +22,7 @@ struct DocumentPeek: View {
         VStack(alignment: .leading, spacing: 12) {
             if !title.isEmpty, !reading {      // reading inline: the document's own heading takes the place of the title
                 Text(verbatim: title)
-                    .font(.sh(.lg, .semibold))
+                    .hiType(.body, strong: true, script: .of(title))
                     .foregroundStyle(Color.sh.foreground)
                     .fixedSize(horizontal: false, vertical: true)
                     .textSelection(.enabled)
@@ -30,15 +30,14 @@ struct DocumentPeek: View {
                     .accessibilityIdentifier("doc.peek.title")
             }
             if missing {
-                HiMetaText(V4.docs("missing"))
+                HiText(V4.docs("missing"), .caption)
             } else if reading, let rendered {
                 MarkdownBlocksView(doc: rendered.doc, inline: rendered.inline, bleed: 16)
                     .transition(.opacity)
                     .accessibilityIdentifier("doc.peek.reader")
             } else if !preview.isEmpty {
                 Text(verbatim: preview)
-                    .font(.sh(.sm))
-                    .lineSpacing(3)
+                    .hiType(.callout, script: .of(preview))
                     .foregroundStyle(Color.sh.mutedForeground)
                     .lineLimit(5)
                     .fixedSize(horizontal: false, vertical: true)
@@ -55,7 +54,7 @@ struct DocumentPeek: View {
                     .accessibilityIdentifier("doc.peek.read")
                 }
                 Spacer(minLength: 0)
-                HiMonoCaption(V4.docs(format == .html ? "kind.html" : "kind.markdown"))
+                HiText(V4.docs(format == .html ? "kind.html" : "kind.markdown"), .caption)
             }
         }
         .task(id: memoryID) { await load() }

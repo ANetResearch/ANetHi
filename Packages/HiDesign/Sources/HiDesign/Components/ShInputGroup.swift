@@ -169,7 +169,7 @@ public struct ShTextarea: View {
     public var body: some View {
         ZStack(alignment: .topLeading) {
             if text.isEmpty && !composing {
-                Text(placeholder).font(.custom("Geist-Regular", size: 17, relativeTo: .body)).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: placeholder).hiType(.body, script: .of(placeholder), field: true).foregroundStyle(Color.sh.mutedForeground)
                     .padding(.horizontal, ShTextView.hInset + 5).padding(.vertical, ShTextView.vInset)
                     .frame(minHeight: ShTextView.lineHeight + 2 * ShTextView.vInset, alignment: .leading)
                     .allowsHitTesting(false).accessibilityHidden(true)
@@ -210,9 +210,10 @@ struct ShTextView: UIViewRepresentable {
     let handle: ShTextHandle?
     var tick = 0
 
+    /// `body` with the PingFang cascade, field box 24 (doc 35: the composer keeps its box in both scripts so the pill never jumps
+    /// on the first Chinese character), capped at AX3 (40 pt).
     static func font() -> UIFont {
-        let base = UIFont(name: "Geist-Regular", size: 17) ?? .systemFont(ofSize: 17)
-        return UIFontMetrics(forTextStyle: .body).scaledFont(for: base, maximumPointSize: 40)
+        UIFontMetrics(forTextStyle: HiType.body.uiTextStyle).scaledFont(for: HiFont.ui(.body), maximumPointSize: 40)
     }
     static func attributes() -> [NSAttributedString.Key: Any] {
         let f = font()

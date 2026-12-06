@@ -40,7 +40,7 @@ private struct GalleryPage<Content: View>: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 20) {
-                Text(title).font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
+                Text(title).hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                 content
             }
             .frame(maxWidth: .infinity, alignment: .leading)
@@ -57,7 +57,7 @@ private struct GSection<Content: View>: View {
     init(_ label: String, @ViewBuilder content: () -> Content) { self.label = label; self.content = content() }
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(label).font(.shMono(.xs, .medium)).tracking(0.96).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+            Text(label).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
             content
         }
     }
@@ -173,11 +173,11 @@ private struct GalleryBadgesItems: View {
             }
             GSection("Marker · 16 × 16 · pressed") {
                 HStack(spacing: 4) {
-                    Text("Monday").font(.custom("Geist-Medium", size: 22)).foregroundStyle(Color.sh.foreground)
+                    Text("Monday").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                     ShBadge("1", variant: .outline, size: .marker).offset(y: -6)
                     ShBadge("2", variant: .outline, size: .marker).offset(y: -6)
                     ShBadge("3", variant: .outline, size: .marker).offset(y: -6).shMarkerPressed(true)
-                    Text("Friday.").font(.custom("Geist-Medium", size: 22)).foregroundStyle(Color.sh.foreground)
+                    Text("Friday.").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                 }
             }
             GSection("Avatar group") {
@@ -209,7 +209,7 @@ private struct GalleryBadgesItems: View {
                             HStack(spacing: 6) { ShBadge("1", variant: .outline, size: .marker); ShItemTitle("Contract email") }
                             ShItemDescription("\u{201C}signed copy is attached\u{201D}")
                         }
-                        ShItemActions { Text("02 DEC").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                        ShItemActions { Text("02 DEC").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     ShItem(variant: .outline, size: .sm) {
                         ShItemMedia(.image(thumbnail(1)))
@@ -217,7 +217,7 @@ private struct GalleryBadgesItems: View {
                             HStack(spacing: 6) { ShBadge("3", variant: .outline, size: .marker); ShItemTitle("Screenshot") }
                             ShItemDescription("Calendar view")
                         }
-                        ShItemActions { Text("29 NOV").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                        ShItemActions { Text("29 NOV").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                 }
             }
@@ -225,11 +225,11 @@ private struct GalleryBadgesItems: View {
                 ShItemGroup(spacing: 0) {
                     ShItem(variant: .default, size: .xs, action: {}) {
                         ShItemMedia(.icon(.audioLines)); ShItemContent { ShItemTitle("Voice, 0:42") }
-                        ShItemActions { Text("21:04").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                        ShItemActions { Text("21:04").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     ShItem(variant: .default, size: .xs, action: {}) {
                         ShItemMedia(.icon(.penLine)); ShItemContent { ShItemTitle("Remind me to call Aria") }
-                        ShItemActions { Text("20:41").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                        ShItemActions { Text("20:41").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     ShSeparator(label: "Yesterday").padding(.vertical, 8)
                     ShItem(variant: .default, size: .xs) {
@@ -254,18 +254,18 @@ private struct GallerySidebar: View {
                 VStack(alignment: .leading, spacing: 0) {
                     HStack(spacing: 8) {
                         ShSidebarTrigger(showsDot: true, dotLabel: "Waiting")
-                        Text("Memory").font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
+                        Text("Memory").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                         Spacer()
                     }
                     .padding(.horizontal, 8).padding(.top, 47).frame(height: 91)
-                    Text("412 notes, 38 this week").font(.sh(.base, .semibold)).padding(.horizontal, 24).padding(.top, 16)
+                    Text("412 notes, 38 this week").hiType(.body, strong: true).padding(.horizontal, 24).padding(.top, 16)
                     Spacer()
                 }
             }
             ShSidebar(side: .left) {
                 ShSidebarHeader {
                     Image("AnetSmile").resizable().scaledToFit().frame(width: 24, height: 24).accessibilityLabel("Hi")
-                    Text("Hi").font(.sh(.lg, .semibold)).foregroundStyle(Color.sh.sidebarForeground)
+                    Text("Hi").hiType(.body, strong: true).foregroundStyle(Color.sh.sidebarForeground)
                     Spacer()
                     ShButton(icon: .squarePen, variant: .ghost, size: .iconSm) {}.accessibilityLabel("New note")
                 }
@@ -302,7 +302,7 @@ private struct GallerySidebar: View {
                     ShSidebarMenu { ShSidebarMenuItem { ShSidebarMenuButton(icon: .settings, title: "Settings") {} } }
                     HStack(spacing: 8) {
                         Icon(.languages, size: 16).foregroundStyle(Color.sh.mutedForeground)
-                        Text("Language").font(.custom("Geist-Regular", size: 15)).foregroundStyle(Color.sh.sidebarForeground.opacity(0.8))
+                        Text("Language").hiType(.callout).foregroundStyle(Color.sh.sidebarForeground.opacity(0.8))
                         Spacer()
                         ShToggleGroup(selection: $lang, items: [("en", "EN", nil), ("zh", "\u{4E2D}\u{6587}", nil)], variant: .outline, size: .sm).frame(width: 120)
                     }
@@ -346,7 +346,7 @@ private struct GalleryOverlays: View {
                     ShItem(variant: .default, size: .sm, inset: false) {
                         ShItemMedia(.icon(.mic))
                         ShItemContent { ShItemTitle("Voice, Aria call"); ShItemDescription("\u{201C}deadline moves to Friday\u{2026}\u{201D}") }
-                        ShItemActions { Text("30 NOV").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                        ShItemActions { Text("30 NOV").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     HStack { Spacer(); ShButton("Open", icon: .externalLink, variant: .ghost, size: .sm) {} }
                 }
@@ -381,8 +381,8 @@ private struct GalleryOverlays: View {
                        cancel: "Cancel", action: ShAlertAction("Forget", role: .destructive) {})
         .shDrawer(isPresented: $drawer) {
             VStack(alignment: .leading, spacing: 12) {
-                HStack(spacing: 8) { ShBadge("Voice", variant: .outline); Text("30 NOV \u{00B7} 21:04").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
-                Text("deadline moves to **Friday**").font(.custom("Geist-Regular", size: 17)).foregroundStyle(Color.sh.foreground)
+                HStack(spacing: 8) { ShBadge("Voice", variant: .outline); Text("30 NOV \u{00B7} 21:04").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
+                Text("deadline moves to **Friday**").hiType(.body).foregroundStyle(Color.sh.foreground)
                     .padding(.leading, 16)
                     .overlay(alignment: .leading) { Rectangle().fill(Color.sh.border).frame(width: 2) }
                 ShSeparator()
@@ -464,7 +464,7 @@ private struct GalleryCollapsible: View {
                 ShCollapsible(isOpen: $src) {
                     HStack(spacing: 8) {
                         ShAvatarGroup(icons: [.fileText, .mic, .image])
-                        Text("3 sources \u{00B7} on this phone").font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                        Text("3 sources \u{00B7} on this phone").hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                     }
                 } content: {
                     ShItemGroup {
@@ -477,22 +477,22 @@ private struct GalleryCollapsible: View {
                 ShCollapsible(isOpen: $closed) {
                     HStack(spacing: 8) {
                         ShAvatarGroup(icons: [.fileText, .mic])
-                        Text("2 sources \u{00B7} on this phone").font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                        Text("2 sources \u{00B7} on this phone").hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                     }
                 } content: { Text("hidden") }
             }
             GSection("Accordion · Memory days") {
                 ShAccordion(openIDs: $open) {
-                    ShAccordionItem(id: "today") { Text("Today").font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground) } content: {
+                    ShAccordionItem(id: "today") { Text("Today").hiType(.callout, strong: true).foregroundStyle(Color.sh.foreground) } content: {
                         ShItemGroup(spacing: 0) {
-                            ShItem(size: .xs) { ShItemMedia(.icon(.audioLines)); ShItemContent { ShItemTitle("Voice, 0:42") }; ShItemActions { Text("21:04").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) } }
-                            ShItem(size: .xs) { ShItemMedia(.icon(.penLine)); ShItemContent { ShItemTitle("Remind me to call Aria") }; ShItemActions { Text("20:41").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) } }
+                            ShItem(size: .xs) { ShItemMedia(.icon(.audioLines)); ShItemContent { ShItemTitle("Voice, 0:42") }; ShItemActions { Text("21:04").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) } }
+                            ShItem(size: .xs) { ShItemMedia(.icon(.penLine)); ShItemContent { ShItemTitle("Remind me to call Aria") }; ShItemActions { Text("20:41").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) } }
                         }
                     }
                     ShSeparator()
-                    ShAccordionItem(id: "yesterday") { HStack { Text("Yesterday").font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground); Text("\u{00B7} 6").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) } } content: { Text("rows") }
+                    ShAccordionItem(id: "yesterday") { HStack { Text("Yesterday").hiType(.callout, strong: true).foregroundStyle(Color.sh.foreground); Text("\u{00B7} 6").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) } } content: { Text("rows") }
                     ShSeparator()
-                    ShAccordionItem(id: "mon") { HStack { Text("Monday").font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground); Text("\u{00B7} 4").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) } } content: { Text("rows") }
+                    ShAccordionItem(id: "mon") { HStack { Text("Monday").hiType(.callout, strong: true).foregroundStyle(Color.sh.foreground); Text("\u{00B7} 4").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) } } content: { Text("rows") }
                 }
             }
         }
@@ -506,7 +506,7 @@ private struct GalleryCalendar: View {
     var body: some View {
         GalleryPage("Calendar") {
             ShCalendar(selection: $sel, markedDays: GalleryClock.marked, calendar: GalleryClock.calendar)
-            Text("Dot under a number = notes that day.").font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+            Text("Dot under a number = notes that day.").hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
         }
     }
 }
@@ -572,10 +572,10 @@ private struct GalleryCharts: View {
                     HiDotWaffle(parts: [("Voice", 50), ("Screen", 30), ("Text", 20)])
                 }
                 VStack(alignment: .leading, spacing: 12) {
-                    Text("4 of 6 steps done").font(.sh(.base, .semibold)).tracking(-0.32)
+                    Text("4 of 6 steps done").hiType(.body, strong: true)
                     HiTickGauge(value: 4.0 / 6, ticks: 10)
-                    Text("Elapsed 02:14").font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
-                    Text("Playback").font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
+                    Text("Elapsed 02:14").hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
+                    Text("Playback").hiType(.caption).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
                     HiTickGauge(value: 0.35, ticks: 20, onSeek: { _ in })
                 }
             }
@@ -583,7 +583,7 @@ private struct GalleryCharts: View {
                 HiHeatCalendar(counts: counts, calendar: GalleryClock.calendar)
             }
             VStack(alignment: .leading, spacing: 6) {
-                Text("Barcode level \u{00B7} live").font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                Text("Barcode level \u{00B7} live").hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
                 BarcodeDemo()
             }
         }
@@ -616,8 +616,8 @@ private struct BarcodeStatic: View {
 private struct GalleryTable: View {
     var body: some View {
         GalleryPage("Table") {
-            Text("What was sent").font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
-            Text("To DeepSeek \u{00B7} 3 of your notes").font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).padding(.top, -12)
+            Text("What was sent").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
+            Text("To DeepSeek \u{00B7} 3 of your notes").hiType(.caption).foregroundStyle(Color.sh.mutedForeground).padding(.top, -12)
             ShTable(caption: "Sent to DeepSeek \u{00B7} 2 replaced \u{00B7} 1 blocked \u{00B7} 21:04",
                     columns: [ShTableColumn(title: "Field"), ShTableColumn(title: "Sent as", mono: true), ShTableColumn(title: "Status")]) {
                 ShTableRow(["Name", "[PERSON_1]", "Replaced"])
@@ -650,8 +650,8 @@ private struct GalleryIconsMorph: View {
                         MorphIconFrame(from: p.0, to: p.1, progress: 1, size: 24)
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(p.0.name).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.6)
-                            Text(p.1.name).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(p.0.name).hiType(.meta).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(p.1.name).hiType(.meta).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.6)
                         }
                     }
                     .foregroundStyle(Color.sh.foreground)
@@ -731,7 +731,7 @@ private struct GalleryMotion: View {
                 ctx.stroke(base, with: .color(Color.sh.border), lineWidth: 0.5)
             }
             .frame(width: 70, height: 56)
-            Text(name).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
+            Text(name).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
         }
     }
 }

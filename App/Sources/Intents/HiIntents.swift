@@ -67,9 +67,9 @@ struct AskSnippet: View {
     let question: String
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            Text(answer).font(.shMono(.sm)).foregroundStyle(Color.sh.foreground).lineLimit(8)
+            Text(answer).hiType(.callout, script: .of(answer)).foregroundStyle(Color.sh.foreground).lineLimit(8)
             Button(intent: OpenHiAskIntent(question: question)) {
-                Text(verbatim: nL("Open in Hi")).font(.sh(.sm, .medium))
+                Text(verbatim: nL("Open in Hi"))
             }
             .buttonStyle(.sh(.outline, size: .sm))
         }

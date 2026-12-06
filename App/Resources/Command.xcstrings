@@ -251,7 +251,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这类请求要放行多久?需要 Face ID。"
+            "value": "这类请求要放行多久？需要 Face ID。"
           }
         }
       }
@@ -557,7 +557,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没做完 · 重试,或换个 Agent"
+            "value": "没做完 · 重试，或换个 Agent"
           }
         }
       }
@@ -676,7 +676,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已过期,视为拒绝"
+            "value": "已过期，视为拒绝"
           }
         }
       }
@@ -829,7 +829,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本任务内 Hi 不再逐步询问,任务结束即失效。外发原文、付款、删除仍会问你。"
+            "value": "本任务内 Hi 不再逐步询问，任务结束即失效。外发原文、付款、删除仍会问你。"
           }
         }
       }
@@ -846,7 +846,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只对这个任务不再逐步询问,任务结束即失效。"
+            "value": "只对这个任务不再逐步询问，任务结束即失效。"
           }
         }
       }
@@ -863,7 +863,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "‹PERSON_1› 你好,demo 见附件,周五见。"
+            "value": "‹PERSON_1› 你好，demo 见附件，周五见。"
           }
         }
       }
@@ -1016,7 +1016,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "外发原文、付款、删除永远要你确认。到期自动失效,也可随时收回。"
+            "value": "外发原文、付款、删除永远要你确认。到期自动失效，也可随时收回。"
           }
         }
       }
@@ -1067,7 +1067,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "还没连上 ANet · 先存着,连上就发"
+            "value": "还没连上 ANet · 先存着，连上就发"
           }
         }
       }
@@ -1526,7 +1526,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下面这些记忆的原文将离开这部手机:"
+            "value": "下面这些记忆的原文将离开这部手机："
           }
         }
       }
@@ -1679,7 +1679,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要交给 Agent 做什么?"
+            "value": "要交给 Agent 做什么？"
           }
         }
       }
@@ -1713,7 +1713,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这类请求你总是允许 · 要在本任务内放行吗?"
+            "value": "这类请求你总是允许 · 要在本任务内放行吗？"
           }
         }
       }

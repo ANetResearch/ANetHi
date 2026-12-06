@@ -4,7 +4,7 @@ import Observation
 
 /// 可经 SETTING 条改写 / 撤销的设置（design ux-v2 §5.17）。raw value 与 `setting_events.key` 一致（夹具用 `cloudAsk`）。
 enum SettingKey: String, CaseIterable {
-    case cloudAsk, sensitive, enterKey, launch, marginPlus
+    case cloudAsk, sensitive, enterKey, launch
     // UX v3 §6.7（WP3）：语言类 / 字幕 / 问候
     case language, speech, liveCaptions, smartFix, quietGreeting
     // 文档 17 §12.1：Settings > Agents（锁屏上允许一次 / 锁屏显示任务 / 手机没法继续时）
@@ -18,7 +18,6 @@ enum SettingKey: String, CaseIterable {
         case .sensitive: L("Sensitive categories")
         case .enterKey: L("Return key")
         case .launch: L("On launch")
-        case .marginPlus: L("Margin text +1")
         case .language: V3.strip("set.language")
         case .speech: V3.strip("set.speech")
         case .liveCaptions: V3.strip("set.live")
@@ -36,7 +35,7 @@ enum SettingKey: String, CaseIterable {
     var values: [String] {
         switch self {
         case .cloudAsk: ["on", "own", "off"]
-        case .sensitive, .marginPlus: ["on", "off"]
+        case .sensitive: ["on", "off"]
         case .enterKey: ["save", "newline"]
         case .launch: ["record", "keyboard"]
         case .language: ["en", "zh-Hans"]
@@ -53,8 +52,8 @@ enum SettingKey: String, CaseIterable {
 
     func valueName(_ v: String) -> String {
         switch (self, v) {
-        case (.cloudAsk, "on"), (.sensitive, "on"), (.marginPlus, "on"): L("On")
-        case (.cloudAsk, "off"), (.sensitive, "off"), (.marginPlus, "off"): L("Off")
+        case (.cloudAsk, "on"), (.sensitive, "on"): L("On")
+        case (.cloudAsk, "off"), (.sensitive, "off"): L("Off")
         case (.cloudAsk, "own"): L("Own key")
         case (.enterKey, "save"): L("Save")
         case (.enterKey, "newline"): L("New line")
@@ -91,8 +90,6 @@ enum SettingKey: String, CaseIterable {
         case (.enterKey, "newline"): L("Return starts a new line. Use the arrow to save.")
         case (.launch, "record"): L("Opens ready to record.")
         case (.launch, "keyboard"): L("Opens with the keyboard up.")
-        case (.marginPlus, "on"): L("Hi's margin notes are one size larger.")
-        case (.marginPlus, "off"): L("Hi's margin notes are the default size.")
         case (.agentAllowOnce, "on"): V4.pages("settings.agents.allowonce.on")
         case (.agentAllowOnce, "off"): V4.pages("settings.agents.allowonce.off")
         case (.agentShowTask, "on"): V4.pages("settings.agents.showtask.on")
@@ -131,7 +128,6 @@ final class SettingsLedger {
         case .sensitive: return s.allowSensitive ? "on" : "off"
         case .enterKey: return s.enterKeySaves ? "save" : "newline"
         case .launch: return s.launchToKeyboard ? "keyboard" : "record"
-        case .marginPlus: return s.marginPlus ? "on" : "off"
         }
     }
 
@@ -163,7 +159,6 @@ final class SettingsLedger {
         case .sensitive: s.allowSensitive = value == "on"
         case .enterKey: s.enterKeySaves = value == "save"
         case .launch: s.launchToKeyboard = value == "keyboard"
-        case .marginPlus: s.marginPlus = value == "on"
         case .language, .speech, .liveCaptions, .smartFix, .quietGreeting, .agentAllowOnce, .agentShowTask, .agentDelegation, .paintCards, .imageKey: break
         }
         if key == .cloudAsk || key == .sensitive { model.rebuildBrain() }

@@ -54,7 +54,7 @@ struct HistoryDayChip: View {
     }
 }
 
-/// One row of history. The owner's words (sm, muted), Hi's (base, foreground), a meta line for things without words.
+/// One row of history. The owner's words (`callout`, muted), Hi's (`body`, foreground), a `caption` line for things without words.
 struct HistoryRow: View {
     let session: NoteSession
     let item: HistoryItem
@@ -63,11 +63,11 @@ struct HistoryRow: View {
         ShButton(variant: .ghost, size: .sm, action: open) {
             VStack(alignment: .leading, spacing: 4) {
                 if let said = item.said {
-                    Text(said).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(said).hiType(.callout, script: .of(said)).foregroundStyle(Color.sh.mutedForeground)
                         .lineLimit(3).multilineTextAlignment(.leading)
                 }
                 if let hi = item.hi {
-                    Text(hi).font(.sh(.base)).foregroundStyle(Color.sh.foreground)
+                    Text(hi).hiType(.body, script: .of(hi)).foregroundStyle(Color.sh.foreground)
                         .lineLimit(item.kind == .document ? 2 : 4).multilineTextAlignment(.leading)
                 }
                 if let meta { metaLine(meta) }
@@ -86,7 +86,7 @@ struct HistoryRow: View {
     private func metaLine(_ m: (LucideIcon?, String)) -> some View {
         HStack(spacing: 6) {
             if let icon = m.0 { Icon(icon, size: 12).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true) }
-            Text(m.1).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+            Text(m.1).hiType(.caption, script: .of(m.1)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
         }
     }
 
@@ -158,7 +158,7 @@ struct FoldedResult: View {
         let _ = LanguageModel.shared.current
         HStack(spacing: 12) {
             Icon(icon, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true)
-            Text(title).font(.sh(.lg)).foregroundStyle(Color.sh.foreground).lineLimit(1).truncationMode(.tail)
+            Text(title).hiType(.body, script: .of(title)).foregroundStyle(Color.sh.foreground).lineLimit(1).truncationMode(.tail)
                 .frame(maxWidth: .infinity, alignment: .leading)
             ShButton(V4.home("run.open"), variant: .outline, size: .sm, action: open)
                 .accessibilityIdentifier("result.open")
@@ -210,15 +210,15 @@ struct RecordPeek: View {
             if let m = model {
                 HStack(spacing: 8) {
                     ShBadge(V4.home(m.isRun ? "run.label" : "history.kind.chat"), icon: m.isRun ? .smartphone : .quote, variant: .outline)
-                    if let at = m.at { HiMonoCaption(at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(.hi))) }
+                    if let at = m.at { HiText(at.formatted(.dateTime.day().month(.abbreviated).hour().minute().locale(.hi)), .caption) }
                     Spacer(minLength: 0)
                 }
-                if let s = m.said { HiMetaText(s).textSelection(.enabled) }
+                if let s = m.said { HiText(s, .caption).textSelection(.enabled) }
                 if let h = m.hi {
-                    Text(h).font(.sh(.base)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                    Text(h).hiType(.body, script: .of(h)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
                         .textSelection(.enabled)
                 } else if m.outcome == .failed {
-                    HiMetaText(V4.home("history.run.failed"))
+                    HiText(V4.home("history.run.failed"), .caption)
                 }
                 ShSeparator()
                 HStack(spacing: 8) {

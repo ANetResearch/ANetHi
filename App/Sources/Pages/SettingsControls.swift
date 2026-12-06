@@ -51,6 +51,6 @@ struct SettingsValue: View {
     let text: String
     init(_ text: String) { self.text = text }
     var body: some View {
-        Text(text).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.trailing)
+        HiText(text, .caption).multilineTextAlignment(.trailing)
     }
 }

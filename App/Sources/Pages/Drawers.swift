@@ -274,13 +274,13 @@ struct PairDrawer: View {
                         ShField(V4.node("node.address")) { AddressText(aid: inv.peerAID, copyLabel: V4.node("node.copy")) }
                         ShField(V4.node("pair.hub")) {
                             VStack(alignment: .leading, spacing: 4) {
-                                Text(inv.hubURL.host() ?? inv.hubURL.absoluteString).font(.sh(.sm13)).foregroundStyle(Color.sh.foreground)
+                                Text(inv.hubURL.host() ?? inv.hubURL.absoluteString).hiType(.caption).foregroundStyle(Color.sh.foreground)
                                 Text(inv.hubAID == nil ? V4.node("pair.unverified") : V4.node("pair.pinned"))
-                                    .font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                                    .hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                             }
                         }
                     }
-                    Text(V4.node("pair.probe.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                    Text(V4.node("pair.probe.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                     if failed { ShFieldError(V4.node(authDenied ? "pair.auth" : "pair.error")) }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
@@ -342,13 +342,13 @@ struct PairDrawer: View {
                     } else {
                         HStack(spacing: 8) {
                             ShSpinner()
-                            Text(V4.node("bg.checking")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                            Text(V4.node("bg.checking")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                         }
                     }
                     if let card {
                         CommandRow(caption: V4.node("pair.cmd.trust"), command: card.trustCommand)
                         CommandRow(caption: V4.node("pair.cmd.admit"), command: card.admitCommand)
-                        Text(V4.node("pair.noresp")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                        Text(V4.node("pair.noresp")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                         VStack(alignment: .leading, spacing: 8) {
                             PageLabel(V4.node("node.card"))
                             HStack(alignment: .top, spacing: 12) {
@@ -436,7 +436,7 @@ struct LicencesDrawer: View {
                     }
                     .padding(.horizontal, HomeMetrics.contentInset)
                     // Gemma Terms of Use 3.1：随模型的 Notice 与使用限制要让用户看到（全文在 bundle 的 HiIntent/ 目录里，见 THIRD-PARTY-NOTICES.md）。
-                    Text(V4.pages("lic.gemma.note")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(V4.pages("lic.gemma.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                         .fixedSize(horizontal: false, vertical: true)
                         .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 12).padding(.bottom, 32)
                 }

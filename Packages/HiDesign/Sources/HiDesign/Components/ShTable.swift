@@ -47,8 +47,8 @@ struct ShTableRowLayout: Layout {
     }
 }
 
-/// lieflat 皮肤的表（规格 2.8）：无卡片、无斑马纹、无单元格边框；表头 Geist Mono 11 大写 +0.08em muted；
-/// 表头下与行间 0.5 pt 规线（`border`）；行高 ≥ 44；数值右对齐 Geist Mono。最多 3 列、从不横向滚动。caption = 来源线（Mono 11 大写 muted）。
+/// lieflat 皮肤的表（规格 2.8）：无卡片、无斑马纹、无单元格边框；表头 `caption` strong muted（sentence case，文档 35）；
+/// 表头下与行间 0.5 pt 规线（`border`）；行高 ≥ 44；文字格 `caption`，数值格右对齐 `meta`。最多 3 列、从不横向滚动。caption = 来源线（`caption` muted）。
 public struct ShTable<Rows: View>: View {
     let caption: String?
     let columns: [ShTableColumn]
@@ -61,7 +61,7 @@ public struct ShTable<Rows: View>: View {
         VStack(alignment: .leading, spacing: 0) {
             ShTableRowLayout(weights: ShTableLayout.weights(columns)) {
                 ForEach(Array(columns.enumerated()), id: \.offset) { _, c in
-                    Text(c.title).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: c.title).hiType(.caption, strong: true, script: .of(c.title)).foregroundStyle(Color.sh.mutedForeground)
                         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: c.alignment, vertical: .center))
                 }
             }
@@ -69,7 +69,7 @@ public struct ShTable<Rows: View>: View {
             Rectangle().fill(Color.sh.border).frame(height: 0.5)
             rows.environment(\.shTableColumns, columns)
             if let caption {
-                Text(caption).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                HiText(caption, .caption)
                     .padding(.top, 12)
             }
         }
@@ -88,7 +88,7 @@ public struct ShTableRow: View {
             ShTableRowLayout(weights: ShTableLayout.weights(columns)) {
                 ForEach(Array(cells.enumerated()), id: \.offset) { i, t in
                     let c = i < columns.count ? columns[i] : ShTableColumn(title: "")
-                    Text(t).font(c.mono ? .shMono(.sm13, .regular) : .sh(.sm13)).monospacedDigit().foregroundStyle(Color.sh.foreground)
+                    Text(verbatim: t).hiType(c.mono ? .meta : .caption, script: .of(t)).monospacedDigit().foregroundStyle(Color.sh.foreground)
                         .frame(maxWidth: .infinity, alignment: Alignment(horizontal: c.alignment, vertical: .center))
                 }
             }

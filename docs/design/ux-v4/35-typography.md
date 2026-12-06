@@ -1,6 +1,12 @@
 # 35 · Typography v2: one scale for Hi (owner item 10, round 6)
 
-Status: **spec for approval**, 2026-12-06. No app code changes with this document. Implementation starts after the owner approves
+Status: **approved and implemented**, 2026-12-06 (owner: "字号感不太统一……文字大小类型太多了，看得累得慌", taken as approval of section 7
+as written). **Implemented 2026-12-06** on branch `p8/type` (round 7, `36-round7.md` section "type"): `HiType` / `HiText` / `.hiType` /
+`HiFont` / `HiProse` in `HiDesign/Theme/Type.swift` and `ProseType.swift`, every audited usage mapped (section 5), caps copy in sentence
+case (en + zh-Hans), zh-Hans punctuation full-width (lint-copy), `scripts/lint-type.sh` (section 6.1). Deviations and open items are in
+`36-round7.md`. The text below is the spec as approved.
+
+Original status: **spec for approval**, 2026-12-06. No app code changes with this document. Implementation starts after the owner approves
 the system (section 7). The before / after evidence is a throwaway SwiftUI build on branch `p7/type-mock` (never merged), rendered
 on the iPhone 13 Pro Max simulator (428 x 926) with the app's own `-HiScene` fixtures, en and zh-Hans:
 `artifacts/type/*.before-after.png` (raw shots in `artifacts/type/raw/{before,after}/`).

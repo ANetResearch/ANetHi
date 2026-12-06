@@ -37,7 +37,7 @@ public struct ShInputOTP: View {
         let shape = UnevenRoundedRectangle(topLeadingRadius: first ? ShRadius.md : 0, bottomLeadingRadius: first ? ShRadius.md : 0,
                                            bottomTrailingRadius: last ? ShRadius.md : 0, topTrailingRadius: last ? ShRadius.md : 0, style: .continuous)
         Text(i < chars.count ? String(chars[i]) : "")
-            .font(.sh(.xl, .medium)).monospacedDigit().foregroundStyle(Color.sh.foreground)
+            .hiType(.title, script: .latin).monospacedDigit().foregroundStyle(Color.sh.foreground)
             .frame(width: 40, height: 48)
             .overlay(shape.strokeBorder(isInvalid ? Color.sh.destructive : (active ? Color.sh.ring : Color.sh.input), lineWidth: 1))
             .overlay { if active { shape.strokeBorder(Color.sh.ring.opacity(0.5), lineWidth: 3) } }

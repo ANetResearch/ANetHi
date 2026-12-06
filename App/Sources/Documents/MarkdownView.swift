@@ -97,11 +97,11 @@ private struct MDBlockView: View {
     var body: some View {
         switch block {
         case .heading(let level, let t):
-            MDText(inline.get(t), size: Self.headingSize(level), weight: .semibold, muted: muted)
+            MDText(inline.get(t), style: .heading(level), muted: muted)
                 .accessibilityAddTraits(.isHeader)
                 .padding(.top, first ? 0 : (level <= 2 ? 10 : 4))
         case .paragraph(let t):
-            MDText(inline.get(t), size: .base, muted: muted)
+            MDText(inline.get(t), style: .paragraph, muted: muted)
         case .code(let lang, let t):
             MDCodeBlock(language: lang, text: t)
         case .quote(let inner):
@@ -122,57 +122,50 @@ private struct MDBlockView: View {
             MDSources(sources: s, inline: inline)
         }
     }
-
-    static func headingSize(_ level: Int) -> ShSize {
-        switch level { case 1: .xl2; case 2: .xl; case 3: .lg; default: .base }
-    }
 }
 
-/// One run of inline text: Geist at `size`; strong = semibold, emphasis = italic, code = Geist Mono on `muted`, links = medium weight
-/// (A6: weight, not decoration or colour), citations `[n]` = Geist Mono, smaller.
+/// One run of inline text in a `HiProse` style (the one role table, doc 35): strong = 500, emphasis = italic, code = Geist Mono one
+/// step down on `muted`, links = 500 (A6: weight, not decoration or colour), citations `[n]` = `meta` strong.
 struct MDText: View {
     let text: AttributedString
-    var size: ShSize = .base
-    var weight: ShWeight = .regular
+    var style: HiProse = .paragraph
     var muted = false
+    @Environment(\.dynamicTypeSize) private var dts
 
-    init(_ text: AttributedString, size: ShSize = .base, weight: ShWeight = .regular, muted: Bool = false) {
-        self.text = text; self.size = size; self.weight = weight; self.muted = muted
+    init(_ text: AttributedString, style: HiProse = .paragraph, muted: Bool = false) {
+        self.text = text; self.style = style; self.muted = muted
     }
 
     var body: some View {
-        Text(Self.styled(text, size: size, weight: weight))
-            .font(.sh(size, weight))
-            .lineSpacing(size == .base ? 5 : 3)
-            .foregroundStyle(muted ? Color.sh.mutedForeground : Color.sh.foreground)
+        Text(Self.styled(text, style: style, size: dts))
+            .hiProse(style, script: .of(String(text.characters)))
+            .foregroundStyle(muted ? Color.sh.mutedForeground : style.ink.color)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
     }
 
-    static func styled(_ src: AttributedString, size: ShSize, weight: ShWeight) -> AttributedString {
+    static func styled(_ src: AttributedString, style: HiProse, size: DynamicTypeSize = .large) -> AttributedString {
         var a = src
         for run in src.runs {
             let intent = run.inlinePresentationIntent ?? []
             let r = run.range
             if intent.contains(.code) {
-                a[r].font = Font.shMono(size == .base ? .sm : size)
+                a[r].font = style.codeFont(size: size)
                 a[r].backgroundColor = Color.sh.muted
                 continue
             }
             if let _ = run.link {
                 let label = String(src[r].characters)
                 if label.first == "[", label.last == "]", Int(label.dropFirst().dropLast()) != nil {
-                    a[r].font = Font.shMono(size == .base ? .sm13 : .xs, .medium)
+                    a[r].font = HiProse.citationFont(size: size)
                 } else {
-                    a[r].font = Font.sh(size, weight == .regular ? .medium : .bold)
+                    a[r].font = style.font(strong: true, size: size)
                 }
                 continue
             }
-            var w = weight
-            if intent.contains(.stronglyEmphasized) { w = weight == .regular || weight == .medium ? .semibold : .bold }
-            var f = Font.sh(size, w)
-            if intent.contains(.emphasized) { f = f.italic() }
+            var f = style.font(strong: style.strong || intent.contains(.stronglyEmphasized), size: size)
+            if intent.contains(.emphasized) { f = f.italic() }   // lint-type:allow Markdown emphasis is content (Geist has no italic: synthesized oblique)
             if intent.contains(.stronglyEmphasized) || intent.contains(.emphasized) { a[r].font = f }
             if intent.contains(.strikethrough) { a[r].strikethroughStyle = Text.LineStyle.single }
         }
@@ -186,8 +179,7 @@ private struct MDCodeBlock: View {
     var body: some View {
         ScrollView(.horizontal) {
             Text(verbatim: text)
-                .font(.shMono(.sm13))
-                .lineSpacing(3)
+                .hiProse(.codeBlock, script: .latin)
                 .foregroundStyle(Color.sh.foreground)
                 .fixedSize(horizontal: true, vertical: true)
                 .textSelection(.enabled)
@@ -234,11 +226,11 @@ private struct MDList: View {
             .accessibilityLabel(V4.docs(done ? "a11y.task.done" : "a11y.task.open"))
         } else if ordered {
             Text(verbatim: "\(start + i).")
-                .font(.sh(.base)).monospacedDigit()
+                .hiProse(.listMarker).monospacedDigit()
                 .foregroundStyle(Color.sh.mutedForeground)
                 .frame(minWidth: numberWidth, alignment: .trailing)
         } else {
-            Text(verbatim: "•").font(.sh(.base)).foregroundStyle(Color.sh.mutedForeground).frame(minWidth: 8)
+            Text(verbatim: "•").hiProse(.listMarker).foregroundStyle(HiProse.listMarker.ink.color).frame(minWidth: 8)
         }
     }
 }
@@ -250,6 +242,7 @@ private struct MDTableView: View {
     let inline: InlineCache
     @ScaledMetric(relativeTo: .subheadline) private var unit: CGFloat = 1
     @Environment(\.markdownBleed) private var bleed
+    @Environment(\.dynamicTypeSize) private var dts
 
     var body: some View {
         let widths = Self.columnWidths(table).map { $0 * unit }
@@ -277,8 +270,9 @@ private struct MDTableView: View {
 
     private func cell(_ raw: String, _ c: Int, _ widths: [CGFloat], header: Bool) -> some View {
         let align: Alignment = switch c < table.align.count ? table.align[c] : .none { case .right: .trailing; case .center: .center; default: .leading }
-        return Text(MDText.styled(inline.get(raw), size: .sm, weight: header ? .medium : .regular))
-            .font(.sh(.sm, header ? .medium : .regular))
+        let style: HiProse = header ? .tableHeader : .tableCell
+        return Text(MDText.styled(inline.get(raw), style: style, size: dts))
+            .hiProse(style, script: .of(raw))
             .foregroundStyle(header ? Color.sh.foreground : Color.sh.foreground)
             .multilineTextAlignment(align == .trailing ? .trailing : (align == .center ? .center : .leading))
             .fixedSize(horizontal: false, vertical: true)
@@ -310,8 +304,8 @@ private struct MDSources: View {
         VStack(alignment: .leading, spacing: 6) {
             ForEach(Array(sources.enumerated()), id: \.offset) { _, s in
                 HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(verbatim: "[\(s.number)]").font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
-                    MDText(inline.get(s.text), size: .sm, muted: true)
+                    Text(verbatim: "[\(s.number)]").hiProse(.sourceNumber).foregroundStyle(HiProse.sourceNumber.ink.color)
+                    MDText(inline.get(s.text), style: .sourceText, muted: true)
                 }
             }
         }

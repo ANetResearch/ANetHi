@@ -37,7 +37,7 @@ struct PresenceGallery: View {
                 case "lock": lock
                 case "smiley": SmileySizes()
                 case "motion": MotionDemo()
-                case "live": Text(verbatim: "Live Activity running: leave the app (home or lock) to see the island").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                case "live": Text(verbatim: "Live Activity running: leave the app (home or lock) to see the island").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                 default: island
                 }
             }
@@ -49,7 +49,7 @@ struct PresenceGallery: View {
         .task { PresenceDemo.startIfRequested() }
     }
 
-    private func tag(_ s: String) -> some View { Text(verbatim: s).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground) }
+    private func tag(_ s: String) -> some View { Text(verbatim: s).hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
 
     // MARK: Lock screen (light and dark in the same shot)
 
@@ -105,7 +105,7 @@ private struct MotionDemo: View {
     var body: some View {
         let st = Self.states[i % Self.states.count]
         VStack(alignment: .leading, spacing: 16) {
-            Text(verbatim: "motion · \(i % Self.states.count) · \(st.state.rawValue)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+            Text(verbatim: "motion · \(i % Self.states.count) · \(st.state.rawValue)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
             HStack(spacing: 16) {
                 IslandPill(width: IslandGeometry.compactWidth, keyline: st.state.usesAccent) {
                     HStack(spacing: 0) {
@@ -144,7 +144,7 @@ private struct SmileySizes: View {
                     if let img = Self.pixel16 {
                         Image(uiImage: img).resizable().interpolation(.none).aspectRatio(contentMode: .fit).frame(width: s, height: s)
                     } else {
-                        Text(verbatim: "missing").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                        Text(verbatim: "missing").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                     }
                 }
                 row("full mark") { s in AnetSmiley.galleryFullMark(.dark, size: s) }
@@ -158,7 +158,7 @@ private struct SmileySizes: View {
         }
     }
 
-    private func tag(_ s: String) -> some View { Text(verbatim: s).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground) }
+    private func tag(_ s: String) -> some View { Text(verbatim: s).hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
 
     private func row<M: View>(_ title: String, @ViewBuilder mark: @escaping (CGFloat) -> M) -> some View {
         VStack(alignment: .leading, spacing: 6) {

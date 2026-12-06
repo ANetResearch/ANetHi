@@ -23,7 +23,7 @@ struct NodeDrawer: View {
                 VStack(alignment: .leading, spacing: 24) {
                     ShField(V4.node("node.address")) {
                         if let aid = st.aid ?? card?.aid { AddressText(aid: aid, copyLabel: V4.node("node.copy")) }
-                        else { Text(V4.node("node.state.none")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground) }
+                        else { Text(V4.node("node.state.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     ShField(V4.node("node.hub")) { hubRow }
                     ShField(V4.node("node.lastChecked")) { value(model.lastChecked.map { PageFormat.relative($0, now: session.now) } ?? V4.node("bg.never")) }
@@ -58,7 +58,7 @@ struct NodeDrawer: View {
     }
 
     private func value(_ s: String) -> some View {
-        Text(s).font(.sh(.sm13)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+        Text(s).hiType(.caption, script: .of(s)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
     }
 
     private var hubRow: some View {
@@ -92,7 +92,7 @@ struct NodeDrawer: View {
     private func cardSection(_ c: OwnCard) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             PageLabel(V4.node("node.card"))
-            Text(V4.node("node.card.d")).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            Text(V4.node("node.card.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             QRCodeView(text: c.uri, side: 168)
             CommandRow(caption: V4.node("pair.cmd.trust"), command: c.trustCommand)
             CommandRow(caption: V4.node("pair.cmd.admit"), command: c.admitCommand)

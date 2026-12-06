@@ -104,7 +104,7 @@ Apple 系统框架，不随应用捆绑；`HiHairlineLine` 与图表的可访问
 
 ## Geist / Geist Mono（字体）
 
-许可：SIL Open Font License 1.1，来源 npm 包 geist@1.9.2。随包捆绑于 Packages/HiDesign/Sources/HiDesign/Resources/Fonts（含 OFL-Geist.txt 全文）。仅捆绑 Regular/Medium/SemiBold/Bold 与 Mono Regular/Medium。
+许可：SIL Open Font License 1.1，来源 npm 包 geist@1.9.2。随包捆绑于 Packages/HiDesign/Sources/HiDesign/Resources/Fonts（含 OFL-Geist.txt 全文）。仅捆绑 Regular/Medium 与 Mono Regular/Medium（字体 v2 只用 400 / 500，文档 35）。
 
 ## Agent Network / ANet 品牌资源
 

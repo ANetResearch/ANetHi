@@ -9,7 +9,7 @@ public struct ShFieldChrome: ViewModifier {
     public func body(content: Content) -> some View {
         let shape = RoundedRectangle(cornerRadius: ShRadius.md, style: .continuous)
         content
-            .font(.sh(.base))               // 16pt：避免 iOS 聚焦缩放
+            .hiType(.body, field: true)     // 17 pt（≥ 16：避免 iOS 聚焦缩放）
             .foregroundStyle(Color.sh.foreground)
             .tint(Color.sh.foreground)
             .padding(.horizontal, 12).padding(.vertical, 8)
@@ -74,7 +74,7 @@ public struct ShInput: View {
 public struct ShLabel: View {
     let text: String
     public init(_ text: String) { self.text = text }
-    public var body: some View { Text(text).font(.sh(.sm, .medium)).foregroundStyle(Color.sh.foreground) }
+    public var body: some View { HiText(text, .callout) }
 }
 
 /// shadcn Switch：轨道 32x18.4、thumb 16（热区由外层 44pt 行高承担）。
@@ -131,7 +131,8 @@ public struct ShTabs<Value: Hashable>: View {
                         if let ic = it.icon { Icon(ic, size: 16) }
                         Text(it.title).lineLimit(1)
                     }
-                    .font(.sh(.sm, .medium))
+                    .hiType(.callout, strong: on)
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                     .foregroundStyle(on ? Color.sh.foreground : Color.sh.mutedForeground)
                     .frame(maxWidth: .infinity, minHeight: 38)
                     .background {

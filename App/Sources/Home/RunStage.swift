@@ -7,7 +7,7 @@ import SwiftUI
 struct RunStage: View {
     let session: NoteSession
     let run: StageRun
-    let size: StageSize
+    let size: StageRole
 
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -39,7 +39,7 @@ struct RunStage: View {
             case .asking(let q): asking(q)
             case .done: finished
             case .failed(let reason): failed(reason)
-            case .stopped: HiStageText(V4.home("run.stopped"), size: .m, muted: true)
+            case .stopped: HiText(V4.home("run.stopped"), .title, ink: .muted).stageBlock()
             }
     }
 
@@ -69,7 +69,7 @@ struct RunStage: View {
     private var label: some View {
         HStack(spacing: 8) {
             Icon(.smartphone, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true)
-            HiMetaText(placeText)
+            HiText(placeText, .caption)
         }
         .accessibilityElement(children: .combine)
     }
@@ -77,8 +77,8 @@ struct RunStage: View {
     // MARK: 暂停（Pause / 系统卡片 Cancel 或到期）：停在检查点，Resume 继续
 
     @ViewBuilder private var paused: some View {
-        HiStageText(run.task, size: .m, muted: true)
-        HiMetaText(run.step.map(V4.render) ?? V4.home("presence.step.paused"))
+        HiText(run.task, .title, ink: .muted).stageBlock()
+        HiText(run.step.map(V4.render) ?? V4.home("presence.step.paused"), .caption)
             .contentTransition(.opacity)
             .accessibilityIdentifier("run.paused.step")
         HStack(spacing: 12) {
@@ -92,7 +92,7 @@ struct RunStage: View {
     // MARK: 在跑
 
     @ViewBuilder private var working: some View {
-        HiStageText(run.task, size: .m)
+        HiText(run.task, .title).stageBlock()
         VStack(alignment: .leading, spacing: 16) {
             if let s = run.step { StepLine(text: V4.render(s)) }
             // Pause stops at the next safe point and keeps everything done (doc 17 s4); Stop ends the task. Pause first: it is the reversible one.
@@ -108,11 +108,11 @@ struct RunStage: View {
     // MARK: 在问
 
     @ViewBuilder private func asking(_ question: String) -> some View {
-        HiStageText(run.task, size: .m, muted: true)
+        HiText(run.task, .title, ink: .muted).stageBlock()
         VStack(alignment: .leading, spacing: 8) {
-            HiMetaText(V4.home("run.asks"))
-            HiStageText(question, size: .m)
-            HiMetaText(V4.home("run.reply.hint"))
+            HiText(V4.home("run.asks"), .caption)
+            HiText(question, .title).stageBlock()
+            HiText(V4.home("run.reply.hint"), .caption)
         }
         ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
     }
@@ -120,15 +120,13 @@ struct RunStage: View {
     // MARK: 完成
 
     @ViewBuilder private var finished: some View {
-        HiStageText(run.task, size: .m, muted: true)
+        HiText(run.task, .title, ink: .muted).stageBlock()
         if run.result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
-            HiStageText(V4.home("run.empty"), size: .m, muted: true)
+            HiText(V4.home("run.empty"), .title, ink: .muted).stageBlock()
         } else {
             // 结果常是带换行的清单：用保留换行的 Text（`HiFlowText` 为一段连续的答案排版，会把换行抹掉）。
             Text(run.result)
-                .font(HiStageFont.font(size))
-                .tracking(size.points * size.trackingEm)
-                .lineSpacing(size.leading - size.points * 1.2)
+                .hiType(HiType(size), script: .of(run.result))
                 .foregroundStyle(Color.sh.foreground)
                 .multilineTextAlignment(.leading)
                 .fixedSize(horizontal: false, vertical: true)
@@ -169,9 +167,9 @@ struct RunStage: View {
     // MARK: 失败
 
     @ViewBuilder private func failed(_ reason: String?) -> some View {
-        HiStageText(V4.home("run.failed"), size: .m)
-        HiStageText(run.task, size: .m, muted: true)
-        HiMetaText(V4.home(RunStepNames.failureKey(reason)))
+        HiText(V4.home("run.failed"), .title).stageBlock()
+        HiText(run.task, .title, ink: .muted).stageBlock()
+        HiText(V4.home(RunStepNames.failureKey(reason)), .caption)
         ShButton(V4.home("retry"), variant: .outline, size: .sm) {
             session.localAgent.release(run.id)
             session.startTask(run.task, place: .phone)
@@ -179,13 +177,13 @@ struct RunStage: View {
     }
 }
 
-/// 一行实时步骤：Stage 字号、muted，用 Shimmer 表示「正在做」；换一步用 Text swap（与思考中的那一行同一做法）。
+/// 一行实时步骤：与任务行同为 `title`、muted（墨色说明它在经过），用 Shimmer 表示「正在做」；换一步用 Text swap（与思考中的那一行同一做法）。
 private struct StepLine: View {
     let text: String
     @Environment(\.accessibilityReduceMotion) private var reduce
 
     var body: some View {
-        HiStageText(text, size: .stage, muted: true)
+        HiText(text, .title, ink: .muted).stageBlock()
             .overlay { if !reduce { ShimmerSweep(text: text) } }
             .id(text)
             .transition(reduce ? .opacity : .blurFade(blur: Motion.td.blur2, dy: Motion.td.d8))

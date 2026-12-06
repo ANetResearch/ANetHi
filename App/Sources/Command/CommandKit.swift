@@ -52,7 +52,7 @@ struct CKRow<Content: View>: View {
         }
     }
     private var labelView: some View {
-        Text(label).hi(.margin).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+        HiText(label, .caption).lineLimit(1)
     }
 }
 
@@ -130,9 +130,9 @@ struct CKPanel<Content: View>: View {
 }
 
 extension View {
-    /// mono 小字（Hi 的声音）。
+    /// Hi 的批注：`caption`（文档 35：不再用 mono）。
     func ckMargin(_ strong: Bool = false) -> some View {
-        hi(.margin).foregroundStyle(strong ? Color.sh.foreground : Color.sh.mutedForeground)
+        hiType(.caption).foregroundStyle(strong ? Color.sh.foreground : Color.sh.mutedForeground)
     }
 }
 

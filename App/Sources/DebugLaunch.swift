@@ -94,11 +94,11 @@ enum NoteDebug {
         mem("t1", .text, at(8, 41), title: "t1", user: L("Send the demo to Xiaolin by Friday", "周五前把 demo 发给小林"))
         mem("v1", .voice, at(9, 5), title: L("Quote check", "客户报价复核"),
             user: L("Run the quote by the client once more before the call: tax-inclusive price versus tax-exclusive, and don't mix them up in the email.",
-                    "接客户前再对一遍报价,含税价和不含税价别混了,邮件里要写清楚。"),
+                    "接客户前再对一遍报价，含税价和不含税价别混了，邮件里要写清楚。"),
             content: "x", assets: audio)
         mem("t2", .text, at(9, 40), title: "t2", user: L("Milk, eggs, coffee beans", "买牛奶、鸡蛋、咖啡豆"))
         mem("s1", .screenshot, at(10, 30), entry: .photoLibrary, title: L("Order", "订单"), content: L("Order no. 8832-1190\nPaid ¥1,280.00", "订单号 8832-1190\n实付 ¥1,280.00"), assets: img)
-        mem("l1", .link, at(13, 15), entry: .shareExtension, title: L("What the next generation of on-device models changes", "关于新一代端侧模型,我们想清楚的三件事"),
+        mem("l1", .link, at(13, 15), entry: .shareExtension, title: L("What the next generation of on-device models changes", "关于新一代端侧模型，我们想清楚的三件事"),
             content: L("Summary will be made on this phone", "摘要稍后在本机生成"), url: "https://mp.weixin.qq.com/s/abc", app: L("WeChat", "微信"))
         mem("t3", .text, at(14, 2), title: "t3", user: L("Discuss KV cache sharing with AutoDL tomorrow at 3pm", "明天下午三点和 AutoDL 讨论 KV Cache 共享方案"))
         try? vault.upsert(all: mems)
@@ -109,7 +109,7 @@ enum NoteDebug {
             AnnotationRecord(memoryID: "fx_v1", entryRef: "fx_v1", kind: .title, text: L("Quote check · transcribed on this phone", "客户报价复核 · 本机转写")),
             AnnotationRecord(memoryID: "fx_t3", entryRef: "fx_t3", kind: .entity, text: L("Wed 12-03 15:00", "周三 12-03 15:00")),
         ] { try? vault.upsert(a) }
-        let ask = AskRecord(id: "fx_ask_done", question: L("What did we decide about the quote last week?", "上周关于报价是怎么定的?"),
+        let ask = AskRecord(id: "fx_ask_done", question: L("What did we decide about the quote last week?", "上周关于报价是怎么定的？"),
                             rangeFrom: at(0, 0, day: 8), rangeTo: at(23, 59, day: 2),
                             answer: L("On Tuesday you noted that tax-inclusive and tax-exclusive prices must not be mixed up [1], and that the quote goes out after the client call [2].",
                                       "你在周二的语音里提到含税价和不含税价不要混在一起[1];报价在接完客户电话后再发出[2]。"),

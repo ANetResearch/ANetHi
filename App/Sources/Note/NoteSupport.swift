@@ -112,12 +112,12 @@ enum NoteFormat {
         return c.title.isEmpty ? head : head + " · " + c.title
     }
 
-    /// `NOV 24 – 30`
+    /// `Nov 24 – 30` (sentence case, doc 35)
     static func rangeText(_ a: Date?, _ b: Date?) -> String {
         guard let a, let b else { return nL("All time") }
         let cal = Calendar.current
         let f: (Date) -> String = { d in
-            zh() ? d.formatted(.dateTime.month(.defaultDigits).day()) : d.formatted(.dateTime.month(.abbreviated).day()).uppercased()
+            zh() ? d.formatted(.dateTime.month(.defaultDigits).day()) : d.formatted(.dateTime.month(.abbreviated).day())
         }
         if cal.isDate(a, inSameDayAs: b) { return f(a) }
         if cal.isDate(a, equalTo: b, toGranularity: .month) && !zh() {

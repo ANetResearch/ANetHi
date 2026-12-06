@@ -45,7 +45,7 @@ struct AgentLockView: View {
     @ViewBuilder private var autopilot: some View {
         if let until = state.autopilotUntil {
             HStack(spacing: 8) {
-                Text(timerInterval: Date()...max(until, Date().addingTimeInterval(1)), countsDown: true, showsHours: false).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                Text(timerInterval: Date()...max(until, Date().addingTimeInterval(1)), countsDown: true, showsHours: false).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
                 Button(intent: RevokeAutopilotIntent(taskID: attrs.taskID)) { Text(verbatim: hiL("Revoke")) }.buttonStyle(.sh(.outline, size: .sm))
             }
         }
@@ -72,12 +72,12 @@ struct LiveDot: View {
     var body: some View { Circle().fill(Color.sh.brand).frame(width: size, height: size) }
 }
 
+/// The recording timer: `meta`, tabular (doc 35), in the compact and the expanded island alike.
 struct IslandTimer: View {
     let start: Date
-    var size: ShSize = .xs
     var body: some View {
         Text(timerInterval: start...start.addingTimeInterval(8 * 3600), countsDown: false, showsHours: false)
-            .font(.shMono(size)).monospacedDigit().multilineTextAlignment(.trailing)
+            .hiType(.meta).monospacedDigit().multilineTextAlignment(.trailing)
     }
 }
 
@@ -86,7 +86,7 @@ struct IslandExpandedBottom: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             Text(verbatim: state.transcript.isEmpty ? hiL("Listening…") : state.transcript)
-                .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
+                .hiType(.caption, script: state.transcript.isEmpty ? nil : .of(state.transcript)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
             StopButton()
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -99,7 +99,7 @@ struct IslandLabel: View {
     var body: some View {
         HStack(spacing: 6) {
             Icon(icon, size: 12)   // 14 is forbidden by ICON-STD v1; its DEBUG assert crashed the island (device 2026-12-05)
-            Text(verbatim: hiL(text)).font(.shMono(.xs)).tracking(1)
+            Text(verbatim: hiL(text)).hiType(.caption, strong: true)
         }
     }
 }
@@ -111,7 +111,7 @@ struct MicWidgetView: View {
         Button(intent: StartVoiceCaptureIntent()) {
             VStack(spacing: 10) {
                 Icon(.mic, size: 40).foregroundStyle(Color.sh.foreground)
-                Text(verbatim: hiL("Record")).font(.shMono(.xs)).tracking(1).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("Record")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity)
         }
@@ -124,22 +124,22 @@ struct RecentView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(verbatim: hiL("HI")).font(.shMono(.xs)).tracking(1.2).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("HI")).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
                 Spacer()
                 if snapshot.pending > 0 {
-                    Text(verbatim: String(format: hiL("Waiting %lld"), locale: .hi, snapshot.pending)).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: String(format: hiL("Waiting %lld"), locale: .hi, snapshot.pending)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 }
             }
             .padding(.bottom, 8)
             if snapshot.titles.isEmpty {
-                Text(verbatim: hiL("Nothing here yet. Say or type something.")).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: hiL("Nothing here yet. Say or type something.")).hiType(.callout).foregroundStyle(Color.sh.mutedForeground)
                 Spacer(minLength: 0)
             } else {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(snapshot.titles.prefix(3), id: \.self) { t in
                         HStack(spacing: 8) {
                             Rectangle().fill(Color.sh.border).frame(width: 1, height: 14)
-                            Text(t).font(.sh(.sm)).foregroundStyle(Color.sh.foreground).lineLimit(1)
+                            Text(t).hiType(.callout, script: .of(t)).foregroundStyle(Color.sh.foreground).lineLimit(1)
                         }
                     }
                 }

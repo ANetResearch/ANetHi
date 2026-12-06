@@ -22,7 +22,7 @@ struct BackgroundDrawer: View {
                     para(V4.node("bg.body"), foreground: true)
                     HStack(spacing: 8) {
                         Icon(off ? .circleAlert : .clock, size: 16).foregroundStyle(Color.sh.mutedForeground)
-                        Text(statusLine(off: off)).font(.sh(.sm13, .medium)).foregroundStyle(Color.sh.foreground)
+                        Text(statusLine(off: off)).hiType(.caption, strong: true).foregroundStyle(Color.sh.foreground)
                             .fixedSize(horizontal: false, vertical: true)
                     }
                     .accessibilityElement(children: .combine)
@@ -59,7 +59,7 @@ struct BackgroundDrawer: View {
     }
 
     private func para(_ s: String, foreground: Bool = false) -> some View {
-        Text(s).font(.sh(.sm13)).foregroundStyle(foreground ? Color.sh.foreground : Color.sh.mutedForeground)
+        Text(s).hiType(.caption, script: .of(s)).foregroundStyle(foreground ? Color.sh.foreground : Color.sh.mutedForeground)
             .fixedSize(horizontal: false, vertical: true)
     }
 

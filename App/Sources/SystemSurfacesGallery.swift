@@ -48,7 +48,7 @@ struct SystemSurfacesGallery: View {
 
     private func card<V: View>(_ title: String, @ViewBuilder _ v: () -> V) -> some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(title).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+            Text(title).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
             v().background(Color.sh.background, in: RoundedRectangle(cornerRadius: 24, style: .continuous))
         }
     }
@@ -64,19 +64,19 @@ struct SystemSurfacesGallery: View {
     @ViewBuilder private var island: some View {
         let pill = { (w: CGFloat, h: CGFloat) in RoundedRectangle(cornerRadius: h / 2, style: .continuous).fill(Color.black) }
         VStack(alignment: .leading, spacing: 6) {
-            Text("island-compact").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+            Text("island-compact").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
             ZStack {
                 pill(250, 37).frame(width: 250, height: 37)
                 HStack { LiveDot().padding(.leading, 14); Spacer(); IslandTimer(start: start).foregroundStyle(.white).padding(.trailing, 14) }.frame(width: 250)
             }.frame(maxWidth: .infinity)
-            Text("island-minimal").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
+            Text("island-minimal").hiType(.meta).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
             ZStack { pill(37, 37).frame(width: 37, height: 37); LiveDot() }.frame(maxWidth: .infinity)
-            Text("island-expanded").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
+            Text("island-expanded").hiType(.meta).foregroundStyle(Color.sh.mutedForeground).padding(.top, 8)
             VStack(spacing: 10) {
                 HStack {
                     IslandLabel(text: "VOICE", icon: .mic)
                     Spacer()
-                    HStack(spacing: 6) { LiveDot(); IslandTimer(start: start, size: .sm) }
+                    HStack(spacing: 6) { LiveDot(); IslandTimer(start: start) }
                 }
                 IslandExpandedBottom(state: rec)
             }
@@ -92,7 +92,7 @@ struct SystemSurfacesGallery: View {
             let m = ShareModel()
             let _ = { m.phase = ph; m.preview = ph == .failed ? "Quote v3.pdf" : String(localized: "What the next generation of models changes…  mp.weixin.qq.com", bundle: .main.hi, locale: .hi, comment: "Gallery sample share preview") }()
             VStack(alignment: .leading, spacing: 6) {
-                Text(name).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                Text(name).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                 ShareSlip(model: m, retry: {}, cancel: {}, done: {}).padding(.horizontal, -16)
             }
         }
@@ -100,20 +100,20 @@ struct SystemSurfacesGallery: View {
 
     @ViewBuilder private var widgets: some View {
         let snap = HiShared.Snapshot(titles: [String(localized: "Quote v3 · 4200 USD", bundle: .main.hi, locale: .hi, comment: "Gallery sample"), String(localized: "Voice 47 sec", bundle: .main.hi, locale: .hi, comment: "Gallery sample"), String(localized: "Friday review", bundle: .main.hi, locale: .hi, comment: "Gallery sample")], pending: 1, updatedAt: .now)
-        Text("widget-small").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+        Text("widget-small").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
         MicWidgetView().padding(16).frame(width: 158, height: 158).background(Color.sh.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-        Text("widget-medium").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+        Text("widget-medium").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
         RecentView(snapshot: snap).padding(16).frame(width: 338, height: 158).background(Color.sh.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
     }
 
     @ViewBuilder private var controls: some View {
-        Text("controls (custom symbols)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+        Text("controls (custom symbols)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
         LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 12), count: 3), spacing: 12) {
             ForEach(["hi.mic", "hi.stop", "hi.monitor-play", "hi.pen-line", "hi.lock", "hi.lock-open"], id: \.self) { n in
                 VStack(spacing: 8) {
-                    Image(n).font(.system(size: 30)).foregroundStyle(Color.sh.foreground)
+                    Image(n).font(.system(size: 30)).foregroundStyle(Color.sh.foreground)   // lint-type:allow symbol image size in the gallery, not text
                         .frame(width: 86, height: 86).background(Color.sh.background, in: RoundedRectangle(cornerRadius: 22, style: .continuous))
-                    Text(n).font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(n).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                 }
             }
         }

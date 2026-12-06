@@ -19,7 +19,7 @@ struct IconStandardGallery: View {
     var body: some View {
         ScrollView {
             VStack(alignment: .leading, spacing: 18) {
-                Text("Icons \u{00B7} ICON-STD v1").font(.sh(.xl, .semibold)).foregroundStyle(Color.sh.foreground)
+                Text("Icons \u{00B7} ICON-STD v1").hiType(.title, strong: true).foregroundStyle(Color.sh.foreground)
                 switch part {
                 case .roles: roles
                 case .morph: morph
@@ -34,7 +34,7 @@ struct IconStandardGallery: View {
     }
 
     private func label(_ s: String) -> some View {
-        Text(s).font(.shMono(.xs, .medium)).tracking(0.96).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+        Text(s).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
     }
 
     // MARK: 尺寸 x 描边 x 像素取整
@@ -45,13 +45,13 @@ struct IconStandardGallery: View {
             VStack(alignment: .leading, spacing: 8) {
                 ForEach(IconStandard.gallerySizes, id: \.self) { size in
                     HStack(spacing: 14) {
-                        Text("\(Int(size))").font(.shMono(.sm, .medium)).frame(width: 24, alignment: .trailing)
+                        Text("\(Int(size))").hiType(.meta).frame(width: 24, alignment: .trailing)
                         ForEach(IconStandard.galleryScales, id: \.self) { scale in
                             SnapSample(size: size, scale: scale)
                         }
                         Spacer(minLength: 0)
                         Text(String(format: "%.2f \u{2192} %.3f", IconStroke.base(size), IconStroke.forSize(size, displayScale: 3)))
-                            .font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                            .hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                     }
                 }
             }
@@ -76,8 +76,8 @@ struct IconStandardGallery: View {
                     }
                     .frame(width: 32, height: 32)
                     VStack(alignment: .leading, spacing: 0) {
-                        Text(r.role).font(.shMono(.xs)).foregroundStyle(Color.sh.foreground).lineLimit(2).minimumScaleFactor(0.7)
-                        Text("\(Int(r.size)) \u{00B7} \(r.tone.rawValue)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.7)
+                        Text(r.role).hiType(.meta).foregroundStyle(Color.sh.foreground).lineLimit(2).minimumScaleFactor(0.7)
+                        Text("\(Int(r.size)) \u{00B7} \(r.tone.rawValue)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground).lineLimit(1).minimumScaleFactor(0.7)
                     }
                     Spacer(minLength: 0)
                 }
@@ -103,8 +103,8 @@ struct IconStandardGallery: View {
                         MorphIconFrame(from: p.from, to: p.to, progress: 1, size: 24)
                         Spacer(minLength: 0)
                         VStack(alignment: .trailing, spacing: 0) {
-                            Text(p.id).font(.shMono(.xs)).lineLimit(1).minimumScaleFactor(0.6)
-                            Text(p.reversible ? "both ways" : "one way").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                            Text(p.id).hiType(.meta).lineLimit(1).minimumScaleFactor(0.6)
+                            Text(p.reversible ? "both ways" : "one way").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                         }
                     }
                     .foregroundStyle(Color.sh.foreground)
@@ -113,7 +113,7 @@ struct IconStandardGallery: View {
                 }
             }
             Text("Anything not listed uses the Icon swap cross-fade. Reduced motion: instant swap or 150 ms fade, no spring, no rotation.")
-                .font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
+                .hiType(.callout).foregroundStyle(Color.sh.mutedForeground)
         }
     }
 
@@ -127,7 +127,7 @@ struct IconStandardGallery: View {
                 ForEach(all, id: \.name) { ic in
                     VStack(spacing: 4) {
                         Icon(ic, size: 24).foregroundStyle(Color.sh.foreground)
-                        Text(ic.name).font(.shMono(.xs)).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Color.sh.mutedForeground)
+                        Text(ic.name).hiType(.meta).lineLimit(1).minimumScaleFactor(0.5).foregroundStyle(Color.sh.mutedForeground)
                     }
                 }
             }
@@ -148,7 +148,7 @@ private struct SnapSample: View {
                 Image(uiImage: ui).interpolation(.none).resizable().frame(width: size * 2, height: size * 2)
                     .background(Color.sh.muted)
             }
-            Text("\(Int(scale))x").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+            Text("\(Int(scale))x").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
         }
     }
 }

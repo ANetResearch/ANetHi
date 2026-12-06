@@ -310,7 +310,7 @@ struct PresenceMirror: View {
         Group {
             if let s = PresenceBridge.shared.lastSent {
                 VStack(alignment: .leading, spacing: 4) {
-                    Text(verbatim: "Live Activity · sent \(PresenceBridge.shared.sentCount)").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: "Live Activity · sent \(PresenceBridge.shared.sentCount)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                     PresenceLockView(attrs: AgentPresenceAttributes(), state: s)
                         .background(Color.anet.surface, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
                         .environment(\.colorScheme, .light)
@@ -320,7 +320,7 @@ struct PresenceMirror: View {
                 .accessibilityIdentifier("presence.mirror")
                 .accessibilityValue(Text(verbatim: PresenceTrace.describe(s)))
             } else {
-                Text(verbatim: "Live Activity · none").font(.shMono(.xs)).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: "Live Activity · none").hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
                     .accessibilityIdentifier("presence.mirror")
                     .accessibilityValue(Text(verbatim: "none"))
             }

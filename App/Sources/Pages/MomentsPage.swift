@@ -72,7 +72,7 @@ private struct MomentsContent: View {
 
     private func header(_ day: CardDay, index: Int) -> some View {
         Text(Self.dayTitle(day.date))
-            .font(.sh(.xs, .medium))
+            .hiType(.caption, strong: true)
             .foregroundStyle(Color.sh.mutedForeground)
             .frame(maxWidth: .infinity, alignment: .leading)
             .padding(.top, index == 0 ? 0 : 32)
@@ -147,7 +147,9 @@ private struct MomentsDay: View {
 
     @Environment(\.accessibilityReduceMotion) private var reduce
     @Environment(\.dynamicTypeSize) private var dts
-    @ScaledMetric(relativeTo: .footnote) private var titleLine = HomeMetrics.cardTitleHeight
+    @Environment(\.locale) private var locale
+    /// One `caption` line box (18 Latin / 20 CJK, doc 35), scaled with the text size.
+    private var titleLine: CGFloat { HiFont.lineBox(.caption, script: .of(locale), size: dts) }
 
     private var metrics: MomentsMetrics { MomentsMetrics(width: width, titleLine: titleLine, lines: MomentsMetrics.lines(for: dts)) }
 

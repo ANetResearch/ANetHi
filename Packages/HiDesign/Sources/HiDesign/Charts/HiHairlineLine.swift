@@ -8,6 +8,7 @@ public struct HiHairlineLine: View {
     let points: [(Date, Double)]
     /// 高亮这个星期几（`Calendar.component(.weekday)`，1 = 周日）的点；`nil` = 只高亮最后一点。
     let highlightWeekday: Int?
+    @Environment(\.dynamicTypeSize) private var dts
     @State private var selected: Date?
     @State private var pinned: Date?
     @State private var unpin: Task<Void, Never>?
@@ -62,13 +63,13 @@ public struct HiHairlineLine: View {
         .chartYAxis {
             AxisMarks(position: .leading, values: .automatic(desiredCount: 3)) { v in
                 AxisGridLine(stroke: StrokeStyle(lineWidth: HiChartTokens.grid)).foregroundStyle(Color.sh.border)
-                AxisValueLabel { if let d = v.as(Double.self) { Text(HiChartFormat.plain(d)).font(.sh(.xs, .semibold)).foregroundStyle(Color.sh.mutedForeground) } }
+                AxisValueLabel { if let d = v.as(Double.self) { Text(verbatim: HiChartFormat.plain(d)).font(HiFont.font(.meta, size: min(dts, HiType.meta.cap))).foregroundStyle(Color.sh.mutedForeground) } }
             }
         }
         .chartXAxis {
             AxisMarks(values: .automatic(desiredCount: 3)) { _ in
                 AxisValueLabel(format: .dateTime.day().month(.abbreviated).locale(.hi), anchor: .top)
-                    .font(.sh(.xs, .semibold)).foregroundStyle(Color.sh.mutedForeground)
+                    .font(HiFont.font(.meta, size: min(dts, HiType.meta.cap))).foregroundStyle(Color.sh.mutedForeground)
             }
         }
         .onChange(of: selected) { _, new in

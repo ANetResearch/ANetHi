@@ -33,8 +33,8 @@ public struct ShCardHeader: View {
     public init(_ title: String, description: String? = nil) { self.title = title; self.description = description }
     public var body: some View {
         VStack(alignment: .leading, spacing: 4) {
-            Text(title).font(.sh(.base, .semibold)).foregroundStyle(Color.sh.cardForeground)
-            if let description { Text(description).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground) }
+            Text(verbatim: title).hiType(.body, strong: true, script: .of(title)).foregroundStyle(Color.sh.cardForeground)
+            if let description { HiText(description, .caption) }
         }
     }
 }
@@ -45,10 +45,10 @@ public struct ShSeparator: View {
     public init(vertical: Bool = false, label: String? = nil) { self.vertical = vertical; self.label = label }
     public var body: some View {
         if let label, !vertical {
-            // 居中的小号等宽大写标签（规格 2.6）。
+            // 居中的小标签：caption strong muted, sentence case（文档 35）。
             HStack(spacing: 12) {
                 line
-                Text(label).font(.shMono(.xs, .medium)).tracking(0.96).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                Text(verbatim: label).hiType(.caption, strong: true, script: .of(label)).foregroundStyle(Color.sh.mutedForeground)
                 line
             }
             .accessibilityElement(children: .ignore).accessibilityLabel(label)
@@ -62,7 +62,7 @@ public struct ShSeparator: View {
 }
 
 /// shadcn Badge：`rounded-md border px-2 py-0.5 text-xs font-medium`（new-york-v4：半径 md，不是胶囊）。
-/// `.marker` = 引用角标 16 × 16、半径 4、Geist Mono 11/600，outline；按下 `muted`/60 底；点击热区 44 × 44（布局仍是 16，见 `shMarkerHitArea`）。
+/// `.marker` = 引用角标 16 × 16、半径 4、`meta` strong（Geist Mono 12/500，固定字号：它是 16 pt 盒里的字形，热区才随字号变），outline；按下 `muted`/60 底；点击热区 44 × 44（布局仍是 16，见 `shMarkerHitArea`）。
 public enum ShBadgeVariant: Sendable { case `default`, secondary, outline, destructive }
 public enum ShBadgeSize: Sendable { case `default`, marker }
 
@@ -84,7 +84,7 @@ public struct ShBadge: View {
                 if let icon { Icon(icon, size: 12) }
                 if let text { Text(text).lineLimit(1) }
             }
-            .font(.sh(.xs, .medium))
+            .hiType(.caption, strong: true)
             .foregroundStyle(fg)
             .padding(.horizontal, 8).padding(.vertical, 2)
             .frame(minHeight: 22)
@@ -92,7 +92,7 @@ public struct ShBadge: View {
             .overlay { shape.strokeBorder(variant == .outline ? Color.sh.border : .clear, lineWidth: 1) }
         case .marker:
             let shape = RoundedRectangle(cornerRadius: 4, style: .continuous)
-            Text(text ?? "").font(.custom("GeistMono-Medium", fixedSize: 11)).fontWeight(.semibold)
+            Text(verbatim: text ?? "").font(HiFont.font(.meta, strong: true, fixed: true))   // lint-type:allow citation marker: a glyph in a fixed 16 pt box
                 .foregroundStyle(Color.sh.mutedForeground)
                 .frame(width: 16, height: 16)
                 .background(pressed ? Color.sh.muted.opacity(0.6) : .clear, in: shape)
@@ -182,7 +182,7 @@ public struct ShAvatarGroup: View {
                     .overlay(Circle().strokeBorder(Color.sh.background, lineWidth: 2))
             }
             if icons.count > max {
-                ShAvatar(size: size) { Text("+\(icons.count - max)").font(.sh(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground) }
+                ShAvatar(size: size) { Text(verbatim: "+\(icons.count - max)").hiType(.meta).foregroundStyle(Color.sh.mutedForeground) }
                     .overlay(Circle().strokeBorder(Color.sh.background, lineWidth: 2))
             }
         }
@@ -202,8 +202,8 @@ public struct ShAlert: View {
         HStack(alignment: .top, spacing: 12) {
             Icon(icon, size: 16).padding(.top, 2)
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.sh(.sm, .medium))
-                if let message { Text(message).font(.sh(.sm)).foregroundStyle(destructive ? Color.sh.destructive.opacity(0.9) : Color.sh.mutedForeground) }
+                Text(verbatim: title).hiType(.callout, script: .of(title))
+                if let message { Text(verbatim: message).hiType(.callout, script: .of(message)).foregroundStyle(destructive ? Color.sh.destructive.opacity(0.9) : Color.sh.mutedForeground) }
             }
             Spacer(minLength: 0)
         }
@@ -220,7 +220,7 @@ public struct ShKbd: View {
     let text: String
     public init(_ text: String) { self.text = text }
     public var body: some View {
-        Text(text).font(.shMono(.xs, .medium)).foregroundStyle(Color.sh.mutedForeground)
+        Text(verbatim: text).hiType(.meta).foregroundStyle(Color.sh.mutedForeground)
             .padding(.horizontal, 6).frame(minWidth: 20, minHeight: 20)
             .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.sm, style: .continuous))
     }

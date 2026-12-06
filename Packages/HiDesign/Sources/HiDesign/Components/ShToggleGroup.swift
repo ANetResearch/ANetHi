@@ -53,7 +53,8 @@ private func segment(label: String, icon: LucideIcon?, on: Bool, ns: Namespace.I
             if let icon { Icon(icon, size: 16) }
             Text(label).lineLimit(1)
         }
-        .font(.custom(on ? "Geist-Medium" : "Geist-Regular", size: 14, relativeTo: .subheadline))
+        .hiType(.callout, strong: on)
+        .dynamicTypeSize(...DynamicTypeSize.accessibility3)
         .foregroundStyle(on ? Color.sh.accentForeground : Color.sh.foreground)
         .padding(.horizontal, 12)
         .frame(maxWidth: .infinity, minHeight: 44)

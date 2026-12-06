@@ -24,13 +24,13 @@ public struct HiRungBars: View {
         VStack(alignment: .leading, spacing: 10) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                 HStack(spacing: 12) {
-                    Text(r.label).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: r.label).hiType(.caption, strong: true, script: .of(r.label)).foregroundStyle(Color.sh.mutedForeground)
                         .frame(width: 56, alignment: .leading)
                     // 梯级只占自己需要的宽度，数字紧跟在最后一级之后（不再被推到最右边）。
                     RungRow(value: r.value, unit: unit, ink: HiChartTokens.ladder(HiChartTokens.fiveStep[min(i, 4)]), index: i, count: rows.count)
                         .frame(maxWidth: CGFloat(max(1, Int((Double(r.value) / Double(unit)).rounded(.up)))) * 10 - 4, maxHeight: 16)
                         .frame(height: 16)
-                    Text(HiChartFormat.plain(Double(r.value))).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.foreground)
+                    Text(verbatim: HiChartFormat.plain(Double(r.value))).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.foreground)
                         .fixedSize()
                     Spacer(minLength: 0)
                 }
@@ -82,7 +82,7 @@ public struct HiPairedRungs: View {
         VStack(alignment: .leading, spacing: 12) {
             ForEach(Array(rows.enumerated()), id: \.offset) { i, r in
                 HStack(alignment: .center, spacing: 12) {
-                    Text(r.label).font(.shMono(.xs, .medium)).tracking(0.88).textCase(.uppercase).foregroundStyle(Color.sh.mutedForeground)
+                    Text(verbatim: r.label).hiType(.caption, strong: true, script: .of(r.label)).foregroundStyle(Color.sh.mutedForeground)
                         .frame(width: 56, alignment: .leading)
                     VStack(alignment: .leading, spacing: 4) {
                         line(r.a, HiChartTokens.ladder(0), i)
@@ -109,7 +109,7 @@ public struct HiPairedRungs: View {
                 }
             }
             .frame(height: 10)
-            Text(HiChartFormat.plain(Double(v))).font(.shMono(.xs, .medium)).monospacedDigit().foregroundStyle(Color.sh.foreground).frame(minWidth: 24, alignment: .trailing)
+            Text(verbatim: HiChartFormat.plain(Double(v))).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.foreground).frame(minWidth: 24, alignment: .trailing)
         }
     }
 }

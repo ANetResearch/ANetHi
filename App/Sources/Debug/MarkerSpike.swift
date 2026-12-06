@@ -21,8 +21,8 @@ struct MarkerSpike: View {
     var body: some View {
         let markup = AnswerMarkup.parse(text, citationCount: 3)
         VStack(alignment: .leading, spacing: 24) {
-            HiMonoCaption("marker-spike · \(markup.sources.count) sources · \(markup.tokens.filter { if case .marker = $0 { true } else { false } }.count) markers")
-            HiFlowText(markup: markup, size: .m, selected: preview, markerLabel: { "Source \($0)" }, onMarker: { occ, _ in preview = (preview == occ ? nil : occ) })
+            HiText("marker-spike · \(markup.sources.count) sources · \(markup.tokens.filter { if case .marker = $0 { true } else { false } }.count) markers", .caption)
+            HiFlowText(markup: markup, size: .title, selected: preview, markerLabel: { "Source \($0)" }, onMarker: { occ, _ in preview = (preview == occ ? nil : occ) })
             Spacer(minLength: 0)
         }
         .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 96).padding(.bottom, 48)

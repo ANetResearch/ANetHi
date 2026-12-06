@@ -242,7 +242,7 @@ final class StageDriver {
 
     private func stageApproval(_ p: PendingItem, position: Int, count: Int) -> StageApproval {
         var s = p.title.trimmingCharacters(in: .whitespacesAndNewlines)
-        if let last = s.last, !"?？.。!！".contains(last) { s += LanguageModel.shared.current == .zhHans ? "？" : "?" }
+        if let last = s.last, !"?？.。!！".contains(last) { s += TextScript.containsCJK(s) ? "？" : "?" }
         return StageApproval(id: p.id, sentence: s, risk: p.risk, agent: p.agent, createdAt: p.since, expiresAt: p.expiresAt, position: position, count: count)
     }
 
@@ -462,19 +462,19 @@ final class StageDriver {
     private func updateScale() {
         let identity: String
         var text = ""
-        var floor = StageSize.stage
+        var floor = StageRole.display
         switch stage.occupant {
         case .answer(let a): identity = "answer:" + (a.entryID ?? ""); text = a.text; floor = StageScale.answerFloor
         case .recording: identity = "recording"
             if case .recording(let r) = stage.occupant { text = r.transcript + r.pendingTail }
-        case .approval(let a): identity = "approval:" + a.id; stage.scaleSize = StageScale.approvalSize(a.sentence); lastIdentity = identity; return
+        case .approval(let a): identity = "approval:" + a.id; stage.scaleSize = StageScale.role(for: a.sentence, measure: StageMeasure.measure); lastIdentity = identity; return
         case .run(let r): identity = "run:" + r.id; text = r.result; floor = StageScale.answerFloor
         case .notice: identity = "notice"
         case .greeting: identity = "greeting"
         case .none: identity = "none"
         }
         if identity != lastIdentity { lastIdentity = identity; stage.scaleSize = floor }
-        stage.scaleSize = StageScale.next(current: stage.scaleSize, text: text, floor: floor)
+        stage.scaleSize = StageScale.next(current: stage.scaleSize, text: text, floor: floor, measure: StageMeasure.measure)
     }
 
     // MARK: 用户动作（视图调用）

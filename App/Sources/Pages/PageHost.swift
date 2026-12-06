@@ -62,7 +62,7 @@ struct PageScaffold<Trailing: View, Content: View>: View {
             HStack(spacing: 8) {
                 ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"),
                                  showsDot: session.unreadOrWaiting, dotLabel: V4.menu("dot.waiting"))
-                Text(title).font(.sh(.xl, .semibold)).tracking(-0.2).foregroundStyle(Color.sh.foreground)
+                Text(title).hiType(.title, strong: true, script: .of(title)).foregroundStyle(Color.sh.foreground)
                     .lineLimit(1).accessibilityAddTraits(.isHeader)
                 Spacer(minLength: 0)
                 trailing

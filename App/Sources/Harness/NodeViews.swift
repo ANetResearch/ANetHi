@@ -21,9 +21,9 @@ enum NodeFormat {
         var out = AttributedString()
         for (i, g) in groups.enumerated() {
             var part = AttributedString(g)
-            if i == 0 || i == groups.count - 1 { part.font = .shMono(.xs, .medium) } else { part.font = .shMono(.xs) }
+            part.font = HiFont.font(.meta, strong: i == 0 || i == groups.count - 1)
             out += part
-            if i < groups.count - 1 { var sp = AttributedString(" "); sp.font = .shMono(.xs); out += sp }
+            if i < groups.count - 1 { var sp = AttributedString(" "); sp.font = HiFont.font(.meta); out += sp }
         }
         return out
     }
@@ -66,9 +66,9 @@ struct CommandRow: View {
     let command: String
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            Text(caption).font(.sh(.sm13)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            Text(caption).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 8) {
-                Text(command).font(.shMono(.xs)).foregroundStyle(Color.sh.foreground)
+                Text(command).hiType(.meta).foregroundStyle(Color.sh.foreground)
                     .fixedSize(horizontal: false, vertical: true).textSelection(.enabled)
                 Spacer(minLength: 0)
                 CopyButton(text: command, label: V4.node("node.copy"))

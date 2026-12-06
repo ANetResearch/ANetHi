@@ -20,7 +20,7 @@ public struct ShCalendar: View {
     public var body: some View {
         VStack(spacing: 8) {
             HStack {
-                Text(month.formatted(.dateTime.month(.wide).year().locale(.hi))).font(.sh(.base, .semibold)).foregroundStyle(Color.sh.foreground)
+                Text(month.formatted(.dateTime.month(.wide).year().locale(.hi))).hiType(.body, strong: true).foregroundStyle(Color.sh.foreground)
                     .contentTransition(.opacity)
                 Spacer()
                 ShButton(icon: .chevronLeft, variant: .ghost, size: .iconSm) { shift(-1) }.accessibilityLabel(adjacentLabel(-1))
@@ -30,7 +30,7 @@ public struct ShCalendar: View {
             let cols = Array(repeating: GridItem(.flexible(), spacing: 0), count: 7)
             LazyVGrid(columns: cols, spacing: 0) {
                 ForEach(Array(weekdaySymbols.enumerated()), id: \.offset) { _, s in
-                    Text(s).font(.sh(.xs)).foregroundStyle(Color.sh.mutedForeground).frame(height: 28)
+                    Text(verbatim: s).hiType(.caption, script: .of(s)).foregroundStyle(Color.sh.mutedForeground).frame(height: 28)
                 }
                 ForEach(days(), id: \.self) { d in cell(d) }
             }
@@ -70,7 +70,8 @@ public struct ShCalendar: View {
             selection = d
         } label: {
             VStack(spacing: 2) {
-                Text("\(calendar.component(.day, from: d))").font(.custom("Geist-Regular", size: 14, relativeTo: .subheadline)).monospacedDigit()
+                Text(verbatim: "\(calendar.component(.day, from: d))").hiType(.callout, script: .latin).monospacedDigit()
+                    .dynamicTypeSize(...DynamicTypeSize.accessibility3)
                     .foregroundStyle(sel ? Color.sh.primaryForeground : (inMonth ? Color.sh.foreground : Color.sh.mutedForeground.opacity(0.5)))
                 Circle().fill(marked ? (sel ? Color.sh.primaryForeground : Color.sh.foreground) : .clear).frame(width: 4, height: 4)
             }

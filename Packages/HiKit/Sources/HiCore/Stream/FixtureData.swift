@@ -155,12 +155,12 @@ public enum StreamFixtureData {
                               usedCount: used, blockedCount: blocked, model: model, state: state, failure: failure, createdAt: at(h, m))
             try vault.upsert(a); ids["ask_" + key] = a.id
         }
-        try ask("done", "上周和老王讨论的方案是什么?", 11, 20, state: .done, answer: "11-27 的会议里,你们讨论了三个方案,倾向方案二[1];老王要求下周补成本表[2]。", cites: [ids["cited1"]!, ids["citedDeleted"]!], used: 2, redacted: 3)
-        try ask("searching", "报价含税吗?", 11, 40, state: .searching)
-        try ask("streaming", "我周五要发什么?", 11, 45, state: .streaming, answer: "你周五前要把 demo 发给小林", cites: [ids["line"]!])
-        try ask("failed", "去年的合同在哪?", 11, 50, state: .failed, failure: "offline")
+        try ask("done", "上周和老王讨论的方案是什么？", 11, 20, state: .done, answer: "11-27 的会议里，你们讨论了三个方案，倾向方案二[1];老王要求下周补成本表[2]。", cites: [ids["cited1"]!, ids["citedDeleted"]!], used: 2, redacted: 3)
+        try ask("searching", "报价含税吗？", 11, 40, state: .searching)
+        try ask("streaming", "我周五要发什么？", 11, 45, state: .streaming, answer: "你周五前要把 demo 发给小林", cites: [ids["line"]!])
+        try ask("failed", "去年的合同在哪？", 11, 50, state: .failed, failure: "offline")
         try ask("local", "找一下订单", 11, 55, state: .local, cites: [ids["shotReady"]!], failure: "offline")
-        try ask("blocked", "工资到账了吗?", 12, 10, state: .done, answer: "没有找到到账记录。", cites: [ids["line"]!], used: 1, redacted: 2, blocked: 2)
+        try ask("blocked", "工资到账了吗？", 12, 10, state: .done, answer: "没有找到到账记录。", cites: [ids["line"]!], used: 1, redacted: 2, blocked: 2)
         try ask("empty", "月球上的记忆", 12, 20, state: .done, answer: "")
         // 任务 / 审批
         let tDraft = TaskRecord(id: "fx_task_draft", sourceMemoryID: ids["line"], title: "周五前把 demo 发给小林", state: .draft, createdAt: at(8, 42))
