@@ -51,6 +51,8 @@ final class PresenceBridge {
 
     private var order: [String] = []
     private var statuses: [String: RunStatus] = [:]
+    /// "Reading page 2" on the step ticker (expanded island and Lock Screen).
+    private var tally = PresenceStepTally()
     private var activity: (any PresenceActivity)?
     private var lingering: (any PresenceActivity)?
     private var shownRun: String?
@@ -140,13 +142,14 @@ final class PresenceBridge {
     private func remember(_ s: RunStatus) {
         if statuses[s.run.raw] == nil { order.append(s.run.raw) }
         statuses[s.run.raw] = s
+        tally.note(s)
     }
 
     func ingest(_ s: RunStatus) {
         remember(s)
         let ctx = context()
         onStatus?(s, PresenceCopy.title(s, state: PresenceMapper.appState(s.presence), showTask: ctx.showTask),
-                  PresenceCopy.step(s, place: ctx.place, networkLost: ctx.networkLost))
+                  PresenceCopy.step(s, place: ctx.place, networkLost: ctx.networkLost, ordinal: ctx.stepOrdinal(s)))
         reconcile()
     }
 
@@ -206,6 +209,8 @@ final class PresenceBridge {
         c.showTask = settings.showTaskOnLockScreen; c.allowOnceFromLockScreen = settings.allowOnceFromLockScreen
         c.approvalRisk = approvalRisk; c.now = clock()
         c.stopArmedRun = armed?.run
+        let t = tally
+        c.stepOrdinal = { t.ordinal($0) }
         return c
     }
 
@@ -305,7 +310,7 @@ final class PresenceBridge {
 
     private func prune() {
         let keep = shownRun
-        for id in order where statuses[id]?.isFinished == true && id != keep { statuses[id] = nil }
+        for id in order where statuses[id]?.isFinished == true && id != keep { statuses[id] = nil; tally.forget(id) }
         order.removeAll { statuses[$0] == nil }
     }
 

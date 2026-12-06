@@ -4268,6 +4268,24 @@
         }
       }
     },
+    "run.step.fetch.n" : {
+      "comment" : "Presence step ticker: the n-th web page a research run is reading",
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Reading page %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "正在读第 %lld 个网页"
+          }
+        }
+      }
+    },
     "run.step.read" : {
       "extractionState" : "manual",
       "localizations" : {

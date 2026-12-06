@@ -607,6 +607,11 @@ One Live Activity per agent run: `AgentPresenceAttributes` (`Shared/AgentPresenc
 
 ### The smiley and the 24 pt rule
 
+> Round 6 (owner approval 2026-12-05/06, doc 31 4.3 / 4.4, doc 33 "island"): superseded for the island. Compact and minimal draw the FULL light
+> face (white body, black lines) at 20 pt via `AnetSmiley(face: .island)`, compact leading inset 2 pt from the rounded end; expanded 28 pt, same
+> face. Compact trailing is one 16 pt glyph, never a dot or text. The mark nods on needs-attention and bounces on completed. Measured on the
+> iPhone 18 Pro Max simulator: compact 147 x 36.7 pt (was 149 working / 158.7 needs attention), bare island 94.7 pt. The text below is history.
+
 Asset: `Assets/Brand.xcassets/AnetSmiley.imageset/anet-smiley-dark.svg`, byte-identical to `anet-ref/brand/anet-smiley-dark.svg` (sha256 `d1fb180d...53ee`, pinned in `PresenceTests`), single universal scale, `preserves-vector-representation`. One catalog, compiled into both the app and `HiWidgets` (`project.yml`). The dark-face file is used on every background (brand.html).
 
 `AnetSmiley(size:clearSpace:)` has no colour, rotation, scale, shadow or animation parameter, asserts `size >= 24`, keeps the SVG aspect 1194:1210, and `clearSpace: true` adds a 1/4-width margin to the layout frame.
@@ -614,6 +619,11 @@ Asset: `Assets/Brand.xcassets/AnetSmiley.imageset/anet-smiley-dark.svg`, byte-id
 Compact and minimal use **24 pt**, the brand minimum, not less. The Dynamic Island pill is 37 pt high, so a 24.3 pt-high mark leaves 6.3 pt above and below, which is 1/4 of the 24 pt width (6 pt): the clear-space rule is met by the pill itself (hence `clearSpace: false` there). Nothing in the compact design forces < 24 pt. The minimal circle (about 37 pt) holds the same 24 pt mark. Not verified on a device (section 9): the system's own padding inside compact regions.
 
 ## 4. Motion and colour (what a Live Activity allows)
+
+> Round 6: the "never on the smiley" rule below is lifted for the island only (owner approval 2026-12-05): `PresenceMark` nods / bounces on two
+> state changes with built-in transitions; the step line is a ticker (`PresenceTicker`) in the expanded island and on the Lock Screen. See doc 31
+> 4.4. Simulator finding: an enum `.id(state)` (as on the state glyph and badge below) makes the system cross-fade that view on EVERY update,
+> even when nothing changed; round 6 removed those ids (a String id, no id, or a structural branch do not).
 
 Live Activities do not honour custom SwiftUI animation curves; the system animates content changes with its own transition [DOC: "Displaying live data with Live Activities" / WWDC23 "Meet ActivityKit"]. Therefore:
 
@@ -667,4 +677,5 @@ Which of these is right depends on how the system card actually looks on a devic
 
 Verified by running: build for the simulator and for the device SDK (`check-device`), `ANetHiTests` (PresenceTests: contract, budget, clipping, state table, controls, asset hash, geometry, copy en + zh-Hans in both catalogs, intents reach the controller), HiDesign tests (BrandTokensTests), lint-ui / lint-icons / lint-copy. Gallery screenshots (`-HiFixture gallery-island`) of every state in lock (light and dark cards), compact, minimal, expanded: `artifacts/presence/`. ActivityKit accepted `Activity.request` for the new attributes in the simulator and the activity stayed `active` across an app relaunch (`PRESENCE existing activities=[...:active]` in the debug log).
 
+(Round 6: `xcrun simctl io <sim> screenshot --mask=black` DOES draw the real island, compact and alert-expanded, with the app in the background, e.g. after `simctl launch <sim> com.apple.Preferences`; the lock screen still is not drawn. `BGContinuedProcessingTask` is not available on the simulator: "BGTaskScheduler is not available on this platform".)
 Not verified: how the real system island and lock screen draw the activity. The headless simulator on the Mac does not draw the Dynamic Island or the lock screen in `simctl io screenshot`, and `Simulator.app` could not be started over SSH, so no real-island screenshot exists. Everything about the exact compact region padding, the system minimal circle, keyline rendering, the system's default content animation, and the second system card of `BGContinuedProcessingTask` needs a device. Also not done: `supplementalActivityFamilies([.small])` (Watch / CarPlay small layout, iOS 18 API in `WidgetKit.swiftinterface`): the small family would show the large lock layout.
