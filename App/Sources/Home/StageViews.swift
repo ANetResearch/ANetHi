@@ -44,7 +44,12 @@ struct StageZone: View {
     @State private var zoneFrame: CGRect = .zero
     /// Where the scroll is, in a few coarse facts (they change rarely, so scrolling does not re-render the Stage every frame).
     @State private var spot = ScrollSpot()
+    /// The last scroll geometry (a box, so writing it does not re-render).
+    @State private var lastGeometry = GeometryBox()
     @State private var scrollPhase: ScrollPhase = .idle
+    /// The Stage keeps to the bottom (the present) until the owner scrolls; back at rest at the bottom it keeps to it again.
+    /// Lazy history rows above are measured late (much taller at large Dynamic Type), which moved the present off screen.
+    @State private var followsBottom = true
     /// The content offset where the owner's drag began (keyboard dismissal by dragging down).
     @State private var dragStart: CGFloat?
     @State private var position = ScrollPosition(edge: .bottom)
@@ -82,15 +87,23 @@ struct StageZone: View {
             .scrollIndicators(.hidden)
             .scrollDismissesKeyboard(.interactively)
             .defaultScrollAnchor(.bottom)
+            // Rows measured late (lazy) or a page arriving above change the content size: keep the bottom where it is, so the present
+            // stays at rest and a reader of the history keeps their place.
+            .defaultScrollAnchor(.bottom, for: .sizeChanges)
             .scrollBounceBehavior(.basedOnSize)
             // A large result that fits the Stage folds with a swipe down (round 6, item 4): the drag is the fold's, not the scroll's,
             // until it is folded; the next swipe scrolls into the history.
             .scrollDisabled(swipeFolds(zone: zone))
-            .onScrollGeometryChange(for: ScrollSpot.self) { ScrollSpot($0, present: presentHeight, zone: zone) } action: { _, s in
-                let was = spot
-                spot = s
-                scrolled(from: was, to: s, zone: zone)
+            // The spot depends on the scroll geometry AND the present block's height, which is measured in the same layout pass in
+            // no fixed order: keep the last geometry (unobserved, so scrolling does not re-render) and recompute on either change.
+            // Before, a geometry change seen before the first height measure (present = 0) read as "history in view" until the next
+            // scroll, which hid the card shelf and the top fade.
+            .onScrollGeometryChange(for: ScrollGeometry.self) { $0 } action: { _, g in
+                lastGeometry.value = g
+                respot(zone: zone)
             }
+            .onChange(of: presentHeight) { respot(zone: zone) }
+            .onChange(of: zone) { respot(zone: zone) }
             .onScrollGeometryChange(for: Bool.self) { geo in
                 guard let start = dragStart else { return false }
                 return start - geo.contentOffset.y > 24
@@ -213,6 +226,21 @@ struct StageZone: View {
 
     // MARK: Scrolling -> history paging, fold rules
 
+    /// Recomputes the spot from the last geometry and the present block's current height; acts only when a fact flips.
+    /// Until the present block has been measured there is no history to be in view.
+    private func respot(zone: CGFloat) {
+        guard let g = lastGeometry.value, presentHeight > 0 else { return }
+        let s = ScrollSpot(g, present: presentHeight, zone: zone)
+        if followsBottom, !s.atBottom, scrollPhase == .idle {
+            position.scrollTo(edge: .bottom)
+            return
+        }
+        guard s != spot else { return }
+        let was = spot
+        spot = s
+        scrolled(from: was, to: s, zone: zone)
+    }
+
     private func scrolled(from was: ScrollSpot, to s: ScrollSpot, zone: CGFloat) {
         if s.nearTop, !was.nearTop || s.contentGrew(from: was) { history.loadEarlier() }
         // Read: the owner scrolled up past the result into the history.
@@ -227,10 +255,12 @@ struct StageZone: View {
         FrameMeter.shared.scrolling = p != .idle
         #endif
         switch p {
-        case .interacting: if dragStart == nil { dragStart = offset }
+        case .interacting:
+            followsBottom = false
+            if dragStart == nil { dragStart = offset }
         case .idle:
             dragStart = nil
-            if spot.atBottom { settle() }
+            if spot.atBottom { followsBottom = true; settle() }
         default: break
         }
     }
@@ -249,6 +279,14 @@ struct StageZone: View {
     }
 
     #if DEBUG
+    /// top/visible/content/insets/present of the last scroll geometry, for failures that say "history in view".
+    private var geometryNote: String {
+        guard let g = lastGeometry.value else { return "-" }
+        let n = { (v: CGFloat) in String(Int(v.rounded())) }
+        return [n(g.contentOffset.y), n(g.containerSize.height), n(g.contentSize.height), n(g.contentInsets.top), n(g.contentInsets.bottom),
+                n(presentHeight)].joined(separator: "/")
+    }
+
     /// UI tests read the history and fold state from here.
     private var probe: some View {
         let fid = stage.foldableID
@@ -257,6 +295,7 @@ struct StageZone: View {
             "inView=\(spot.historyInView ? 1 : 0)", "bottom=\(spot.atBottom ? 1 : 0)",
             "foldable=\(fid ?? "-")", "folded=\(stage.isFolded(fid) ? 1 : 0)", "pending=\(fid.flatMap { stage.folds[$0]?.pending } == true ? 1 : 0)",
             "oldest=\(history.days.first?.id ?? "-")", "phase=\(scrollPhase == .idle ? "idle" : "moving")",
+            "geo=" + geometryNote,
         ].joined(separator: " ") + (FrameMeter.enabled ? " " + FrameMeter.shared.summary : "")
         return Color.clear.frame(width: 1, height: 1)
             .accessibilityElement(children: .ignore)
@@ -289,13 +328,18 @@ struct StageZone: View {
     }
 }
 
+/// Holds the last `ScrollGeometry` outside SwiftUI's observation.
+final class GeometryBox {
+    var value: ScrollGeometry?
+}
+
 /// Where the Stage's scroll is, as the few facts Home acts on. Equatable and coarse: scrolling only re-renders when one of them flips.
 nonisolated struct ScrollSpot: Equatable, Sendable {
     /// History is in view (the viewport's top is above the present block).
     var historyInView = false
     /// Scrolled up past the present far enough to count as reading the history (a third of the Stage).
     var awayFromPresent = false
-    /// At rest position: the bottom edge (within 2 pt).
+    /// At rest position: the bottom edge (within `slack`).
     var atBottom = true
     /// More than half a Stage away from the bottom: the "back to now" control shows.
     var farAway = false
@@ -304,6 +348,9 @@ nonisolated struct ScrollSpot: Equatable, Sendable {
     /// Content height in 256 pt steps (a page arriving above bumps it).
     var contentStep = 0
 
+    /// Points of drift that still count as "at rest at the bottom" (lazy rows settle by a point or two; seen 2 pt on the simulator).
+    static let slack: CGFloat = 6
+
     init() {}
 
     init(_ g: ScrollGeometry, present: CGFloat, zone: CGFloat) {
@@ -311,9 +358,9 @@ nonisolated struct ScrollSpot: Equatable, Sendable {
         let visible = g.containerSize.height - g.contentInsets.top - g.contentInsets.bottom
         let fromBottom = g.contentSize.height - (top + visible)
         let reveal = (g.contentSize.height - present) - top
-        historyInView = reveal > 1
+        historyInView = reveal > Self.slack
         awayFromPresent = reveal > max(80, zone / 3)
-        atBottom = fromBottom < 2
+        atBottom = fromBottom < Self.slack
         farAway = fromBottom > max(200, zone / 2)
         nearTop = top < max(800, visible * 2)
         contentStep = Int(g.contentSize.height / 256)
