@@ -45,7 +45,7 @@ struct RunStage: View {
 
     /// The folded row's title: the report's title when the run saved one, else the owner's own words for the task.
     private var foldedTitle: String {
-        if let id = run.noteID, let m = (try? session.store.vault.get(id: id)) ?? nil, !m.title.isEmpty { return m.title }
+        if let id = run.noteID, let m = (try? session.store.vault.get(id: id)) ?? nil, !m.title.isEmpty { return MarkdownPlain.line(m.title) }
         return run.task
     }
 
@@ -111,7 +111,7 @@ struct RunStage: View {
         HiStageText(run.task, size: .m, muted: true)
         VStack(alignment: .leading, spacing: 8) {
             HiMetaText(V4.home("run.asks"))
-            HiStageText(question, size: .m)
+            StageMarkdownText(markdown: question, size: .m)
             HiMetaText(V4.home("run.reply.hint"))
         }
         ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
@@ -124,17 +124,9 @@ struct RunStage: View {
         if run.result.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             HiStageText(V4.home("run.empty"), size: .m, muted: true)
         } else {
-            // 结果常是带换行的清单：用保留换行的 Text（`HiFlowText` 为一段连续的答案排版，会把换行抹掉）。
-            Text(run.result)
-                .font(HiStageFont.font(size))
-                .tracking(size.points * size.trackingEm)
-                .lineSpacing(size.leading - size.points * 1.2)
-                .foregroundStyle(Color.sh.foreground)
-                .multilineTextAlignment(.leading)
-                .fixedSize(horizontal: false, vertical: true)
-                .frame(maxWidth: .infinity, alignment: .leading)
-                .dynamicTypeSize(...DynamicTypeSize.accessibility1)
-                .textSelection(.enabled)
+            // The result is model Markdown, often a list: rendered (lists, tables, media as a document; a short line at Stage size), line
+            // breaks kept, never raw markers (doc 36 "markdown").
+            StageResultText(markdown: run.result, size: size)
         }
         HStack(spacing: 12) {
             Group {

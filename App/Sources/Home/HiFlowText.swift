@@ -173,7 +173,7 @@ struct HiFlowText: View {
     private func flow(_ para: [Item]) -> some View {
         HiFlowLayout(spaceWidth: spaceWidth, lineHeight: size.leading, baseline: baseline) {
             ForEach(para) { item in
-                tokenView(item.token, occurrence: item.occurrence)
+                tokenView(item.token, occurrence: item.occurrence, span: markup.spans[item.id])
                     .layoutValue(key: FlowKindKey.self, value: kind(item.token))
                     .transition(reduce || !animatesArrival ? .identity : .opacity)
             }
@@ -203,10 +203,11 @@ struct HiFlowText: View {
         }
     }
 
-    @ViewBuilder private func tokenView(_ t: AnswerToken, occurrence: Int?) -> some View {
+    @ViewBuilder private func tokenView(_ t: AnswerToken, occurrence: Int?, span: AnswerSpan? = nil) -> some View {
         switch t {
         case .word(let s, _), .char(let s, _), .glue(let s):
-            Text(s).font(font).tracking(size.points * size.trackingEm).foregroundStyle(Color.sh.foreground).fixedSize()
+            Text(s).font(span.map { StageSpanStyle.font($0, size) } ?? font).tracking(size.points * size.trackingEm).foregroundStyle(Color.sh.foreground)
+                .strikethrough(span?.strike == true).fixedSize().modifier(StageSpanStyle(span: span))
         case .marker(let d, _):
             markerView(display: d, occurrence: occurrence ?? 0)
         case .paragraph:

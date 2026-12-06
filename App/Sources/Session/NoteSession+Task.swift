@@ -86,7 +86,7 @@ extension NoteSession {
 
     func copyRun(_ id: String) {
         guard let r = localAgent.run(id), !r.result.isEmpty else { return }
-        UIPasteboard.general.string = r.result
+        UIPasteboard.general.string = MarkdownPlain.text(r.result)      // model Markdown: copied as text, never raw markers
         HiHaptics.light()
         model.toaster.show(V4.home("toast.copied"))
     }

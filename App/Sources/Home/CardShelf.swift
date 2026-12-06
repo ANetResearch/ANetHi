@@ -195,7 +195,7 @@ struct CardShelf: View {
     #if DEBUG
     @ViewBuilder private func titleMeasure(_ card: HiCard) -> some View {
         if showsTitles {
-            Text(card.title).font(.sh(.sm13)).lineLimit(1).fixedSize().hidden()
+            Text(MarkdownPlain.line(card.title)).font(.sh(.sm13)).lineLimit(1).fixedSize().hidden()
                 .onGeometryChange(for: CGFloat.self) { $0.size.width } action: { probe.titleWidths[card.id] = $0 }
         }
     }
@@ -302,7 +302,7 @@ struct CardTile: View {
                 ShPictureCard(state: card.state, imageURL: card.imageURL, palette: card.palette, seed: card.id, side: side, radius: radius,
                               reveals: reveals, animates: animates, washPause: washPause)
                 if showsTitles {
-                    Text(card.title)
+                    Text(MarkdownPlain.line(card.title))      // a model-written line: never raw markers
                         .font(.sh(.sm13))
                         .foregroundStyle(Color.sh.mutedForeground)
                         .lineLimit(titleLines)

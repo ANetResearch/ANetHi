@@ -66,9 +66,8 @@ struct HistoryRow: View {
                     Text(said).font(.sh(.sm)).foregroundStyle(Color.sh.mutedForeground)
                         .lineLimit(3).multilineTextAlignment(.leading)
                 }
-                if let hi = item.hi {
-                    Text(hi).font(.sh(.base)).foregroundStyle(Color.sh.foreground)
-                        .lineLimit(item.kind == .document ? 2 : 4).multilineTextAlignment(.leading)
+                if let hi = item.hi {      // Hi's words are model Markdown: inline density (doc 36 "markdown")
+                    MarkdownLineText(hi, style: MarkdownStyle.inline(size: 16, textStyle: .body), lineLimit: item.kind == .document ? 2 : 4)
                 }
                 if let meta { metaLine(meta) }
             }
@@ -123,7 +122,7 @@ struct HistoryRow: View {
     private var a11y: String {
         var parts: [String] = []
         if let s = item.said { parts.append(V4.home("history.a11y.said", s)) }
-        if let h = item.hi { parts.append(V4.home("history.a11y.hi", h)) }
+        if let h = item.hi { parts.append(V4.home("history.a11y.hi", MarkdownPlain.line(h))) }
         if let m = meta { parts.append(m.1) }
         return parts.joined(separator: ". ")
     }
@@ -215,8 +214,8 @@ struct RecordPeek: View {
                 }
                 if let s = m.said { HiMetaText(s).textSelection(.enabled) }
                 if let h = m.hi {
-                    Text(h).font(.sh(.base)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-                        .textSelection(.enabled)
+                    MarkdownTextBlocks(text: h)      // a run's result or a chat answer: rendered, not raw (doc 36 "markdown")
+                        .environment(\.markdownMedia, MarkdownMediaContext(origin: .agent, filesRoot: session.store.vault.filesDirectory))
                 } else if m.outcome == .failed {
                     HiMetaText(V4.home("history.run.failed"))
                 }
@@ -228,7 +227,7 @@ struct RecordPeek: View {
                     }
                     if let h = m.hi {
                         ShButton(V4.home("run.copy"), variant: .outline, size: .sm) {
-                            UIPasteboard.general.string = h
+                            UIPasteboard.general.string = MarkdownPlain.text(h)
                             HiHaptics.light()
                             session.model.toaster.show(V4.home("toast.copied"))
                         }

@@ -1,8 +1,10 @@
 import Foundation
 
-// In-repo Markdown block parser (doc ux-v4/34 section 2). CommonMark block structure plus the GFM pieces a report needs: tables, task
-// lists, fenced code, block quotes, nested lists, link reference definitions and numbered sources. Inline syntax (emphasis, code spans,
-// links, strikethrough) is parsed by Foundation's `AttributedString(markdown:)` in `MarkdownInline`. No third-party code.
+// In-repo Markdown block parser (doc ux-v4/34 section 2; round 7 doc 36 "markdown"). CommonMark block structure plus the GFM pieces a
+// report needs: tables, task lists, fenced code, block quotes, nested lists, link reference definitions, numbered sources and footnotes.
+// Mixed media: images and videos (Markdown images, `<img>`, `<video>`, a video URL on its own line) become `.media` blocks, a bare URL on
+// its own line a `.linkCard`. Inline syntax is parsed by `MarkdownInline` (our own, CJK-friendly). Streaming text is settled first
+// (`MarkdownStreaming`) so an open construct is held, not flashed. No third-party code.
 
 public enum MDAlign: String, Sendable, Equatable { case none, left, center, right }
 
@@ -29,6 +31,33 @@ public struct MDSource: Sendable, Equatable {
     public init(number: Int, text: String, url: URL?) { self.number = number; self.text = text; self.url = url }
 }
 
+/// An image or a video in the text. `url` is what was written: https, a path in the vault's files area, or nothing usable; the app
+/// decides what may load (doc 36: remote only over https, only for agent output).
+public struct MDMedia: Sendable, Equatable, Hashable {
+    public enum Kind: String, Sendable, Hashable { case image, video }
+    public var kind: Kind
+    public var url: URL?
+    public var alt: String
+    public var title: String?
+    /// A video's poster image (`<video poster>`).
+    public var poster: URL?
+    public init(kind: Kind, url: URL?, alt: String = "", title: String? = nil, poster: URL? = nil) {
+        self.kind = kind; self.url = url; self.alt = alt; self.title = title; self.poster = poster
+    }
+
+    static let videoExtensions: Set<String> = ["mp4", "m4v", "mov", "m3u8"]
+    static let imageExtensions: Set<String> = ["png", "jpg", "jpeg", "gif", "webp", "heic", "heif"]
+    static func isVideo(_ u: URL?) -> Bool { u.map { videoExtensions.contains($0.pathExtension.lowercased()) } ?? false }
+    static func isImage(_ u: URL?) -> Bool { u.map { imageExtensions.contains($0.pathExtension.lowercased()) } ?? false }
+}
+
+/// A bare URL on its own line: a small card (title when the text gave one, else the domain). Nothing is fetched for it.
+public struct MDLinkCard: Sendable, Equatable, Hashable {
+    public var url: URL
+    public var title: String?
+    public init(url: URL, title: String? = nil) { self.url = url; self.title = title }
+}
+
 public indirect enum MDBlock: Sendable, Equatable {
     case heading(level: Int, text: String)
     /// Inline Markdown; hard line breaks are `\n`.
@@ -39,25 +68,36 @@ public indirect enum MDBlock: Sendable, Equatable {
     case table(MDTable)
     case rule
     case sources([MDSource])
+    case media(MDMedia)
+    case linkCard(MDLinkCard)
 }
 
 /// A parsed document: its blocks and the link targets that inline references (`[n]`, `[text][label]`) resolve to.
 public struct MarkdownDocument: Sendable, Equatable {
     public var blocks: [MDBlock]
-    /// Lower-cased label -> URL. Numbered sources are here as "1", "2", ...
+    /// Lower-cased label -> URL. Numbered sources are here as "1", "2", ...; footnotes as "^label".
     public var references: [String: URL]
-    public init(blocks: [MDBlock], references: [String: URL]) { self.blocks = blocks; self.references = references }
+    /// Parsed from a text that is still arriving: inline strings are parsed with `streaming` (open constructs held).
+    public var streaming = false
+    public init(blocks: [MDBlock], references: [String: URL], streaming: Bool = false) {
+        self.blocks = blocks; self.references = references; self.streaming = streaming
+    }
 
-    public init(parsing text: String) { self = MarkdownParser.document(text) }
+    /// `hardBreaks`: a single newline inside a paragraph is a line break (chat-style model text: answers and run results), not a space.
+    public init(parsing text: String, streaming: Bool = false, hardBreaks: Bool = false) {
+        self = MarkdownParser.document(streaming ? MarkdownStreaming.settle(text) : text, hardBreaks: hardBreaks)
+        self.streaming = streaming
+    }
 }
 
 public enum MarkdownParser {
     /// Blocks only (references are dropped).
     public static func parse(_ text: String) -> [MDBlock] { document(text).blocks }
 
-    public static func document(_ text: String) -> MarkdownDocument {
+    public static func document(_ text: String, hardBreaks: Bool = false) -> MarkdownDocument {
         let lines = normalize(text)
         var p = BlockParser()
+        p.hardBreaks = hardBreaks
         let blocks = p.blocks(lines[...])
         var refs = p.references
         collectSources(blocks, into: &refs, afterSourcesHeading: false)
@@ -82,10 +122,12 @@ public enum MarkdownParser {
                         if out.count > before { out[before] = prefix + mark + out[before].drop(while: { $0 == " " }) }
                     }
                 case .table(let t):
-                    out.append(t.header.map(MarkdownInline.plain).joined(separator: " | "))
-                    for r in t.rows { out.append(r.map(MarkdownInline.plain).joined(separator: " | ")) }
+                    out.append(t.header.map { MarkdownInline.plain($0) }.joined(separator: " | "))
+                    for r in t.rows { out.append(r.map { MarkdownInline.plain($0) }.joined(separator: " | ")) }
                 case .rule: break
                 case .sources(let s): for x in s { out.append("[\(x.number)] " + MarkdownInline.plain(x.text)) }
+                case .media(let m): if let t = [m.alt, m.title ?? ""].first(where: { !$0.isEmpty }) { out.append(prefix + t) }
+                case .linkCard(let c): out.append(prefix + (c.title ?? c.url.absoluteString))
                 }
             }
         }
@@ -150,6 +192,10 @@ public enum MarkdownParser {
 
 struct BlockParser {
     var references: [String: URL] = [:]
+    /// Top level: the last heading introduced a Sources section (its bare URLs are sources, not link cards).
+    var underSources = false
+    var footnoteCount = 0
+    var hardBreaks = false
     /// Nesting guard: a hostile document of 10 000 `>` must not overflow the stack.
     var depth = 0
     static let maxDepth = 24
@@ -181,7 +227,11 @@ struct BlockParser {
                 out.append(.code(language: nil, text: body.joined(separator: "\n")))
                 i = j; continue
             }
-            if let h = Line.atx(line) { out.append(.heading(level: h.level, text: h.text)); i += 1; continue }
+            if let h = Line.atx(line) {
+                out.append(.heading(level: h.level, text: h.text))
+                if depth == 1 { underSources = MarkdownParser.isSourcesHeading(h.text) }
+                i += 1; continue
+            }
             if Line.isRule(line) { out.append(.rule); i += 1; continue }
             if Line.quoteContent(line) != nil {
                 var inner: [String] = []
@@ -213,8 +263,30 @@ struct BlockParser {
                 var j = i
                 var raw: [String] = []
                 while j < end, !Line.isBlank(lines[j]) { raw.append(lines[j]); j += 1 }
-                let text = HTMLPlain.text(raw.joined(separator: "\n"))
-                if !text.isEmpty { out.append(.paragraph(text)) }
+                // Images and videos in the HTML keep their place; the rest is reduced to text.
+                for seg in MediaSplit.split(raw.joined(separator: "\n")) {
+                    switch seg {
+                    case .media(let m): out.append(.media(m))
+                    case .text(let t):
+                        let text = HTMLPlain.text(t)
+                        if !text.isEmpty { out.append(.paragraph(text)) }
+                    }
+                }
+                i = j; continue
+            }
+            // Footnote definitions `[^1]: text`: shown with the sources, linked from `[^1]`.
+            if Line.footnote(line) != nil {
+                var j = i
+                var notes: [MDSource] = []
+                while j < end, let f = Line.footnote(lines[j]) {
+                    footnoteCount += 1
+                    let n = Int(f.label) ?? footnoteCount
+                    let u = MarkdownParser.firstURL(in: f.text)
+                    if let u, references["^" + f.label.lowercased()] == nil { references["^" + f.label.lowercased()] = u }
+                    notes.append(MDSource(number: n, text: f.text, url: u))
+                    j += 1
+                }
+                out.append(.sources(notes))
                 i = j; continue
             }
             // Link reference definitions (`[label]: url "title"`). Numbered ones are the report's sources and stay visible.
@@ -239,11 +311,12 @@ struct BlockParser {
                 if Line.setext(l, level: 1) { heading = 1; j += 1; break }
                 if Line.setext(l, level: 2) { heading = 2; j += 1; break }
                 if j + 1 < end, Line.tableStart(l, lines[j + 1]) != nil { break }
-                if Line.interruptsParagraph(l) { break }
+                if Line.interruptsParagraph(l) || Line.footnote(l) != nil { break }
                 para.append(l); j += 1
             }
             if let level = heading {
-                out.append(.heading(level: level, text: Line.join(para)))
+                out.append(.heading(level: level, text: join(para)))
+                if depth == 1 { underSources = MarkdownParser.isSourcesHeading(join(para)) }
             } else if let s = Line.sources(para) {
                 out.append(.sources(s))
                 for x in s where x.url != nil && references[String(x.number)] == nil { references[String(x.number)] = x.url }
@@ -253,11 +326,38 @@ struct BlockParser {
                 out.append(.sources(s))
                 for x in s where x.url != nil && references[String(x.number)] == nil { references[String(x.number)] = x.url }
             } else {
-                out.append(.paragraph(Line.join(para)))
+                paragraph(para, into: &out)
             }
             i = j
         }
         return out
+    }
+
+    /// A paragraph, with its media lifted out: a bare URL alone on a line (top level, outside a Sources section) is a link card, or a
+    /// video / image when it points at one; images and videos inside the text become their own blocks in place.
+    func join(_ lines: [String]) -> String { Line.join(lines, hard: hardBreaks) }
+
+    mutating func paragraph(_ para: [String], into out: inout [MDBlock]) {
+        guard depth == 1, !underSources else { inline(join(para), into: &out); return }
+        var chunk: [String] = []
+        for l in para {
+            if let b = Line.loneURL(l) {
+                if !chunk.isEmpty { inline(join(chunk), into: &out); chunk = [] }
+                out.append(b)
+            } else {
+                chunk.append(l)
+            }
+        }
+        if !chunk.isEmpty { inline(join(chunk), into: &out) }
+    }
+
+    func inline(_ text: String, into out: inout [MDBlock]) {
+        for seg in MediaSplit.split(text) {
+            switch seg {
+            case .text(let t): out.append(.paragraph(t))
+            case .media(let m): out.append(.media(m))
+            }
+        }
     }
 
     mutating func list(_ lines: ArraySlice<String>, from start: Int, first: Line.Marker) -> (MDBlock, Int) {
@@ -422,7 +522,7 @@ enum Line {
         r.count >= count ? Array(r.prefix(count)) : r + Array(repeating: "", count: count - r.count)
     }
 
-    private static let htmlRE = re(#"^ {0,3}(?:<!--|<(?:/?)(?:address|article|aside|blockquote|body|center|details|dialog|div|dl|figure|footer|form|h[1-6]|header|hr|html|iframe|main|nav|ol|p|pre|script|section|style|summary|table|ul)\b)"#)
+    private static let htmlRE = re(#"^ {0,3}(?:<!--|<(?:/?)(?:address|article|aside|blockquote|body|center|details|dialog|div|dl|figure|footer|form|h[1-6]|header|hr|html|iframe|main|nav|ol|p|picture|pre|script|section|style|summary|table|ul|video)\b)"#)
     static func htmlBlockStart(_ s: String) -> Bool { match(htmlRE, s) != nil }
 
     // `[label]: url "title"`
@@ -446,6 +546,29 @@ enum Line {
         return out.isEmpty ? nil : out
     }
 
+    // `[^label]: text`
+    private static let footnoteRE = re(#"^ {0,3}\[\^([^\]\s]{1,40})\]:[ ]*(.*)$"#)
+    static func footnote(_ s: String) -> (label: String, text: String)? {
+        guard s.contains("[^"), let m = match(footnoteRE, s), let l = group(m, 1, s) else { return nil }
+        return (l, (group(m, 2, s) ?? "").trimmingCharacters(in: .whitespaces))
+    }
+
+    /// A line that is only a URL (`https://…` or `<https://…>`), or only a link to a video file: a link card, a video or an image.
+    private static let loneURLRE = re(#"^ {0,3}<?(https?://[^\s<>]+?)>?[.,;:。，；：]?[ ]*$"#)
+    private static let loneLinkRE = re(#"^ {0,3}\[([^\[\]]{1,200})\]\(<?([^\s()<>]+)>?\)[ ]*$"#)
+    static func loneURL(_ s: String) -> MDBlock? {
+        guard s.contains("://") else { return nil }
+        if let m = match(loneURLRE, s), let raw = group(m, 1, s), let u = URL(string: raw), u.host() != nil {
+            if MDMedia.isVideo(u) { return .media(MDMedia(kind: .video, url: u)) }
+            if MDMedia.isImage(u) { return .media(MDMedia(kind: .image, url: u)) }
+            return .linkCard(MDLinkCard(url: u))
+        }
+        if let m = match(loneLinkRE, s), let t = group(m, 1, s), let raw = group(m, 2, s), let u = URL(string: raw), MDMedia.isVideo(u) {
+            return .media(MDMedia(kind: .video, url: u, alt: MarkdownInline.plain(t), title: MarkdownInline.plain(t)))
+        }
+        return nil
+    }
+
     static func startsBlock(_ s: String) -> Bool { startsBlockOtherThanTable(s) || listMarker(s) != nil }
 
     static func startsBlockOtherThanTable(_ s: String) -> Bool {
@@ -461,7 +584,7 @@ enum Line {
 
     /// Paragraph lines -> one inline string. Hard breaks (two trailing spaces, a backslash, `<br>`) become `\n`; a soft break is a space,
     /// or nothing between two CJK characters (Chinese text broken across lines must not gain spaces).
-    static func join(_ lines: [String]) -> String {
+    static func join(_ lines: [String], hard all: Bool = false) -> String {
         var out = ""
         for (k, raw) in lines.enumerated() {
             var l = String(raw.drop { $0 == " " })
@@ -474,7 +597,7 @@ enum Line {
             while l.hasSuffix(" ") { l.removeLast() }
             out += l
             if last { break }
-            if hard { out += "\n"; continue }
+            if hard || all { out += "\n"; continue }
             let next = lines[k + 1].drop { $0 == " " }
             if let a = l.last, let b = next.first, isCJK(a) && isCJK(b) { continue }
             out += " "
