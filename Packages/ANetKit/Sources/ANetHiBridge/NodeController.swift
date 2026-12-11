@@ -38,7 +38,8 @@ public final class NodeController: ANetNodeControl, @unchecked Sendable {
         return Self.peer(now)
     }
 
-    public func peers() async -> [PeerInfo] { await node.peers().map(Self.peer) }
+    /// The peers of the node, without those that are only called (ANet Inboxes: the app lists them on their own).
+    public func peers() async -> [PeerInfo] { await node.peers().filter { !node.isCallPeer($0.aid) }.map(Self.peer) }
     public func removePeer(aid: String) async throws { try await node.removePeer(aid: aid) }
     public func setPolicy(_ p: InboundPolicyMode) async throws { try await node.setPolicy(NodePolicy(rawValue: p.rawValue) ?? .closed) }
 

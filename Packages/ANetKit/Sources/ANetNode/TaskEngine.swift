@@ -61,8 +61,11 @@ public struct HeldItem: Sendable, Equatable {
 extension ANetNode {
     // MARK: requester
 
+    /// `capability`: a capability call (C1, Go `internal/daemon/capability.go`): the capability goes into `requires` as
+    /// `{id, type "capability", necessity "must"}` and the arguments into the context `args` (format `json`) ahead of the binding,
+    /// both inside the signed preimage; `text` is then the goal `invoke capability <id>`.
     @discardableResult
-    func createRequest(taskID: String, to peerAID: String, text: String, kind: String) throws -> String {
+    func createRequest(taskID: String, to peerAID: String, text: String, kind: String, capability: (id: String, args: String)? = nil) throws -> String {
         if store.interaction(taskID: taskID) != nil { return taskID }          // idempotent: same taskID, same task, nothing new sent
         guard let peer = store.peer(peerAID) else { throw NodeError.noSuchPeer }
         guard peer.role != .deny else { throw NodeError.invalid("peer is blocked") }
@@ -76,7 +79,12 @@ extension ANetNode {
         let reviewPub = try Ed25519.publicKey(seed: random.bytes(32))          // the private half is discarded in v1
         let binding = TaskBinding(nonce: nonce, requesterCommit: try EvidenceCommit.requesterCommit(requesterAID: aid, rsalt: rsalt), reviewKey: reviewPub)
         let summary = text.utf8.count <= 256 ? text : String(text.prefix(200))
-        var doc = TaskDoc(tasks: [TaskEntry(intent: TaskIntent(summary: summary, body: text), contexts: try binding.contexts())])
+        var entry = TaskEntry(intent: TaskIntent(summary: summary, body: text), contexts: try binding.contexts())
+        if let capability {
+            entry.requires = [TaskRequire(id: capability.id, type: CapabilityCall.requireType, necessity: "must")]
+            entry.contexts = [TaskContext(key: CapabilityCall.argsKey, value: capability.args, format: "json")] + entry.contexts
+        }
+        var doc = TaskDoc(tasks: [entry])
         try doc.sign(with: signer)
         let td = try doc.marshal()
         let body = try DelegateReq(taskDoc: td, envelope: doc.envelope!, interactionID: ix).marshal()
@@ -250,7 +258,18 @@ extension ANetNode {
     @discardableResult
     public func addPeer(aid: String, name: String, role: NodePeerRole? = nil, hello: Bool = true) throws -> NodePeer {
         guard AID.isValid(aid) else { throw NodeError.invalid("AID") }
-        if let p = store.peer(aid) { return p.info }
+        if let p = store.peer(aid) {
+            // A peer that was only called (an ANet Inbox on the same computer) becomes an agent when it is paired for tasks.
+            guard isCallPeer(aid), role != .allow || hello else { return p.info }
+            let r = role ?? (store.hasOwner() ? .trust : .owner)
+            try store.db.transaction {
+                try store.db.exec("UPDATE peer SET role=? WHERE aid=?", [.text(r.rawValue), .text(aid)])
+                try store.kvDelete(CapabilityCall.callPeerKey + aid)
+                if hello { try store.kvSet("hello_pending." + aid, "1") }
+            }
+            publish()
+            return store.peer(aid)?.info ?? p.info
+        }
         let r = role ?? (store.hasOwner() ? .trust : .owner)
         let p = PeerRow(aid: aid, name: name.isEmpty ? "Peer " + aid.prefix(8) : name, role: r, pairing: .invited, kel: [], keyset: nil, keysetSeq: 0, addedAt: now, lastSeenAt: nil, keysCheckedAt: 0)
         try store.insertPeer(p)
@@ -275,6 +294,7 @@ extension ANetNode {
             try store.db.exec("DELETE FROM peer WHERE aid=?", [.text(aid)])
             try store.db.exec("DELETE FROM held WHERE from_aid=?", [.text(aid)])
             try store.kvDelete("hello_pending." + aid)
+            try store.kvDelete(CapabilityCall.callPeerKey + aid)
         }
         publish()
     }

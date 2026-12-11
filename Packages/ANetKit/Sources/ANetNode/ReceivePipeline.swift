@@ -180,7 +180,7 @@ extension ANetNode {
             }
             if chat.kind == ChatKind.cancel { return refuse("", "cancel-from-provider") }
             var ev: [NodeEvent] = []
-            if i.kind != "hello", let tid = i.taskID, chat.kind == ChatKind.text, !chat.body.isEmpty { ev.append(.taskStep(taskID: tid, title: String(chat.body.prefix(120)), waiting: false)) }
+            if i.kind == "task", let tid = i.taskID, chat.kind == ChatKind.text, !chat.body.isEmpty { ev.append(.taskStep(taskID: tid, title: String(chat.body.prefix(120)), waiting: false)) }
             return accepted([storeMessage], events: ev)
 
         case MessageType.status:
@@ -192,7 +192,7 @@ extension ANetNode {
             var newState = i.state
             var ev: [NodeEvent] = []
             let tid = i.taskID
-            let visible = i.kind != "hello" && tid != nil
+            let visible = i.kind == "task" && tid != nil         // pairing probes and capability calls are not tasks of the app
             switch st.state {
             case TaskState.working: newState = "working"; if visible { ev.append(.taskStep(taskID: tid!, title: "working", waiting: false)) }
             case TaskState.inputRequired: newState = "input-required"; if visible { ev.append(.taskStep(taskID: tid!, title: st.text.isEmpty ? "input-required" : st.text, waiting: true)) }
@@ -210,7 +210,23 @@ extension ANetNode {
             guard i.role == "requester" else { return refuse("", "wrong-role") }
             guard let r = try? ResultResp.unmarshal(bodyBytes) else { return refuse(NoteReason.badRequest, "bad-body") }
             let tid = i.taskID
-            let visible = i.kind != "hello" && tid != nil
+            let visible = i.kind == "task" && tid != nil
+            if i.kind == CapabilityCall.kind {
+                // A capability call: the deliverable is the provider's effect JSON, not a transcript. The receipt is checked the same
+                // way; the outcome is read back with `callOutcome` from the stored result and this verdict.
+                var verdict = "failed"
+                if r.status == ResultResp.done {
+                    do {
+                        _ = try ResultVerify.verify(r, providerKEL: merged, want: ResultCheck(ix: ix, provider: i.peer, taskDoc: i.taskDoc, delegatedDay: i.createdAt / Limits.dayMS, today: nowMS / Limits.dayMS), msgTime: inner.ts)
+                        verdict = "verified"
+                    } catch let w as WireError { verdict = "unverified:" + w.reason } catch { verdict = "unverified:verify" }
+                }
+                let state = r.status == ResultResp.done ? "done" : "failed", v = verdict
+                return accepted([storeMessage, { s in
+                    try s.db.exec("UPDATE interaction SET state=?, updated_at=? WHERE ix=?", [.text(state), .u(nowMS), .text(ix)])
+                    try s.kvSet("call_verdict." + ix, v)
+                }])
+            }
             if r.status == ResultResp.failed {
                 let why = (JSONCodec.object(r.metadata)?["anet.reason"] as? String) ?? "failed"
                 return accepted([storeMessage, { s in try s.db.exec("UPDATE interaction SET state='failed', updated_at=? WHERE ix=?", [.u(nowMS), .text(ix)]) }],

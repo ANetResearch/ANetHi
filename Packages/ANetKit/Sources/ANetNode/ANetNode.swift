@@ -99,7 +99,7 @@ public actor ANetNode {
 
     public func status() -> NodeSnapshot { snapshot() }
     /// Synchronous read for `ANetClient.isPaired`: any peer that is not denied.
-    public nonisolated var hasUsablePeer: Bool { store.allPeers().contains { $0.role != .deny } }
+    public nonisolated var hasUsablePeer: Bool { store.allPeers().contains { $0.role != .deny && !isCallPeer($0.aid) } }
 
     var policy: NodePolicy { NodePolicy(rawValue: store.kvText("policy") ?? "") ?? .closed }
 

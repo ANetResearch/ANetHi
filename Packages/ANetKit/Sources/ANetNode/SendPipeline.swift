@@ -54,9 +54,11 @@ extension ANetNode {
 
     // MARK: flush
 
+    /// The requester interaction a delegate row opened. `hello` is true for every interaction that is not a task of the app (a pairing
+    /// probe or a capability call): those never produce task events.
     func taskEvent(for row: OutRow) -> (taskID: String, hello: Bool)? {
         guard row.type == MessageType.delegate, let i = store.interaction(row.ix), i.role == "requester", let tid = i.taskID else { return nil }
-        return (tid, i.kind == "hello")
+        return (tid, i.kind != "task")
     }
 
     func failRow(_ row: OutRow, _ reason: String, report: inout DrainSummary) {
@@ -205,6 +207,9 @@ extension ANetNode {
                     let p: NodePairing = verdict.outcome == .processed ? .active : (reason == NoteReason.denied ? .refused : .awaitingTrust)
                     _ = try? store.db.exec("UPDATE peer SET pairing=? WHERE aid=?", [.text(p.rawValue), .text(to)])
                     emit(.pairing(aid: to, p))
+                } else if i.kind == CapabilityCall.kind {
+                    // A call the provider's node did not admit ends here; `callOutcome` reads the reason from the outbox row.
+                    if verdict.outcome != .processed { _ = try? store.db.exec("UPDATE interaction SET state='refused' WHERE ix=? AND state='submitted'", [.text(ix)]) }
                 } else if let tid = i.taskID {
                     if verdict.outcome == .processed { emit(.delivery(taskID: tid, .delivered)) }
                     else {
