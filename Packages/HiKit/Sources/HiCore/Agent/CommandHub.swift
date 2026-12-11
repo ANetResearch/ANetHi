@@ -39,6 +39,9 @@ public final class CommandHub: CommandCenter {
     @ObservationIgnored public var onChange: (([Date]) -> Void)?
 
     @ObservationIgnored var approvalObserver: (any ApprovalDecisionObserver)?     // ApprovalHooks.swift
+    /// The ANet Inbox side (design 6.2): approvals that came from an Inbox are decided there, and its questions join the pending tray.
+    /// ANetHi's own automatic approval (`ApprovalPolicy.autoScope`) never applies to them, so that one policy (the Inbox's) decides.
+    @ObservationIgnored public weak var inbox: (any InboxDeciding)?
     @ObservationIgnored private var eventTask: Task<Void, Never>?
     @ObservationIgnored private var tickTask: Task<Void, Never>?
     @ObservationIgnored private var remoteToLocal: [RemoteTaskID: String] = [:]
@@ -223,6 +226,11 @@ public final class CommandHub: CommandCenter {
 
     public func cancel(taskID: String) async {
         guard let t = task(taskID), t.canCancel else { return }
+        if InboxRefs.isInbox(task: taskID) {          // an agent task of an ANet Inbox: its Inbox cancels it
+            if let inbox, await inbox.cancelTask(taskID) { touch([t.createdAt]) }
+            reload()
+            return
+        }
         try? await client.cancel(taskID)
         denyWaitingApprovals(of: taskID)
         mutate(taskID) { $0.state = .cancelled; $0.steps = $0.steps.map { var s = $0; if s.state == .running || s.state == .waiting { s.state = .failed }; return s } }
@@ -231,12 +239,13 @@ public final class CommandHub: CommandCenter {
 
     @discardableResult
     public func retry(taskID: String) async -> TaskState {
-        guard let t = task(taskID), t.state == .failed || t.state == .cancelled else { return task(taskID)?.state ?? .failed }
+        guard let t = task(taskID), t.state == .failed || t.state == .cancelled, !InboxRefs.isInbox(task: taskID) else { return task(taskID)?.state ?? .failed }
         return await dispatch(t)
     }
 
     /// `改派`：失败的任务回到草稿并清空 Agent，由用户再选。
     public func reassign(taskID: String) {
+        guard !InboxRefs.isInbox(task: taskID) else { return }
         mutate(taskID) { if $0.state == .failed || $0.state == .cancelled { $0.state = .draft; $0.agent = nil; $0.steps = [] } }
         reload()
     }
@@ -257,6 +266,11 @@ public final class CommandHub: CommandCenter {
         if d == .allow, HiLock.isOn { return .refused(.unavailable) }     // 「锁定 Hi」：不批准任何东西
         let now = clock()
         if a.expiresAt <= now { expire(a, now: now); reload(); return .refused(.expired) }
+        if InboxRefs.isInbox(request: approvalID) {
+            // Only its Inbox decides it: without the Inbox side (the node switched off) nothing is recorded as decided.
+            guard let inbox, inbox.owns(approvalID) else { return .refused(.unavailable) }
+            return await resolveInbox(a, d, scope: scope, channel: channel, timedFor: duration, inbox: inbox)
+        }
 
         if d == .deny {
             a.state = .denied; a.scope = .once; a.decidedAt = now
@@ -297,6 +311,22 @@ public final class CommandHub: CommandCenter {
         return .applied(.allowed)
     }
 
+    /// An approval from an ANet Inbox: the same local rules first (hold in the app for high risk, nothing high-risk from a remote surface,
+    /// the scopes the request allows, Face ID for `timed`), then the Inbox decides. Its outcome is what the record shows; a transport failure
+    /// leaves the request waiting. No trust level or autopilot grant is written here: scope grants live in the Inbox.
+    private func resolveInbox(_ a: ApprovalRecord, _ d: ApprovalDecision, scope: ApprovalScope, channel: ApprovalChannel, timedFor duration: TimeInterval,
+                              inbox: any InboxDeciding) async -> ApprovalOutcome {
+        if d == .allow {
+            if ApprovalPolicy.requiresHold(a) && channel != .inApp { return .refused(.needsHold) }
+            guard inbox.scopes(for: a.id, channel: channel).contains(scope) else { return .refused(.scopeNotAllowed) }
+            if scope == .timed { guard await authenticator(texts.authReason) else { return .refused(.authFailed) } }
+        }
+        let until = scope == .timed ? clock().addingTimeInterval(min(duration, TrustGrant.maxDuration)) : nil
+        let out = await inbox.decide(a.id, allow: d == .allow, scope: d == .allow ? scope : .once, channel: channel, until: until)
+        afterDecision(approval(a.id) ?? a)
+        return out
+    }
+
     private func afterDecision(_ a: ApprovalRecord) {
         reload()
         touch([a.createdAt])
@@ -305,6 +335,7 @@ public final class CommandHub: CommandCenter {
     private func expire(_ a: ApprovalRecord, now: Date) {
         var e = a; e.state = .expired; e.decidedAt = now
         try? vault.upsert(e)
+        if InboxRefs.isInbox(request: e.id) { return }        // the Inbox expires its own requests as denials
         let id = e.id
         Task { [client] in try? await client.decide(id, .deny) }   // Agent 收到 denied:expired
     }
@@ -414,15 +445,17 @@ public final class CommandHub: CommandCenter {
         if !dirty.isEmpty { touch(dirty) }
     }
 
-    /// 待批 > 待澄清（目前无来源）> QUEUED。待批按风险降序、更早到期在前（`最紧迫`在首位）。
+    /// 待批 > 待澄清（ANet Inbox 的提问，最早到期在前）> QUEUED。待批按风险降序、更早到期在前（`最紧迫`在首位）。
     func computePending() -> [PendingItem] {
-        let waiting = ((try? vault.approvals(states: [.waiting])) ?? []).sorted {
+        // An Inbox's approvals are listed only while the Inbox side is attached (they cannot be decided without it).
+        let waiting = ((try? vault.approvals(states: [.waiting])) ?? []).filter { inbox != nil || !InboxRefs.isInbox(request: $0.id) }.sorted {
             $0.risk != $1.risk ? $0.risk > $1.risk : $0.expiresAt < $1.expiresAt
         }
         var out: [PendingItem] = waiting.map { a in
-            PendingItem(id: a.id, kind: .approval, title: a.summary, agent: agentName(forTask: a.taskID), risk: ApprovalPolicy.requiresHold(a) ? max(2, a.risk) : a.risk,
-                        since: a.createdAt, expiresAt: a.expiresAt)
+            PendingItem(id: a.id, kind: .approval, title: a.summary, agent: agentName(forTask: a.taskID) ?? inbox?.agentName(forRequest: a.id),
+                        risk: ApprovalPolicy.requiresHold(a) ? max(2, a.risk) : a.risk, since: a.createdAt, expiresAt: a.expiresAt)
         }
+        out += (inbox?.pendingQuestions() ?? []).sorted { $0.expiresAt ?? $0.since < $1.expiresAt ?? $1.since }
         out += queuedTasks.map { PendingItem(id: $0.id, kind: .queued, title: $0.title, agent: $0.agent, risk: 0, since: $0.createdAt) }
         return out
     }
