@@ -176,8 +176,9 @@ struct MDText: View {
     init(_ text: AttributedString, style: MDStyle) { self.text = text; self.style = style }
 
     var body: some View {
-        Text(MarkdownStyle.styled(text, base: style, size: dts))
-            .mdStyle(style, script: .of(String(text.characters)))
+        let script = HiScript.of(String(text.characters))
+        return Text(MarkdownStyle.styled(text, base: style, size: dts, script: script))
+            .mdStyle(style, script: script)
             .fixedSize(horizontal: false, vertical: true)
             .frame(maxWidth: .infinity, alignment: .leading)
             .textSelection(.enabled)
@@ -283,7 +284,7 @@ private struct MDTableView: View {
     private func cell(_ raw: String, _ c: Int, _ widths: [CGFloat], header: Bool) -> some View {
         let align: Alignment = switch c < table.align.count ? table.align[c] : .none { case .right: .trailing; case .center: .center; default: .leading }
         let st = MarkdownStyle.style(header ? .tableHeader : .table)
-        return Text(MarkdownStyle.styled(inline.get(raw), base: st, size: dts))
+        return Text(MarkdownStyle.styled(inline.get(raw), base: st, size: dts, script: .of(raw)))
             .mdStyle(st, script: .of(raw))
             .multilineTextAlignment(align == .trailing ? .trailing : (align == .center ? .center : .leading))
             .fixedSize(horizontal: false, vertical: true)

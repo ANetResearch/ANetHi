@@ -19,7 +19,8 @@ struct MarkdownLineText: View {
     }
 
     var body: some View {
-        Text(MarkdownStyle.styled(CompactCache.get(markdown, streaming: streaming), base: style, links: false, size: dts))
+        Text(MarkdownStyle.styled(CompactCache.get(markdown, streaming: streaming), base: style, links: false, size: dts,
+                                  script: .of(markdown)))
             .mdStyle(style, script: .of(markdown))
             .lineLimit(lineLimit)
             .multilineTextAlignment(.leading)
@@ -52,7 +53,8 @@ struct StageMarkdownText: View {
 
     var body: some View {
         let base = MDStyle(role: role, muted: muted)
-        Text(MarkdownStyle.styled(CompactCache.get(markdown, streaming: streaming), base: base, size: min(dts, .accessibility1)))
+        Text(MarkdownStyle.styled(CompactCache.get(markdown, streaming: streaming), base: base, size: min(dts, .accessibility1),
+                                  script: .of(markdown)))
             .hiType(role, script: .of(markdown))
             .foregroundStyle(base.ink)
             .fixedSize(horizontal: false, vertical: true)
@@ -118,9 +120,9 @@ struct AnswerBody: View {
 struct StageSpanStyle: ViewModifier {
     let span: AnswerSpan?
 
-    static func font(_ s: AnswerSpan, _ role: HiType, size: DynamicTypeSize) -> Font {
+    static func font(_ s: AnswerSpan, _ role: HiType, size: DynamicTypeSize, script: HiScript = .latin) -> Font {
         if s.code { return MDStyle(role: role).code.font(size) }
-        return MDStyle(role: role, medium: s.strong || s.link != nil).font(size, italic: s.emphasis)
+        return MDStyle(role: role, medium: s.strong || s.link != nil).font(size, italic: s.emphasis, script: script)
     }
 
     func body(content: Content) -> some View {

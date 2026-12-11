@@ -129,8 +129,8 @@ struct HiFlowText: View {
     private var typeSize: DynamicTypeSize { min(dts, .accessibility1) }
     private var role: HiType { HiType(size) }
     private var script: HiScript { HiScript.of(markup.plain) }
-    private var font: Font { HiFont.font(role, size: typeSize) }
-    private var ui: UIFont { HiFont.ui(role, size: typeSize) }
+    private var font: Font { HiFont.font(role, size: typeSize, script: script) }
+    private var ui: UIFont { HiFont.ui(role, size: typeSize, script: script) }
     private var tracking: CGFloat { HiFont.tracking(role, script: script, size: typeSize) }
     /// The role's line box for the answer's script (doc 35: PingFang's box for CJK), scaled with the text size.
     private var lineBox: CGFloat { HiFont.lineBox(role, script: script, size: typeSize) }
@@ -214,7 +214,7 @@ struct HiFlowText: View {
     @ViewBuilder private func tokenView(_ t: AnswerToken, occurrence: Int?, span: AnswerSpan? = nil) -> some View {
         switch t {
         case .word(let s, _), .char(let s, _), .glue(let s):
-            Text(s).font(span.map { StageSpanStyle.font($0, role, size: typeSize) } ?? font).tracking(tracking).foregroundStyle(Color.sh.foreground)   // lint-type:allow word layout: role font and tracking from HiFont, measured with the same UIFont
+            Text(s).font(span.map { StageSpanStyle.font($0, role, size: typeSize, script: script) } ?? font).tracking(tracking).foregroundStyle(Color.sh.foreground)   // lint-type:allow word layout: role font and tracking from HiFont, measured with the same UIFont
                 .strikethrough(span?.strike == true).fixedSize().modifier(StageSpanStyle(span: span))
         case .marker(let d, _):
             markerView(display: d, occurrence: occurrence ?? 0)

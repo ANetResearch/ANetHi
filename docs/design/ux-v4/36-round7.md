@@ -383,7 +383,11 @@ Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream 
 - Stack-gap tokens (`HiType.gap(above:)`, paragraph gaps) exist as API and are used by the Stage answer and documents; other stacks
   still use their own spacing values.
 - At AX3 the three-segment speech picker still truncates "English" ("Engl..."), as it did before; a two-line or menu control is the fix.
-- Han text with curly quotes or an ellipsis: Geist has those glyphs, so they set narrow (Latin) instead of PingFang's full-width forms.
+- Han text with curly quotes or an ellipsis: done 2026-12-11. `HiFont` builds a CJK variant (`script: .cjk`) whose Geist face
+  leaves out `HiFont.hanPunctuation` (curly quotes, ellipsis, em dash, middle dot), so PingFang sets them in Chinese strings;
+  `.hiType`, the Markdown table, the Stage flow text and its measure pass the string's script. Latin text keeps Geist's forms;
+  code stays Geist Mono. Test: `TypeTokensTests.hanPunctuationComesFromPingFangInChineseText`. The composer (one fixed font
+  for both scripts) still uses the Latin variant.
 - The kept-trace line can show a raw heading marker ("Kept: # Kangguan Technology: ...", scene run-report-done): the trace line is not
   passed through `MarkdownPlain.line` (markdown stream).
 - Device check of the PingFang cascade and line boxes on a real phone (the simulator's PingFang metrics were used).

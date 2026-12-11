@@ -34,7 +34,7 @@ nonisolated enum StageMeasure {
     static func lines(_ text: String, _ role: HiType, width: CGFloat, size: DynamicTypeSize = .large) -> Int {
         guard !text.isEmpty else { return 0 }
         let script = HiScript.of(text)
-        let attr = NSAttributedString(string: text, attributes: [.font: HiFont.ui(role, size: size),
+        let attr = NSAttributedString(string: text, attributes: [.font: HiFont.ui(role, size: size, script: script),
                                                                  .kern: HiFont.tracking(role, script: script, size: size)])
         let setter = CTFramesetterCreateWithAttributedString(attr)
         let frame = CTFramesetterCreateFrame(setter, CFRange(location: 0, length: 0), CGPath(rect: CGRect(x: 0, y: 0, width: width, height: 100_000), transform: nil), nil)

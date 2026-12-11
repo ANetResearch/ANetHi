@@ -106,9 +106,15 @@ public enum HiScript: Sendable {
 // MARK: - Fonts
 
 /// Builds the role fonts: Geist with an explicit PingFang SC cascade of the same weight, scaled on the role's text style for a
-/// given Dynamic Type size. One cache keyed by (role, strong, mono, size).
+/// given Dynamic Type size. One cache keyed by (role, strong, mono, size, script).
+///
+/// Han text (`script: .cjk`): Geist also has curly quotes, the ellipsis, the em dash and the middle dot, so in a Chinese string they
+/// would be set from Geist, narrow and Latin-shaped, next to PingFang Han. The CJK variant takes those characters out of Geist's
+/// coverage (`hanPunctuation`), so the cascade sets them from PingFang, as the system does for Chinese text. Latin text keeps Geist's.
 public enum HiFont {
-    private struct Key: Hashable { let role: HiType; let strong: Bool; let mono: Bool; let size: DynamicTypeSize; let fixed: Bool; let oblique: Bool }
+    private struct Key: Hashable {
+        let role: HiType; let strong: Bool; let mono: Bool; let size: DynamicTypeSize; let fixed: Bool; let oblique: Bool; let cjk: Bool
+    }
     /// UIFont is immutable; the lock guards the dictionary only.
     private final class Cache: @unchecked Sendable {
         private var map: [Key: UIFont] = [:]
@@ -117,6 +123,27 @@ public enum HiFont {
         func set(_ k: Key, _ f: UIFont) { lock.withLock { map[k] = f } }
     }
     private static let cache = Cache()
+
+    /// Punctuation that Chinese text takes from PingFang even though Geist has it: curly quotes, ellipsis, em dash, middle dot.
+    public static let hanPunctuation = CharacterSet(charactersIn: "\u{2018}\u{2019}\u{201C}\u{201D}\u{2026}\u{2014}\u{00B7}")
+
+    /// Geist's coverage without `hanPunctuation`, per face (computed once; the face files never change at run time).
+    private final class Coverage: @unchecked Sendable {
+        private var sets: [String: CharacterSet] = [:]
+        private let lock = NSLock()
+        func latin(_ face: String) -> CharacterSet? {
+            lock.withLock {
+                if let s = sets[face] { return s }
+                let f = CTFontCreateWithName(face as CFString, 17, nil)
+                guard (CTFontCopyPostScriptName(f) as String) == face else { return nil }
+                var s = CTFontCopyCharacterSet(f) as CharacterSet
+                s.subtract(HiFont.hanPunctuation)
+                sets[face] = s
+                return s
+            }
+        }
+    }
+    private static let coverage = Coverage()
 
     static func traits(_ size: DynamicTypeSize) -> UITraitCollection {
         UITraitCollection(preferredContentSizeCategory: UIContentSizeCategory(size))
@@ -136,15 +163,20 @@ public enum HiFont {
 
     /// The UIKit font of a role. `mono`: Geist Mono at this role's size (inline code inside prose). `fixed`: never scales.
     /// `oblique`: Markdown emphasis only. Geist has no italic face and `.italic()` does nothing to a custom font, so the face is
-    /// slanted 12 degrees (Han text has no italic: the PingFang cascade stays upright).
+    /// slanted 12 degrees (Han text has no italic: the PingFang cascade stays upright). `script`: `.cjk` sets `hanPunctuation` from
+    /// PingFang (Geist Mono keeps its own: code is never typeset as Chinese prose).
     public static func ui(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false,
-                          oblique: Bool = false) -> UIFont {
+                          oblique: Bool = false, script: HiScript = .latin) -> UIFont {
         HiDesign.bootstrap()
-        let key = Key(role: role, strong: strong, mono: mono, size: fixed ? .large : size, fixed: fixed, oblique: oblique)
+        let cjk = script == .cjk && !(mono || role.isMono)
+        let key = Key(role: role, strong: strong, mono: mono, size: fixed ? .large : size, fixed: fixed, oblique: oblique, cjk: cjk)
         if let f = cache.get(key) { return f }
         let points = fixed ? role.size : pointSize(role, at: size)
+        let face = role.face(strong: strong, mono: mono)
         let cascade = UIFontDescriptor(fontAttributes: [.name: HiType.cjkFace(strong: strong)])
-        let descriptor = UIFontDescriptor(fontAttributes: [.name: role.face(strong: strong, mono: mono), .cascadeList: [cascade]])
+        var attributes: [UIFontDescriptor.AttributeName: Any] = [.name: face, .cascadeList: [cascade]]
+        if cjk, let latin = coverage.latin(face) { attributes[.characterSet] = latin as NSCharacterSet }
+        let descriptor = UIFontDescriptor(fontAttributes: attributes)
         var font = UIFont(descriptor: descriptor, size: points)
         if font.fontName.hasPrefix("Geist") == false {
             font = mono || role.isMono ? .monospacedSystemFont(ofSize: points, weight: strong ? .medium : .regular)
@@ -159,8 +191,8 @@ public enum HiFont {
 
     /// The SwiftUI font of a role at a Dynamic Type size (rebuilt by `.hiType` when the size changes).
     public static func font(_ role: HiType, strong: Bool = false, mono: Bool = false, size: DynamicTypeSize = .large, fixed: Bool = false,
-                            oblique: Bool = false) -> Font {
-        Font(ui(role, strong: strong, mono: mono, size: size, fixed: fixed, oblique: oblique) as CTFont)
+                            oblique: Bool = false, script: HiScript = .latin) -> Font {
+        Font(ui(role, strong: strong, mono: mono, size: size, fixed: fixed, oblique: oblique, script: script) as CTFont)
     }
 
     /// Natural line height of the face that sets a string of `script` (PingFang 1.40 em for CJK, Geist 1.30 em otherwise).
@@ -211,7 +243,7 @@ private struct HiTypeModifier: ViewModifier {
     func body(content: Content) -> some View {
         let s = script ?? HiScript.of(locale)
         content
-            .font(HiFont.font(role, strong: strong, mono: mono, size: size))
+            .font(HiFont.font(role, strong: strong, mono: mono, size: size, script: s))
             .tracking(HiFont.tracking(role, script: s, size: size))
             .lineSpacing(HiFont.lineSpacing(role, strong: strong, script: s, field: field, size: size))
             // Han glyph forms and kinsoku follow the string's script, so Chinese in the English UI still gets the Simplified forms.

@@ -169,7 +169,7 @@ struct SourceDrawerContent: View {
     /// 命中的片段 `body` strong（500；不加高亮色：A6）。
     static func styled(_ text: String, matched: String?, size: DynamicTypeSize = .large) -> AttributedString {
         var a = AttributedString(text)
-        if let m = matched, !m.isEmpty, let r = a.range(of: m, options: .caseInsensitive) { a[r].font = HiFont.font(.body, strong: true, size: min(size, HiType.body.cap)) }
+        if let m = matched, !m.isEmpty, let r = a.range(of: m, options: .caseInsensitive) { a[r].font = HiFont.font(.body, strong: true, size: min(size, HiType.body.cap), script: .of(text)) }
         return a
     }
 }

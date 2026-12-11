@@ -65,6 +65,39 @@ import UIKit
         #expect(HiFont.ui(.meta, fixed: true).pointSize == 12 && HiFont.ui(.meta, size: .accessibility3, fixed: true).pointSize == 12)
     }
 
+    /// Doc 36 round 7 open item: in Han text, curly quotes, the ellipsis and the em dash are PingFang's (as the system sets Chinese),
+    /// not Geist's narrow Latin forms; Latin text keeps Geist's; the CJK variant keeps Geist as its face (metrics, Latin letters).
+    @Test func hanPunctuationComesFromPingFangInChineseText() {
+        func faces(_ font: UIFont, _ s: String) -> [String: String] {
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font]))
+            var out: [String: String] = [:]
+            for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+                let f = (CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont
+                let r = CTRunGetStringRange(run)
+                for ch in (s as NSString).substring(with: NSRange(location: r.location, length: r.length)) {
+                    out[String(ch)] = CTFontCopyPostScriptName(f) as String
+                }
+            }
+            return out
+        }
+        let text = "他说\u{201C}好的\u{201D}\u{2026}\u{2014}\u{2018}OK\u{2019}"
+        for strong in [false, true] {
+            let zh = HiFont.ui(.body, strong: strong, script: .cjk)
+            let en = HiFont.ui(.body, strong: strong)
+            let han = HiType.cjkFace(strong: strong), geist = strong ? "Geist-Medium" : "Geist-Regular"
+            #expect(zh.fontName == geist && zh.lineHeight == en.lineHeight)
+            let zf = faces(zh, text), ef = faces(en, text)
+            for p in ["\u{201C}", "\u{201D}", "\u{2026}", "\u{2014}", "\u{2018}", "\u{2019}"] {
+                #expect(zf[p] == han, "zh \(p) set by \(zf[p] ?? "-")")
+                #expect(ef[p] == geist, "en \(p) set by \(ef[p] ?? "-")")
+            }
+            #expect(zf["O"] == geist && zf["他"] == han && ef["他"] == han)
+        }
+        // Code stays Geist Mono whatever the script.
+        #expect(HiFont.ui(.body, mono: true, script: .cjk).fontName == "GeistMono-Regular")
+        #expect(HiFont.ui(.meta, script: .cjk).fontName == "GeistMono-Regular")
+    }
+
     /// Line spacing comes from the measured face metrics (Geist 1.30 em, PingFang 1.40 em), never `size * 1.2`.
     @Test func lineSpacingUsesMeasuredFaceMetrics() {
         let geist = HiFont.ui(.body).lineHeight / 17

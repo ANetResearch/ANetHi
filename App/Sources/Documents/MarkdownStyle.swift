@@ -33,8 +33,9 @@ struct MDStyle: Equatable {
     var ink: Color { muted ? Color.sh.mutedForeground : Color.sh.foreground }
 
     /// The font at a Dynamic Type size (capped at the role's cap). `italic`: Markdown emphasis (a slanted Geist; there is no italic face).
-    func font(_ size: DynamicTypeSize = .large, italic: Bool = false) -> Font {
-        HiFont.font(role, strong: medium, mono: mono, size: min(size, role.cap), oblique: italic)
+    /// `script`: the text's script (`.cjk` sets curly quotes and the ellipsis from PingFang).
+    func font(_ size: DynamicTypeSize = .large, italic: Bool = false, script: HiScript = .latin) -> Font {
+        HiFont.font(role, strong: medium, mono: mono, size: min(size, role.cap), oblique: italic, script: script)
     }
 
     /// Strong text: Medium. Text that is already Medium stays Medium (two weights only).
@@ -89,13 +90,14 @@ enum MarkdownStyle {
     /// Inline runs -> fonts and decorations on top of `base`: strong = Medium, emphasis = slanted, code = Mono one step down, links =
     /// Medium (A6: weight, not colour or underline), strikethrough, citations `[n]` = `meta` Medium. Images inside a line are their alt
     /// text. `size`: the view's Dynamic Type size (the runs carry concrete fonts).
-    static func styled(_ src: AttributedString, base: MDStyle, links: Bool = true, size: DynamicTypeSize = .large) -> AttributedString {
+    static func styled(_ src: AttributedString, base: MDStyle, links: Bool = true, size: DynamicTypeSize = .large,
+                       script: HiScript = .latin) -> AttributedString {
         var a = src
         for run in src.runs {
             let intent = run.inlinePresentationIntent ?? []
             let r = run.range
             if intent.contains(.code) {
-                a[r].font = base.code.font(size)
+                a[r].font = base.code.font(size, script: script)
                 a[r].backgroundColor = Color.sh.muted
                 continue
             }
@@ -103,14 +105,14 @@ enum MarkdownStyle {
                 if !links { a[r].link = nil }
                 let label = String(src[r].characters)
                 a[r].font = label.first == "[" && label.last == "]" && label.count <= 6
-                    ? MDStyle(role: .meta, medium: true).font(size)
-                    : base.strong.font(size)
+                    ? MDStyle(role: .meta, medium: true).font(size, script: script)
+                    : base.strong.font(size, script: script)
                 if u.scheme == MarkdownCitation.scheme { a[r].foregroundColor = Color.sh.mutedForeground }
                 continue
             }
             if intent.contains(.stronglyEmphasized) || intent.contains(.emphasized) {
                 let st = intent.contains(.stronglyEmphasized) ? base.strong : base
-                a[r].font = st.font(size, italic: intent.contains(.emphasized))
+                a[r].font = st.font(size, italic: intent.contains(.emphasized), script: script)
             }
             if intent.contains(.strikethrough) { a[r].strikethroughStyle = Text.LineStyle.single }
         }
@@ -129,7 +131,7 @@ private struct MDStyleModifier: ViewModifier {
         let dts = min(size, style.role.cap)
         let box = style.lineBox.map { HiFont.scaled($0, style.role, at: dts) } ?? HiFont.lineBox(style.role, script: s, size: dts)
         content
-            .font(style.font(dts))
+            .font(style.font(dts, script: s))
             .lineSpacing(max(0, box - HiFont.naturalLineHeight(style.role, strong: style.medium, script: s, size: dts)))   // lint-type:allow the table's line box from HiFont (code: 18)
             .typesettingLanguage(HiScript.simplifiedChinese, isEnabled: s == .cjk)
             .foregroundStyle(style.ink)
