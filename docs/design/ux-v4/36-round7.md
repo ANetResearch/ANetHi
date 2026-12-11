@@ -379,7 +379,10 @@ Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream 
 ### 5. Open
 
 - `Font.sh` / `.shMono` / `ShSize` / `ShWeight` shims: delete once every round 7 branch is merged (nothing uses them; lint-type fails on use).
-- HTML reports (`HiCore/Documents/MarkdownInline.swift` CSS) still set their own sizes; move to the scale (`--hi-body: 17px` etc.).
+- HTML reports: done 2026-12-11. `MarkdownHTML.css` (HiCore) is built from `MarkdownHTML.scale` (the six roles with both line
+  boxes, held equal to `HiType` by `TypeTokensTests.printScaleEqualsTheTypeScale`), mirrors the Markdown table (h1 title, h2 body,
+  h3 to h6 callout, 500 only, code meta on 18, tables and sources caption) and switches to the Han boxes and 14 px paragraph gap
+  under `lang="zh-Hans"`, which `page` sets when the report contains Han.
 - Stack-gap tokens (`HiType.gap(above:)`, paragraph gaps) exist as API and are used by the Stage answer and documents; other stacks
   still use their own spacing values.
 - At AX3 the three-segment speech picker still truncates "English" ("Engl..."), as it did before; a two-line or menu control is the fix.

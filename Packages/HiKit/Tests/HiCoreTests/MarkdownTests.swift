@@ -146,6 +146,19 @@ import Testing
         #expect(html.contains("<a href=\"https://a.example.com\">"))
     }
 
+    /// Doc 36 open item: printed reports use the app's six sizes and two weights, and the Han line boxes when the text is Chinese.
+    @Test func printHTMLUsesTheTypeScale() {
+        let css = MarkdownHTML.css
+        for px in css.matches(of: /(\d+(?:\.\d+)?)px/).map({ Int(Double($0.output.1)!) }) {
+            #expect([28, 22, 17, 15, 13, 12, 34, 40, 32, 26, 24, 18, 20, 16, 14, 10, 8, 6, 4, 3, 2].contains(px), "stray size \(px)px")
+        }
+        #expect(!css.contains("em;") && !css.contains("font-weight:6") && !css.contains("font-weight:7") && !css.contains("bold"))
+        #expect(css.contains("--hi-body:17px") && css.contains("--hi-body-box:26px") && css.contains(":root:lang(zh){"))
+        let en = MarkdownHTML.page(MarkdownDocument(parsing: "# Report\n\nPlain text."), title: "Report")
+        let zh = MarkdownHTML.page(MarkdownDocument(parsing: "# 报告\n\n正文。"), title: "报告")
+        #expect(en.contains("<html><head>") && zh.contains("<html lang=\"zh-Hans\"><head>"))
+    }
+
     // MARK: documents
 
     @Test func documentIsWrittenProtectedReplacedAndDeletedWithTheNote() throws {

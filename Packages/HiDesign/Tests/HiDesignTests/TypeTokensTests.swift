@@ -65,6 +65,15 @@ import UIKit
         #expect(HiFont.ui(.meta, fixed: true).pointSize == 12 && HiFont.ui(.meta, size: .accessibility3, fixed: true).pointSize == 12)
     }
 
+    /// Printed reports (HiCore `MarkdownHTML`) carry the same scale: sizes and both line boxes per role.
+    @Test func printScaleEqualsTheTypeScale() {
+        #expect(MarkdownHTML.scale.map(\.role) == HiType.allCases.map(\.rawValue))
+        for (row, role) in zip(MarkdownHTML.scale, HiType.allCases) {
+            #expect(CGFloat(row.size) == role.size, "\(role)")
+            #expect(CGFloat(row.en) == role.lineBox(cjk: false) && CGFloat(row.zh) == role.lineBox(cjk: true), "\(role)")
+        }
+    }
+
     /// Doc 36 round 7 open item: in Han text, curly quotes, the ellipsis and the em dash are PingFang's (as the system sets Chinese),
     /// not Geist's narrow Latin forms; Latin text keeps Geist's; the CJK variant keeps Geist as its face (metrics, Latin letters).
     @Test func hanPunctuationComesFromPingFangInChineseText() {
