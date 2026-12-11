@@ -69,7 +69,8 @@ final class HarnessLifecycle {
     }
 
     /// A task awaits a reply, or the Tasks page is open: poll every 2 s instead of 20 s (D3). C2 refines this with the page state.
-    nonisolated static func pollIsActive() async -> Bool { false }
+    /// An ANet Inbox is paired: its requests wait for this phone, so the poll is active (the runtime spaces the Inbox syncs itself).
+    nonisolated static func pollIsActive() async -> Bool { HarnessHost.shared.inboxPaired }
 
     #if DEBUG
     func debugRuns() async {

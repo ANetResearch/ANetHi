@@ -62,6 +62,8 @@ nonisolated struct WakeSummary: Sendable, Equatable {
     var nextRefresh: Date?
     var scheduledProcessing = false
     var joinedExisting = false
+    /// What the ANet Inbox sync of this wake did (nil: no Inbox paired, or not this kind of wake).
+    var inbox: InboxSyncReport?
     init(mode: WakeMode) { self.mode = mode }
 }
 

@@ -19,13 +19,15 @@ enum MenuDrawer: Equatable {
     case licences
     /// Memory 行 / 搜索结果的 Peek（内容是 WP2 的 `EntryPeekDrawer`）。
     case peek(String)
+    /// A question of an ANet Inbox (phase 4.1): the request's local id `inbq_…`.
+    case question(String)
 
     var detents: ShDrawerDetents {
         switch self {
         case .search: .large
         case .calendar: .medium
         case .pair: .mediumLarge
-        case .task, .agent, .licences, .peek, .node, .bg: .mediumLarge
+        case .task, .agent, .licences, .peek, .node, .bg, .question: .mediumLarge
         case .hub: .medium
         }
     }

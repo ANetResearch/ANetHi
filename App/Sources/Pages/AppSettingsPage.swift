@@ -51,6 +51,7 @@ struct AppSettingsPage: View {
                     privacy
                     agents.id("settings-agents")
                     network.id("settings-network")
+                    if node.isAvailable || InboxWiring.center?.isPaired == true { InboxSettingsGroup(session: session).id("settings-inbox") }
                     storageGroup
                     about
                     #if DEBUG

@@ -163,15 +163,20 @@ struct PairDrawer: View {
     @State private var scanDenied = false
     @State private var card: OwnCard?
     @State private var watching: Task<Void, Never>?
+    @State private var inboxText: InboxPairText?
+    @State private var inboxError: String?
     @FocusState private var focused: Bool
 
-    enum Step { case invite, scan, confirm, waiting }
+    enum Step { case invite, scan, confirm, waiting, inbox }
     private static var swap: AnyTransition { .blurFade(blur: Motion.td.blur2, dy: Motion.td.d4) }
 
     init(session: NoteSession) {
         self.session = session
         #if DEBUG
-        if ["pair-drawer", "pair-error-shake"].contains(DebugScenes.launch.scene) { V4NodeScenes.ensureFakeNode() }
+        if ["pair-drawer", "pair-error-shake", "inbox-pair"].contains(DebugScenes.launch.scene) { V4NodeScenes.ensureFakeNode() }
+        if DebugScenes.launch.scene == "inbox-pair", let p = try? InboxPairText.parse(InboxScenes.pairText) {
+            _text = State(initialValue: InboxScenes.pairText); _inboxText = State(initialValue: p); _step = State(initialValue: .inbox)
+        }
         if DebugScenes.launch.scene == "pair-error-shake" { _text = State(initialValue: "anethi://pair?v=1&aid=x&chk=bad"); _invalid = State(initialValue: true) }
         #endif
     }
@@ -186,6 +191,7 @@ struct PairDrawer: View {
                 case .scan: scanStep.transition(Self.swap)
                 case .confirm: confirmStep.transition(Self.swap)
                 case .waiting: waitingStep.transition(Self.swap)
+                case .inbox: inboxStep.transition(Self.swap)
                 }
             }
         }
@@ -238,7 +244,7 @@ struct PairDrawer: View {
                 if scanDenied {
                     ShAlert(V4.node("pair.scan.denied"), icon: .info)
                 } else {
-                    QRScannerView(onCode: { code in text = code; read(); if invite == nil { go(.invite) } }, onUnavailable: { scanDenied = true })
+                    QRScannerView(onCode: { code in text = code; read(); if step == .scan { go(.invite) } }, onUnavailable: { scanDenied = true })
                         .frame(maxWidth: .infinity).frame(height: 280)
                         .clipShape(.rect(cornerRadius: ShRadius.xl))
                 }
@@ -251,10 +257,81 @@ struct PairDrawer: View {
 
     private func read() {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if InboxPairText.matches(raw) {
+            guard let p = try? InboxPairText.parse(raw) else { invalid = true; Haptics.error(); return }
+            inboxText = p; invalid = false; inboxError = nil
+            focused = false
+            go(.inbox)
+            return
+        }
         guard let inv = try? PairInvite.parse(raw, hub: model.status.hubURL ?? HubDefaults.url(), hubAID: model.status.hubAID) else { invalid = true; Haptics.error(); return }
         invite = inv; invalid = false
         focused = false
         go(.confirm)
+    }
+
+    // MARK: 2b. An ANet Inbox (phase 4.1): its own pairing (`inbox.pair/1` with the proof of the code; the code never travels)
+
+    private var inboxStep: some View {
+        let p = inboxText
+        let name = p.map { $0.name.isEmpty ? V4.node("inbox.settings.title") : $0.name } ?? V4.node("inbox.settings.title")
+        return VStack(spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(V4.node("inbox.pair.title"))
+                ShDrawerDescription(V4.node("inbox.pair.desc", name))
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let p {
+                        ShField(V4.node("inbox.pair.address")) { AddressText(aid: p.aid, copyLabel: V4.node("node.copy")) }
+                        if p.exp > 0 {
+                            let until = V4.node("inbox.pair.expires", PageFormat.time(Date(timeIntervalSince1970: TimeInterval(p.exp))))
+                            Text(until).hiType(.caption, script: .of(until)).foregroundStyle(Color.sh.mutedForeground)
+                        }
+                    }
+                    Text(V4.node("inbox.pair.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                    if let inboxError { ShFieldError(inboxError) }
+                }
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            ShDrawerFooter {
+                ShButton(V4.menu("pair"), variant: .default, loading: busy, fill: true) { confirmInbox() }
+                ShButton(V4.node("pair.back"), variant: .ghost, fill: true) { go(.invite) }.disabled(busy)
+            }
+        }
+    }
+
+    private func confirmInbox() {
+        guard let p = inboxText, !busy else { return }
+        guard let c = InboxWiring.center else { inboxError = V4.node("inbox.pair.noreach"); Haptics.error(); return }
+        busy = true; inboxError = nil
+        Task {
+            do {
+                let peer = try await c.pair(p)
+                busy = false
+                Haptics.success()
+                session.hub?.reload()
+                PresenceWiring.toast(V4.node("inbox.pair.done", peer.name))
+                session.menu.drawer = nil
+            } catch let e as InboxANetClient.PairError {
+                busy = false; Haptics.error()
+                inboxError = Self.inboxMessage(e)
+            } catch {
+                busy = false; Haptics.error()
+                inboxError = V4.node("inbox.pair.noreach")
+            }
+        }
+    }
+
+    static func inboxMessage(_ e: InboxANetClient.PairError) -> String {
+        switch e {
+        case .expired: V4.node("inbox.pair.expired")
+        case .refused("bad_proof"): V4.node("inbox.pair.code")
+        case .refused("no_window"): V4.node("inbox.pair.closed")
+        case .refused: V4.node("inbox.pair.refused")
+        case .timedOut, .unavailable: V4.node("inbox.pair.noreach")
+        }
     }
 
     // MARK: 2. 一次确认

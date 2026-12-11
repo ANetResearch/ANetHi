@@ -26,6 +26,7 @@ final class PageApprovalsModel {
             var map: [String: Int] = [:]
             var loc: Set<String> = []
             for id in ids {
+                if InboxRefs.isInbox(request: id) { continue }      // an Inbox's approval: its agent's trust levels are not ANetHi's
                 if let a = (try? vault.approval(id: id)) ?? nil {
                     if a.taskID.hasPrefix("hrun_") { loc.insert(id) }
                     if let t = (try? vault.task(id: a.taskID)) ?? nil { map[id] = t.trust }
@@ -50,10 +51,11 @@ struct ApprovalsPage: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         let pending = session.pendingApprovalsSorted
+        let questions = session.waiting.filter { $0.kind == .clarify }      // ANet Inbox questions (phase 4.1)
         PageScaffold(session: session, title: V4.menu("approvals")) {
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
-                    if pending.isEmpty {
+                    if pending.isEmpty && questions.isEmpty {
                         ShEmpty {
                             ShEmptyHeader {
                                 ShEmptyMedia(.icon(.checkCheck))
@@ -66,6 +68,7 @@ struct ApprovalsPage: View {
                             ForEach(pending) { item in
                                 PendingRow(session: session, item: item, trust: model.trust[item.id], isLocal: model.local.contains(item.id)) { Task { await model.load(session) } }
                             }
+                            ForEach(questions) { item in InboxQuestionRow(session: session, item: item) }
                         }
                     }
                     if !model.resolved.isEmpty { resolvedSection }
@@ -155,6 +158,7 @@ private struct PendingRow: View {
     private var detail: String {
         var parts: [String] = []
         if isLocal { parts.append(V4.pages("approval.where.phone")) }
+        if InboxRefs.isInbox(request: item.id), let a = item.agent { parts.append(a) }       // which agent, on which computer
         if risky { parts.append(V4.pages("risk.high")) }
         if let t = trust { parts.append("T\(t)") }
         if let exp = item.expiresAt { parts.append(V4.pages("approvals.expires", PageFormat.compact(exp.timeIntervalSince(session.now)))) }
@@ -166,7 +170,14 @@ private struct PendingRow: View {
         busy = true
         if allow { Haptics.success() }
         Task {
-            await session.decide(item.id, allow: allow)
+            if InboxRefs.isInbox(request: item.id), let hub = session.hub {
+                // The Inbox decides: say when the answer did not go through (the request then stays here, undecided).
+                let o = await hub.resolve(item.id, allow ? .allow : .deny, scope: .once, channel: .inApp)
+                if case .refused(let r) = o { PresenceWiring.toast(V4.node(r == .unavailable ? "inbox.unreachable" : "inbox.refused")) }
+                session.refreshToday()
+            } else {
+                await session.decide(item.id, allow: allow)
+            }
             busy = false
             onDecided()
         }

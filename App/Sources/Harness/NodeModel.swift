@@ -73,7 +73,7 @@ final class NodeModel {
         let p = await node.peers()
         if p != peers { peers = p }
         // The cached answer the runtime reads while protected data is still locked (spec 4.1a item 6).
-        let paired = p.contains { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) }
+        let paired = p.contains { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) } || HarnessHost.shared.inboxPaired
         if HarnessSettings.shared.pairedCache != paired { HarnessSettings.shared.pairedCache = paired }
         let active = p.contains { $0.pairing == .active && ($0.role == .owner || $0.role == .trust) }
         if HarnessSettings.shared.activeCache != active { HarnessSettings.shared.activeCache = active }

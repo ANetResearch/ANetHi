@@ -227,6 +227,9 @@ final class AppModel {
                 // V4：ask:<q> → 首页发问；approval:<id> → 回首页（批准在 Stage 里）。
                 if route.hasPrefix("ask:") { pendingShellRoute = .ask(String(route.dropFirst(4))) }
                 else if route.hasPrefix("approval:") { pendingShellRoute = .go(.home) }
+                // A tapped ANet Inbox notification (4.2) when the app model was not there yet.
+                else if route == "inbox.approvals" { pendingShellRoute = .go(.approvals) }
+                else if route == "inbox.tasks" { pendingShellRoute = .go(.tasks) }
             }
         }
         noteStore.housekeeping()

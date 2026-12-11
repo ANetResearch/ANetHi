@@ -11,6 +11,7 @@ private nonisolated let wakeLog = Logger(subsystem: "chat.anet.hi", category: "p
 final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificationCenterDelegate {
     func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
         UNUserNotificationCenter.current().delegate = self
+        InboxNotifier.registerCategories()          // ANet Inbox notification actions (4.2)
         #if DEBUG
         // Push e2e (scripts/push-e2e.sh perm): ask for notification permission at launch, so a UI test can tap Allow once.
         if ProcessInfo.processInfo.arguments.contains("-HiAskNotifications") {
@@ -64,8 +65,15 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     }
 
     /// The person tapped a notification: the app is in front now and its own poll takes over; for a relay push the wake only makes it sooner.
+    /// An ANet Inbox notification may carry an answer (Allow once, Deny, Reply, Skip): `InboxWiring` sends it with `via` `notification`.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let req = response.notification.request
+        if InboxNotifier.ref(req.identifier) != nil {
+            let id = req.identifier, action = response.actionIdentifier
+            let text = (response as? UNTextInputNotificationResponse)?.userText
+            await InboxWiring.handle(identifier: id, action: action, text: text)
+            return
+        }
         guard ForegroundNotice.classify(identifier: req.identifier, isRemote: req.trigger is UNPushNotificationTrigger) == .push else { return }
         await MainActor.run { PushWakeHost.handle(completion: { _ in }) }
     }
@@ -79,6 +87,7 @@ nonisolated enum ForegroundNotice: Equatable, Sendable {
         if isRemote { return .push }
         if identifier.hasPrefix("chat.anet.hi.reminder.") { return .reminder }        // SystemReminderScheduler.prefix
         if identifier.hasPrefix("chat.anet.hi.notify.") { return .harness }          // LocalNotifier.Id
+        if identifier.hasPrefix(InboxNotifier.prefix) { return .harness }            // ANet Inbox: the app shows the request itself
         return .other
     }
 

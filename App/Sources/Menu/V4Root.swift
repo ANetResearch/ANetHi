@@ -94,7 +94,10 @@ struct V4Root: View {
         case .hub: HubDrawer(session: session)
         case .bg: BackgroundDrawer(session: session)
         case .task(let id):
-            if id.hasPrefix("loc_") { LocalRunDrawer(session: session, runID: id) } else { TaskDrawer(session: session, taskID: id) }
+            if id.hasPrefix("loc_") { LocalRunDrawer(session: session, runID: id) }
+            else if InboxRefs.isInbox(task: id) { InboxTaskDrawer(session: session, taskID: id) }
+            else { TaskDrawer(session: session, taskID: id) }
+        case .question(let id): InboxQuestionDrawer(session: session, requestID: id)
         case .agent(let name): AgentDrawer(session: session, name: name)
         case .licences: LicencesDrawer()
         case .peek(let id):
@@ -181,6 +184,9 @@ struct V4Root: View {
             case "task": menu.drawer = .task(dr.arg ?? "")
             case "agent": menu.drawer = .agent(dr.arg ?? "")
             case "licences": menu.drawer = .licences
+            // ANet Inbox scenes: the first open question, or the first agent task of an Inbox.
+            case "question": menu.drawer = .question(dr.arg ?? (InboxWiring.center?.questions.first?.id ?? ""))
+            case "inboxtask": menu.drawer = .task(dr.arg ?? (InboxWiring.center?.taskRefs().first ?? ""))
             default: break      // peek / source / sent / marker 属于 WP2
             }
         }

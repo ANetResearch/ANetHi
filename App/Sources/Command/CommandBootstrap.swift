@@ -25,6 +25,7 @@ enum CommandBootstrap {
         LiveActivityBridge.shared.attach(hub)      // Agent / 审批 Live Activity（未配对不启动）
         Task { await LocalAgent.shared.resume() }   // 上次没跑完的本机运行回到 Stage
         PresenceWiring.toaster = { [weak model] in model?.toaster.show($0) }
+        InboxWiring.open = { [weak model] in model?.pendingShellRoute = $0 }       // a tapped ANet Inbox notification
         PresenceWiring.start()                      // 状态流 -> 唯一的 Live Activity、位置、断网续跑（文档 17 §10）
     }
 

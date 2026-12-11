@@ -29,12 +29,16 @@ actor HarnessRuntime {
     private var started = false
     /// Told after every finished wake that is not a poll tick (the push registration and the extension's mirror follow the node).
     private let afterWake: (@Sendable (WakeSummary) -> Void)?
+    /// The paired ANet Inboxes (phase 4.1): the phone pulls what they queued for it in every wake.
+    private nonisolated let inbox: (any InboxPulling)?
+    private var lastInboxSync: Date?
 
     init(node: any ANetNodeControl, engine: any HarnessEngine, mirror: any InboundMirroring = NullInboundMirror(),
          scheduler: any WakeScheduling, notifier: any WakeNotifying, env: RuntimeEnvironment = .neutral,
-         settings: HarnessSettings = .shared, placeSink: @escaping @Sendable (PlaceEvent) -> Void = { PlaceTracker.post($0) },
+         settings: HarnessSettings = .shared, inbox: (any InboxPulling)? = nil,
+         placeSink: @escaping @Sendable (PlaceEvent) -> Void = { PlaceTracker.post($0) },
          afterWake: (@Sendable (WakeSummary) -> Void)? = nil) {
-        self.node = node; self.engine = engine; self.scheduler = scheduler; self.notifier = notifier
+        self.node = node; self.engine = engine; self.scheduler = scheduler; self.notifier = notifier; self.inbox = inbox
         self.env = env; self.settings = settings; self.placeSink = placeSink; self.afterWake = afterWake
         router = InboundTaskRouter(engine: engine, mirror: mirror)
         bridge = NodeEventBridge(node: node, engine: engine, mirror: mirror)
@@ -123,7 +127,8 @@ actor HarnessRuntime {
             if settings.pairedCache { await scheduleNext(&s, status: nil, backlog: 0) }
             return s
         }
-        let paired = await isPaired()
+        let inboxPaired = inbox?.isPaired ?? false
+        let paired = await isPaired() || inboxPaired
         if paired != settings.pairedCache { settings.pairedCache = paired }
         let active = await node.peers().contains { $0.pairing == .active && ($0.role == .owner || $0.role == .trust) }
         if active != settings.activeCache { settings.activeCache = active }
@@ -164,6 +169,7 @@ actor HarnessRuntime {
         await bridge.reconcile()
 
         if let d = drain { account(d, mode: mode, &s) }
+        if inboxPaired, let inbox { await syncInbox(inbox, mode: mode, budget: budget, &s) }
         if budget.isCancelled { s.stoppedByDeadline = true }
 
         await notifyIfNeeded(&s, drain: drain)
@@ -176,6 +182,28 @@ actor HarnessRuntime {
     }
 
     // MARK: Pieces
+
+    /// The ANet Inbox (phase 4.1, design 6.2): fetch and apply what every paired Inbox queued for this phone, within the wake's budget.
+    /// A foreground poll tick syncs at most every `inboxPollSpacing`; the scene leaving (grace) and a continued run do not sync. A wake by
+    /// a content-free push (`.notification`, item 4.4) is an ordinary wake here: it syncs, and the client posts the notifications.
+    private func syncInbox(_ inbox: any InboxPulling, mode: WakeMode, budget: WakeBudget, _ s: inout WakeSummary) async {
+        if mode == .grace || mode.reason == .continued { return }
+        let now = env.now()
+        if mode == .poll, let last = lastInboxSync, now.timeIntervalSince(last) < Self.inboxPollSpacing { return }
+        if budget.shouldStop { s.stoppedByDeadline = true; return }
+        let end = min(budget.workDeadline.at, now.addingTimeInterval(mode == .poll ? Self.inboxPollWindow : Self.inboxWakeWindow))
+        lastInboxSync = now
+        let r = await inbox.sync(deadline: end, background: !Self.isForeground(mode))
+        s.inbox = r
+        if r.notified > 0 { s.notified = true }
+        if r.applied > 0 { s.mailFound = true; settings.emptyDrains = 0 }
+        if r.stoppedByDeadline, mode != .poll { s.stoppedByDeadline = true }
+    }
+
+    /// Foreground: one Inbox sync every 6 s at most, each given 12 s; any other wake gives it up to 25 s of its budget.
+    static let inboxPollSpacing: TimeInterval = 6
+    static let inboxPollWindow: TimeInterval = 12
+    static let inboxWakeWindow: TimeInterval = 25
 
     private func isPaired() async -> Bool {
         await node.peers().contains { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) }
@@ -274,3 +302,11 @@ actor HarnessRuntime {
         }
     }
 }
+
+/// What the runtime needs of the ANet Inbox client (`InboxANetClient`; a fake in tests).
+nonisolated protocol InboxPulling: Sendable {
+    var isPaired: Bool { get }
+    func sync(deadline: Date, background: Bool) async -> InboxSyncReport
+}
+
+extension InboxANetClient: InboxPulling {}

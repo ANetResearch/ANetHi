@@ -13,6 +13,8 @@ nonisolated struct HarnessParts: @unchecked Sendable {
     var outbound: (any ANetClient)? = nil
     /// Signing for the push relay (design 18); nil for the fakes.
     var push: (any PushNodeAccess)? = nil
+    /// Capability calls to ANet Inboxes (phase 4.1); nil for the fakes.
+    var inbox: (any InboxTransport)? = nil
 }
 
 /// Owns the one runtime of the process and everything that must exist before the UI does (spec 4.1a item 7):
@@ -36,6 +38,7 @@ nonisolated final class HarnessHost: @unchecked Sendable {
     private let lock = NSLock()
     private var built: HarnessRuntime?
     private var builtParts: HarnessParts?
+    private var builtInbox: InboxANetClient?
     private var attemptedAt: Date?
     /// A failed assembly is retried by a later wake after this long (a background launch with locked protected data may fail once and work later).
     nonisolated(unsafe) static var assemblyRetryInterval: TimeInterval = 60
@@ -62,17 +65,44 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         if let t = attemptedAt, Date().timeIntervalSince(t) < Self.assemblyRetryInterval { return nil }
         attemptedAt = Date()
         guard let parts = Self.assembly() else { return nil }
+        let inbox = makeInboxClient(parts)
         let rt = HarnessRuntime(node: parts.node, engine: parts.engine, mirror: mirror, scheduler: backgroundTasks,
-                                notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings,
+                                notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings, inbox: inbox,
                                 afterWake: { s in
                                     let background = !HarnessRuntime.isForeground(s.mode)
                                     Task { @MainActor in PushCenter.shared.wakeFinished(background: background) }
                                 })
-        built = rt; builtParts = parts
+        built = rt; builtParts = parts; builtInbox = inbox
         return rt
     }
 
     var parts: HarnessParts? { lock.lock(); defer { lock.unlock() }; return builtParts }
+
+    // MARK: ANet Inbox (phase 4.1)
+
+    /// The client of the paired ANet Inboxes: one per process, over the node, built with the runtime. nil while the harness is off.
+    var inboxClient: InboxANetClient? {
+        _ = runtime()
+        return lock.withLock { builtInbox }
+    }
+
+    /// Whether an Inbox is paired, without building anything (the poll cadence and the paired cache read it).
+    var inboxPaired: Bool { lock.withLock { builtInbox }?.isPaired ?? false }
+
+    private func makeInboxClient(_ parts: HarnessParts) -> InboxANetClient? {
+        #if DEBUG
+        if HarnessSettings.launchArgument("-HiInboxFake") != nil { return nil }       // the scenes run their own client over a fake Inbox
+        #endif
+        guard let transport = parts.inbox, let v = try? vault(), let store = try? InboxVault(vault: v) else { return nil }
+        let settings = self.settings
+        // Notifications follow the Background switch `bg.remind` (spec 4.1a item 5), only while the app is not on screen, and never carry
+        // the request text (the lock screen shows them): the second value, previews, stays off.
+        return InboxANetClient(store: store, transport: transport, texts: InboxWiring.texts, deviceName: { RealAssembly.deviceName },
+                               notifier: InboxNotifier(), notifyPolicy: {
+                                   guard settings.enabled, settings.remind else { return (false, false) }
+                                   return (!(await Self.systemEnvironment.isForeground()), false)
+                               })
+    }
 
     // MARK: Client factory (CommandBootstrap)
 
@@ -209,6 +239,7 @@ nonisolated final class HarnessHost: @unchecked Sendable {
             attachModel(parts: parts, runtime: rt)
             joinDefaultHubIfNeeded(parts: parts)       // first launch: node on by default, join the default hub in the background
         }
+        if let client = inboxClient { InboxWiring.attach(client: client, hub: hub) }
         Task { await mirror.attach(hub) }
     }
 
