@@ -385,7 +385,9 @@ Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream 
   under `lang="zh-Hans"`, which `page` sets when the report contains Han.
 - Stack-gap tokens (`HiType.gap(above:)`, paragraph gaps) exist as API and are used by the Stage answer and documents; other stacks
   still use their own spacing values.
-- At AX3 the three-segment speech picker still truncates "English" ("Engl..."), as it did before; a two-line or menu control is the fix.
+- At AX3 the three-segment speech picker truncated "English": done 2026-12-11. `ShToggleGroup` / `ShToggleGroupMulti` stack
+  their segments in one column (full-height rows, a rule between them) when the labels do not fit side by side at full width
+  (`ViewThatFits`); the row layout is unchanged wherever it fits. Shots: settings at AX3 (en, zh), AX1 and default.
 - Han text with curly quotes or an ellipsis: done 2026-12-11. `HiFont` builds a CJK variant (`script: .cjk`) whose Geist face
   leaves out `HiFont.hanPunctuation` (curly quotes, ellipsis, em dash, middle dot), so PingFang sets them in Chinese strings;
   `.hiType`, the Markdown table, the Stage flow text and its measure pass the string's script. Latin text keeps Geist's forms;
