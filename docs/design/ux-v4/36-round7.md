@@ -378,7 +378,7 @@ Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream 
 
 ### 5. Open
 
-- `Font.sh` / `.shMono` / `ShSize` / `ShWeight` shims: delete once every round 7 branch is merged (nothing uses them; lint-type fails on use).
+- `Font.sh` / `.shMono` / `ShSize` / `ShWeight` shims: deleted 2026-12-11 (every round 7 branch is merged); lint-type still rejects the names.
 - HTML reports: done 2026-12-11. `MarkdownHTML.css` (HiCore) is built from `MarkdownHTML.scale` (the six roles with both line
   boxes, held equal to `HiType` by `TypeTokensTests.printScaleEqualsTheTypeScale`), mirrors the Markdown table (h1 title, h2 body,
   h3 to h6 callout, 500 only, code meta on 18, tables and sources caption) and switches to the Han boxes and 14 px paragraph gap
