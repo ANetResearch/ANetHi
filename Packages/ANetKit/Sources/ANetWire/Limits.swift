@@ -27,5 +27,6 @@ public enum Limits {
     public static let dackLength = 80
     public static let ackBatch = 1000
     public static let pollLimit = 100
-    public static let wireVersion = 3
+    /// Hub wire of this node (`X-ANet-Wire`): 4 since connectivity v2 (hub 0.4.0); the hub still answers wire 3 to light nodes.
+    public static let wireVersion = 4
 }
