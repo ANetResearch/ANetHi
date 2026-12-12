@@ -20,7 +20,7 @@ enum TraceMaker {
     @MainActor static func item(for e: StreamEntry, session: NoteSession) -> TraceItem? {
         switch e {
         case .line(let l):
-            return TraceItem(id: l.id, entryID: l.id, glyph: .note, text: TraceFormatter.sentence("trace.kept.note", body: l.text, budget: .kept), at: l.at)
+            return kept(l)
         case .cluster(let c):
             let n = c.members.count
             let first = c.members.first?.id
@@ -35,6 +35,12 @@ enum TraceMaker {
         case .dayBreak, .undo, .hidden:
             return nil
         }
+    }
+
+    /// "Kept: <the note>" for a kept text note. A note the agent saved (a report) is Markdown: `TraceFormatter.sentence` names it
+    /// through `MarkdownPlain.line`, so the Trace never shows "# Kangguan Technology ...".
+    static func kept(_ l: NoteLineModel) -> TraceItem {
+        TraceItem(id: l.id, entryID: l.id, glyph: .note, text: TraceFormatter.sentence("trace.kept.note", body: l.text, budget: .kept), at: l.at)
     }
 
     @MainActor private static func slip(_ s: SlipModel, session: NoteSession) -> TraceItem? {

@@ -69,6 +69,21 @@ import Testing
         #expect(i?.kind == .chat && i?.said == "how are you?" && i?.hi == "Fine." && i?.entryID == nil)
     }
 
+    /// Doc 36 "type" open item (scene run-report-done): the report the agent saved is Markdown, and the kept receipt on the Trace names it
+    /// in plain words. The note is the scene's (`HistoryScenes.saveReport`), as the stream projects an agent note: its `contentText`.
+    @Test func keptReportOnTheTraceHasNoMarkup() {
+        let report = "# " + HistoryScenes.reportTitle + "\n\n" + HistoryScenes.reportAnswer
+        let line = NoteLineModel(id: HistoryScenes.reportID, at: t0, text: report, isTruncated: false, lineCount: 3, save: .saved,
+                                 annotations: [], pinned: false, showsTime: true, sourceIcon: .bot)
+        let item = TraceMaker.kept(line)
+        let shown = V4.render(item.text)
+        #expect(item.text.key == "trace.kept.note" && item.glyph == .note)
+        #expect(!shown.contains("#"), "raw heading marker on the Trace: \(shown)")
+        guard case .text(let body)? = item.text.args.first else { Issue.record("shape: \(item.text)"); return }
+        #expect(body.hasPrefix(String(HistoryScenes.reportTitle.prefix(12))), "the note is named by its heading: \(body)")
+        #expect(shown.contains(body))
+    }
+
     @Test func dayChipSaysTodayYesterdayOrTheDate() {
         var cal = Calendar(identifier: .gregorian)
         cal.timeZone = TimeZone(identifier: "UTC")!
