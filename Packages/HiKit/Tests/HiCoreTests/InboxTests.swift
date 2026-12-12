@@ -29,13 +29,13 @@ import Testing
         #expect(!p.isExpired(now: Date(timeIntervalSince1970: 1796803600)))
     }
 
-    @Test func helloDeclaresContract11AndThePullFeatures() throws {
+    @Test func helloDeclaresContract12AndTheFeatures() throws {
         let q = InboxQuery.hello(name: "iPhone")
         let o = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(q)) as? [String: Any])
-        #expect(o["op"] as? String == "hello" && o["contract"] as? String == "1.1" && o["name"] as? String == "iPhone")
+        #expect(o["op"] as? String == "hello" && o["contract"] as? String == "1.2" && o["name"] as? String == "iPhone")
         let f = Set(o["features"] as? [String] ?? [])
-        #expect(f == ["ask", "result", "status", "task", "question", "multi", "pull"])
-        #expect(o["id"] == nil && o["since"] == nil)       // nothing the operation does not take
+        #expect(f == ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume"])
+        #expect(o["id"] == nil && o["since"] == nil && o["session"] == nil && o["before"] == nil)       // nothing the operation does not take
     }
 
     @Test func messagesRoundTripWithSnakeCaseAndUnknownFields() throws {
@@ -247,7 +247,7 @@ struct InboxRig {
         #expect(await rig.inbox.phonePaired)
         let calls = await rig.inbox.calls.map { "\($0.0) \($0.1)" }
         #expect(calls.prefix(2) == ["inbox.pair/1 ", "inbox.query/1 hello"])
-        #expect(rig.center.isPaired && rig.center.peers.first?.info?.contract == "1.1")
+        #expect(rig.center.isPaired && rig.center.peers.first?.info?.contract == "1.2")
         // Seeded from `tasks` and `pending`.
         let key = InboxIDs.key(rig.inbox.aid)
         #expect(rig.hub.task(InboxRefs.task(key, t))?.title == "Update the firmware version")

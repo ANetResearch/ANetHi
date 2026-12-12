@@ -1,19 +1,31 @@
 import CryptoKit
 import Foundation
 
-// ANet Inbox contract 1.1, the subset a phone that pulls (feature `pull`) reads and writes. The phone is never called: it fetches what
+// ANet Inbox contract 1.2, the subset a phone that pulls (feature `pull`) reads and writes. The phone is never called: it fetches what
 // the Inbox queued for it with `inbox.query/1` op `sync`, and sends answers, its own messages and task operations with `message.send/1`.
-// Field names and meanings follow the Inbox's published contract (`contract/contract.go`, docs `topics/contract.rst`). Receivers ignore
-// fields they do not know; the enumerations of 1.1 (`task.app`, `status.ev`, `ask.form`, `answer.via`) are read as plain strings.
+// Field names and meanings follow the Inbox's published contract (`contract/contract.go`, docs `topics/contract.rst`) and the design of
+// 1.2 (sessions, prompts, compact transcripts, resume; additive to 1.1). Receivers ignore fields they do not know; the enumerations
+// (`task.app`, `status.ev`, `ask.form`, `answer.via`, `session.state`, `entry.role`) are read as plain strings.
 
 public enum InboxWire {
-    public static let contract = "1.1"
+    public static let contract = "1.2"
     public static let capMessage = "message.send/1"
     public static let capPair = "inbox.pair/1"
     public static let capQuery = "inbox.query/1"
     /// What this phone declares: it shows requests, results and progress, reads the task object, answers questions and multi-selects,
-    /// and fetches its messages. No `read`, `context` or `voice`.
-    public static let phoneFeatures = ["ask", "result", "status", "task", "question", "multi", "pull"]
+    /// and fetches its messages; contract 1.2 adds Claude Code sessions with their turns (`session`), the compact transcript and its tool
+    /// entries (`transcript`), and texts that continue an ended session (`resume`). No `read`, `context` or `voice`.
+    public static let phoneFeatures = ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume"]
+    /// Whether an Inbox that reported `contract` and `features` answers the queries of 1.2 (`sessions`, `session`, `transcript`, `entry`).
+    /// An Inbox that has not reported itself yet is asked; one that names an older contract and no `session` feature is not.
+    public static func servesSessions(_ info: InboxInfo?) -> Bool {
+        guard let info else { return true }
+        if info.features?.contains("session") == true { return true }
+        guard let c = info.contract else { return true }
+        let parts = c.split(separator: ".").compactMap { Int($0) }
+        guard let major = parts.first else { return false }
+        return major > 1 || (major == 1 && (parts.count > 1 ? parts[1] : 0) >= 2)
+    }
     /// Longest life of a request, seconds (contract `MaxTTL`): the bound of a `timed` scope.
     public static let maxTTL: Int64 = 24 * 3600
 }
@@ -29,8 +41,16 @@ public struct InboxTaskObject: Codable, Sendable, Hashable {
     public var host: String?
     public var started: Int64?
     public var after: String?
-    public init(op: String? = nil, title: String? = nil, app: String? = nil, from: String? = nil, host: String? = nil, started: Int64? = nil, after: String? = nil) {
+    /// Contract 1.2 (feature `session`): the opaque session key (`s-` and 16 base32 characters), the turn's ordinal in it from 1, the
+    /// turn's masked prompt (at most 1000 bytes, when the policy `prompts` allows it), and who typed it (`owner` or `system`).
+    public var session: String?
+    public var turn: Int?
+    public var prompt: String?
+    public var origin: String?
+    public init(op: String? = nil, title: String? = nil, app: String? = nil, from: String? = nil, host: String? = nil, started: Int64? = nil, after: String? = nil,
+                session: String? = nil, turn: Int? = nil, prompt: String? = nil, origin: String? = nil) {
         self.op = op; self.title = title; self.app = app; self.from = from; self.host = host; self.started = started; self.after = after
+        self.session = session; self.turn = turn; self.prompt = prompt; self.origin = origin
     }
 }
 
@@ -158,17 +178,20 @@ public struct InboxMessage: Codable, Sendable, Hashable, Identifiable {
     public var ask: InboxAsk?
     public var answer: InboxAnswer?
     public var close: InboxClose?
+    /// Contract 1.2 (feature `resume`): an owner's text to a session's latest turn that may continue the session when the turn has ended.
+    public var resume: Bool?
 
     enum CodingKeys: String, CodingKey {
-        case id, kind, at, text, thread, agent, pri, title, task, status, result, ask, answer, close
+        case id, kind, at, text, thread, agent, pri, title, task, status, result, ask, answer, close, resume
         case replyTo = "reply_to"
     }
 
     public init(id: String, kind: String, at: Int64, text: String? = nil, replyTo: String? = nil, thread: String? = nil, agent: String? = nil,
                 pri: Int? = nil, title: String? = nil, task: InboxTaskObject? = nil, status: InboxStatus? = nil, result: InboxResult? = nil,
-                ask: InboxAsk? = nil, answer: InboxAnswer? = nil, close: InboxClose? = nil) {
+                ask: InboxAsk? = nil, answer: InboxAnswer? = nil, close: InboxClose? = nil, resume: Bool? = nil) {
         self.id = id; self.kind = kind; self.at = at; self.text = text; self.replyTo = replyTo; self.thread = thread; self.agent = agent
         self.pri = pri; self.title = title; self.task = task; self.status = status; self.result = result; self.ask = ask; self.answer = answer; self.close = close
+        self.resume = resume
     }
 
     /// Priority: 0 silent (stored only), 1 normal (the default), 2 urgent.
@@ -190,16 +213,31 @@ public struct InboxAck: Codable, Sendable, Hashable {
     public var reason: String?
     public var by: String?
     public var choice: Int?
-    public init(id: String, state: String = "delivered", task: String? = nil, accepted: Bool? = nil, reason: String? = nil, by: String? = nil, choice: Int? = nil) {
+    /// Contract 1.2: the text continued an ended session (`resume`); `turn` is the new turn's task id once the Inbox saw it start.
+    public var resumed: Bool?
+    public var turn: String?
+    public init(id: String, state: String = "delivered", task: String? = nil, accepted: Bool? = nil, reason: String? = nil, by: String? = nil, choice: Int? = nil,
+                resumed: Bool? = nil, turn: String? = nil) {
         self.id = id; self.state = state; self.task = task; self.accepted = accepted; self.reason = reason; self.by = by; self.choice = choice
+        self.resumed = resumed; self.turn = turn
+    }
+
+    /// The task id of the turn a resumed session started: `turn`, or `task` when it names a task rather than an outcome.
+    public var resumedTurn: String? {
+        if let t = turn, !t.isEmpty { return t }
+        if let t = task, t.hasPrefix("t-") { return t }
+        return nil
     }
 }
 
-/// Reasons of refusal in an acknowledgement (contract 1.0 and 1.1).
+/// Reasons of refusal in an acknowledgement or a query (contract 1.0 to 1.2).
 public enum InboxReason {
     public static let closed = "closed", expired = "expired", notOwner = "not_owner", needsHold = "needs_hold", scopeNotAllowed = "scope_not_allowed",
                       badChoice = "bad_choice", unknown = "unknown_request", remoteSurface = "remote_surface", textRequired = "text_required",
                       badValues = "bad_values", textTooLong = "text_too_long", taskEnded = "task_ended"
+    /// Contract 1.2: sessions, transcripts and resume.
+    public static let unknownSession = "unknown_session", transcriptOff = "transcript_off", transcriptGone = "transcript_gone",
+                      resumeOff = "resume_off", sessionBusy = "session_busy"
 }
 
 // MARK: Queries
@@ -214,11 +252,31 @@ public struct InboxQuery: Codable, Sendable, Hashable {
     public var contract: String?
     public var features: [String]?
     public var name: String?
-    public init(op: String, id: String? = nil, state: String? = nil, since: Int64? = nil, limit: Int? = nil, contract: String? = nil, features: [String]? = nil, name: String? = nil) {
+    /// Contract 1.2: the session of `transcript` and `entry`, the exclusive bounds of a page (`before`, `after`: turn numbers for
+    /// `session`, transcript `seq` for `transcript`; never both), and the entry of `entry`.
+    public var session: String?
+    public var before: Int64?
+    public var after: Int64?
+    public var seq: Int64?
+    public init(op: String, id: String? = nil, state: String? = nil, since: Int64? = nil, limit: Int? = nil, contract: String? = nil, features: [String]? = nil, name: String? = nil,
+                session: String? = nil, before: Int64? = nil, after: Int64? = nil, seq: Int64? = nil) {
         self.op = op; self.id = id; self.state = state; self.since = since; self.limit = limit; self.contract = contract; self.features = features; self.name = name
+        self.session = session; self.before = before; self.after = after; self.seq = seq
     }
     public static func sync(since: Int64) -> InboxQuery { InboxQuery(op: "sync", since: since) }
     public static func hello(name: String) -> InboxQuery { InboxQuery(op: "hello", contract: InboxWire.contract, features: InboxWire.phoneFeatures, name: name) }
+    /// `sessions`: `open`, `recent` (updated within 7 days) or `all`, newest `updated` first.
+    public static func sessions(state: String = "recent", limit: Int = 50) -> InboxQuery { InboxQuery(op: "sessions", state: state, limit: limit) }
+    /// `session`: the session and its turns, newest first, below turn `before` (nil: the newest).
+    public static func session(_ id: String, before: Int? = nil, limit: Int = 20) -> InboxQuery {
+        InboxQuery(op: "session", id: id, limit: limit, before: before.map(Int64.init))
+    }
+    /// `transcript`: the newest page, or the page before or after a `seq` (exclusive; never both).
+    public static func transcript(_ session: String, before: Int64? = nil, after: Int64? = nil, limit: Int = 100) -> InboxQuery {
+        InboxQuery(op: "transcript", limit: min(limit, 100), session: session, before: after == nil ? before : nil, after: after)
+    }
+    /// `entry`: one tool entry in full.
+    public static func entry(_ session: String, seq: Int64) -> InboxQuery { InboxQuery(op: "entry", session: session, seq: seq) }
 }
 
 /// The answer to op `sync`. Messages the phone cannot read are skipped (and acknowledged with the cursor like the others).
@@ -278,6 +336,9 @@ public struct InboxTaskInfo: Codable, Sendable, Hashable {
     public var progress: InboxStatus?
     public var result: String?
     public var waiting: [String]?
+    /// Contract 1.2, when the Inbox lists them: the session and the turn.
+    public var session: String?
+    public var turn: Int?
 }
 
 /// One task with what belongs to it (op `task`).
@@ -305,6 +366,247 @@ public struct InboxTaskDetail: Decodable, Sendable {
         messages = (try c.decodeIfPresent([LenientStored].self, forKey: .messages) ?? []).compactMap(\.s)
         asks = (try? c.decodeIfPresent([InboxMessage].self, forKey: .asks)) ?? []
         inputs = (try? c.decodeIfPresent([Input].self, forKey: .inputs)) ?? []
+    }
+}
+
+// MARK: Sessions, turns and transcripts (contract 1.2)
+
+/// What a session's row says about its latest activity: previews of the last prompt and reply (at most 300 bytes each), the current
+/// step (`n/of text`), the tool now running in an open turn (`Name: label`, at most 120 bytes), and when.
+public struct InboxSessionLast: Codable, Sendable, Hashable {
+    public var prompt: String?
+    public var reply: String?
+    public var step: String?
+    public var tool: String?
+    public var at: Int64?
+    public init(prompt: String? = nil, reply: String? = nil, step: String? = nil, tool: String? = nil, at: Int64? = nil) {
+        self.prompt = prompt; self.reply = reply; self.step = step; self.tool = tool; self.at = at
+    }
+}
+
+/// A session as `sessions` and `session` describe it. `state`: `working` while a turn is open, `waiting` while a request is open,
+/// `idle` after the last turn ended, `ended` after the agent's `SessionEnd`. `transcript`: this phone may call `transcript` for it now.
+/// `resumable`: a text with `resume` would continue it now.
+public struct InboxSessionInfo: Codable, Sendable, Hashable {
+    public var id: String
+    public var thread: String?
+    public var app: String?
+    public var agent: String?
+    public var host: String?
+    public var label: String?
+    public var title: String?
+    public var state: String
+    public var started: Int64?
+    public var updated: Int64?
+    public var turns: Int?
+    /// The latest turn's task id.
+    public var task: String?
+    public var waiting: [String]?
+    public var last: InboxSessionLast?
+    public var transcript: Bool?
+    public var resumable: Bool?
+    public init(id: String, thread: String? = nil, app: String? = nil, agent: String? = nil, host: String? = nil, label: String? = nil, title: String? = nil,
+                state: String, started: Int64? = nil, updated: Int64? = nil, turns: Int? = nil, task: String? = nil, waiting: [String]? = nil,
+                last: InboxSessionLast? = nil, transcript: Bool? = nil, resumable: Bool? = nil) {
+        self.id = id; self.thread = thread; self.app = app; self.agent = agent; self.host = host; self.label = label; self.title = title; self.state = state
+        self.started = started; self.updated = updated; self.turns = turns; self.task = task; self.waiting = waiting; self.last = last
+        self.transcript = transcript; self.resumable = resumable
+    }
+
+    public static let working = "working", waiting = "waiting", idle = "idle", ended = "ended"
+
+    enum CodingKeys: String, CodingKey { case id, thread, app, agent, host, label, title, state, started, updated, turns, task, waiting, last, transcript, resumable }
+    /// `id` and `state` are required; every other member is read when it has the expected type (a flat `session` answer carries the
+    /// turn list under `turns`, where the session object has their count).
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        id = try c.decode(String.self, forKey: .id)
+        state = try c.decode(String.self, forKey: .state)
+        thread = try? c.decodeIfPresent(String.self, forKey: .thread)
+        app = try? c.decodeIfPresent(String.self, forKey: .app)
+        agent = try? c.decodeIfPresent(String.self, forKey: .agent)
+        host = try? c.decodeIfPresent(String.self, forKey: .host)
+        label = try? c.decodeIfPresent(String.self, forKey: .label)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        started = try? c.decodeIfPresent(Int64.self, forKey: .started)
+        updated = try? c.decodeIfPresent(Int64.self, forKey: .updated)
+        turns = try? c.decodeIfPresent(Int.self, forKey: .turns)
+        task = try? c.decodeIfPresent(String.self, forKey: .task)
+        waiting = try? c.decodeIfPresent([String].self, forKey: .waiting)
+        last = try? c.decodeIfPresent(InboxSessionLast.self, forKey: .last)
+        transcript = try? c.decodeIfPresent(Bool.self, forKey: .transcript)
+        resumable = try? c.decodeIfPresent(Bool.self, forKey: .resumable)
+    }
+}
+
+/// One turn of a session (`session`): its task, ordinal, title, prompt and origin, state and times, result (at most 1500 bytes) and
+/// milestones. `steps` is read leniently: each step a string, or an object with `step` (and `n`, `of`) or `title`.
+public struct InboxTurnInfo: Codable, Sendable, Hashable {
+    public var task: String
+    public var n: Int?
+    public var title: String?
+    public var prompt: String?
+    public var origin: String?
+    public var state: String?
+    public var started: Int64?
+    public var ended: Int64?
+    public var result: String?
+    public var steps: [String]?
+    public var waiting: [String]?
+
+    public init(task: String, n: Int? = nil, title: String? = nil, prompt: String? = nil, origin: String? = nil, state: String? = nil, started: Int64? = nil,
+                ended: Int64? = nil, result: String? = nil, steps: [String]? = nil, waiting: [String]? = nil) {
+        self.task = task; self.n = n; self.title = title; self.prompt = prompt; self.origin = origin; self.state = state; self.started = started
+        self.ended = ended; self.result = result; self.steps = steps; self.waiting = waiting
+    }
+
+    enum CodingKeys: String, CodingKey { case task, n, title, prompt, origin, state, started, ended, result, steps, waiting }
+    private struct Step: Decodable {
+        let text: String?
+        init(from d: Decoder) throws {
+            if let s = try? d.singleValueContainer().decode(String.self) { text = s; return }
+            let c = try d.container(keyedBy: K.self)
+            let t = (try? c.decode(String.self, forKey: .step)) ?? (try? c.decode(String.self, forKey: .title)) ?? (try? c.decode(String.self, forKey: .text))
+            if let t, let n = try? c.decode(Int.self, forKey: .n), let of = try? c.decode(Int.self, forKey: .of), of > 0 { text = "\(t) (\(n)/\(of))" } else { text = t }
+        }
+        enum K: String, CodingKey { case step, title, text, n, of }
+    }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        task = try c.decode(String.self, forKey: .task)
+        n = try? c.decodeIfPresent(Int.self, forKey: .n)
+        title = try? c.decodeIfPresent(String.self, forKey: .title)
+        prompt = try? c.decodeIfPresent(String.self, forKey: .prompt)
+        origin = try? c.decodeIfPresent(String.self, forKey: .origin)
+        state = try? c.decodeIfPresent(String.self, forKey: .state)
+        started = try? c.decodeIfPresent(Int64.self, forKey: .started)
+        ended = try? c.decodeIfPresent(Int64.self, forKey: .ended)
+        result = try? c.decodeIfPresent(String.self, forKey: .result)
+        steps = (try? c.decodeIfPresent([Step].self, forKey: .steps))?.compactMap(\.text)
+        waiting = try? c.decodeIfPresent([String].self, forKey: .waiting)
+    }
+}
+
+/// The answer to `sessions`. A session the phone cannot read is skipped.
+public struct InboxSessionsReply: Decodable, Sendable {
+    public var sessions: [InboxSessionInfo]
+    public var more: Bool
+    enum CodingKeys: String, CodingKey { case sessions, more }
+    private struct Lenient: Decodable { let s: InboxSessionInfo?; init(from d: Decoder) throws { s = try? InboxSessionInfo(from: d) } }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        sessions = (try c.decodeIfPresent([Lenient].self, forKey: .sessions) ?? []).compactMap(\.s)
+        more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+    }
+}
+
+/// The answer to `session`: the session object (under `session`, or the answer itself) and its turns, newest first; `more` when older
+/// turns exist.
+public struct InboxSessionReply: Decodable, Sendable {
+    public var session: InboxSessionInfo
+    public var turns: [InboxTurnInfo]
+    public var more: Bool
+    enum CodingKeys: String, CodingKey { case session, turns, more }
+    private struct Lenient: Decodable { let t: InboxTurnInfo?; init(from d: Decoder) throws { t = try? InboxTurnInfo(from: d) } }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        if let s = try? c.decode(InboxSessionInfo.self, forKey: .session) { session = s } else { session = try InboxSessionInfo(from: d) }
+        turns = (try c.decodeIfPresent([Lenient].self, forKey: .turns) ?? []).compactMap(\.t)
+        more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+    }
+}
+
+/// A tool call in the compact transcript: its name, the label derived from its input, and its state.
+public struct InboxToolCall: Codable, Sendable, Hashable {
+    public var id: String?
+    public var name: String
+    public var label: String?
+    /// `running`, `done`, `error`, `denied`.
+    public var state: String?
+    public init(id: String? = nil, name: String, label: String? = nil, state: String? = nil) { self.id = id; self.name = name; self.label = label; self.state = state }
+}
+
+/// One entry of the compact transcript. `role`: `user` (the owner's text), `agent` (Claude's text), `tool` (a tool call), `event`
+/// (injected text, by its short label). `sub`: subagent work, folded under its Task or Agent call. Thinking is never an entry.
+public struct InboxTranscriptEntry: Codable, Sendable, Hashable, Identifiable {
+    public var seq: Int64
+    public var at: Int64?
+    public var turn: Int?
+    public var role: String
+    public var text: String?
+    public var cut: Bool?
+    public var tool: InboxToolCall?
+    public var sub: Bool?
+    public var id: Int64 { seq }
+    public init(seq: Int64, at: Int64? = nil, turn: Int? = nil, role: String, text: String? = nil, cut: Bool? = nil, tool: InboxToolCall? = nil, sub: Bool? = nil) {
+        self.seq = seq; self.at = at; self.turn = turn; self.role = role; self.text = text; self.cut = cut; self.tool = tool; self.sub = sub
+    }
+    public static let user = "user", agent = "agent", toolRole = "tool", event = "event"
+    public var isSub: Bool { sub ?? false }
+}
+
+/// The answer to `transcript`: entries oldest first within the page, the page's `seq` bounds, and `more` (older entries for a page read
+/// with `before` or the newest page, newer ones for a page read with `after`). Entries of a role the phone does not know are dropped.
+public struct InboxTranscriptPage: Decodable, Sendable {
+    public var entries: [InboxTranscriptEntry]
+    public var first: Int64?
+    public var last: Int64?
+    public var more: Bool
+    enum CodingKeys: String, CodingKey { case entries, first, last, more }
+    private struct Lenient: Decodable { let e: InboxTranscriptEntry?; init(from d: Decoder) throws { e = try? InboxTranscriptEntry(from: d) } }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        let known: Set<String> = [InboxTranscriptEntry.user, InboxTranscriptEntry.agent, InboxTranscriptEntry.toolRole, InboxTranscriptEntry.event]
+        entries = (try c.decodeIfPresent([Lenient].self, forKey: .entries) ?? []).compactMap(\.e).filter { known.contains($0.role) }.sorted { $0.seq < $1.seq }
+        first = (try? c.decodeIfPresent(Int64.self, forKey: .first)) ?? entries.first?.seq
+        last = (try? c.decodeIfPresent(Int64.self, forKey: .last)) ?? entries.last?.seq
+        more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+    }
+    public init(entries: [InboxTranscriptEntry], first: Int64?, last: Int64?, more: Bool) { self.entries = entries; self.first = first; self.last = last; self.more = more }
+}
+
+/// One tool entry in full (`entry`): its input (masked, at most 16 KiB), a unified diff for Edit, MultiEdit and Write, and the output
+/// only when the Inbox's `transcripts_tool_output` switch is on. An input or output that is JSON rather than text is shown as JSON.
+public struct InboxEntryDetail: Codable, Sendable, Hashable {
+    public var seq: Int64
+    public var tool: InboxToolCall?
+    public var input: String?
+    public var diff: String?
+    public var output: String?
+    public var cut: Bool?
+    public init(seq: Int64, tool: InboxToolCall? = nil, input: String? = nil, diff: String? = nil, output: String? = nil, cut: Bool? = nil) {
+        self.seq = seq; self.tool = tool; self.input = input; self.diff = diff; self.output = output; self.cut = cut
+    }
+
+    /// A tool's input or output as the phone shows it: JSON text pretty-printed (keys sorted), anything else as it came.
+    public static func readable(_ s: String) -> String {
+        let t = s.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard t.hasPrefix("{") || t.hasPrefix("["), let o = try? JSONSerialization.jsonObject(with: Data(t.utf8)),
+              let d = try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]),
+              let out = String(data: d, encoding: .utf8) else { return s }
+        return out
+    }
+
+    /// Reads an `entry` answer: the entry under `entry`, or the answer itself.
+    public static func parse(_ data: Data, seq: Int64) -> InboxEntryDetail? {
+        guard let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+        let o = (top["entry"] as? [String: Any]) ?? top
+        func text(_ v: Any?) -> String? {
+            switch v {
+            case let s as String: return s.isEmpty ? nil : s
+            case let n as NSNumber: return n.stringValue
+            case .some(let x) where JSONSerialization.isValidJSONObject(x):
+                guard let d = try? JSONSerialization.data(withJSONObject: x, options: [.prettyPrinted, .sortedKeys, .withoutEscapingSlashes]) else { return nil }
+                return String(data: d, encoding: .utf8)
+            default: return nil
+            }
+        }
+        var tool: InboxToolCall?
+        if let t = o["tool"] as? [String: Any], let name = t["name"] as? String {
+            tool = InboxToolCall(id: t["id"] as? String, name: name, label: t["label"] as? String, state: t["state"] as? String)
+        }
+        let s = (o["seq"] as? NSNumber)?.int64Value ?? seq
+        return InboxEntryDetail(seq: s, tool: tool, input: text(o["input"]), diff: text(o["diff"]), output: text(o["output"]), cut: o["cut"] as? Bool)
     }
 }
 

@@ -3,7 +3,8 @@ import Foundation
 // `InboxANetClient`: the phone as a pull device of one or more ANet Inboxes (design 6.2, phase 4 item 4.1). It is never called: on every
 // wake it fetches what each Inbox queued for it (`inbox.query/1` op `sync`), applies it to the Vault, and answers with `message.send/1`
 // (answers with `via`, the owner's texts to a task, a task's cancellation). Pairing is the Inbox's own (`anet-inbox:1;…` text and
-// `inbox.pair/1` with the HMAC proof); `hello` declares contract 1.1 and the features. A transport failure is never shown as applied.
+// `inbox.pair/1` with the HMAC proof); `hello` declares contract 1.2 and the features. A transport failure is never shown as applied.
+// Sessions, turns, transcripts and resume (contract 1.2) are in `InboxSessionClient.swift`.
 
 /// How the client reaches an Inbox: capability calls through this phone's ANet node (`NodeInboxTransport`), or a fake in tests.
 public protocol InboxTransport: Sendable {
@@ -93,6 +94,9 @@ public enum InboxSayOutcome: Sendable, Equatable {
     case input
     /// The task had ended; the text started a follow-up task.
     case followUp
+    /// Contract 1.2: the session had ended or was idle; the text continued it on its computer (`resume`). The new turn's task id when
+    /// the Inbox saw the turn start in time.
+    case resumed(String?)
     case refused(String)
     case unavailable
 }
@@ -103,12 +107,16 @@ public actor InboxANetClient {
     private let transport: any InboxTransport
     private let deviceName: @Sendable () -> String
     private let clock: @Sendable () -> Date
-    private var texts: InboxTexts
+    var texts: InboxTexts
     private var notifier: (any InboxNotifying)?
     /// Whether notifications are wanted now (the switch is on and the app is not in front), and whether previews are on.
     private var notifyPolicy: @Sendable () async -> (notify: Bool, preview: Bool) = { (false, false) }
     private var onChange: (@Sendable ([Date]) -> Void)?
     private var lastPrune: Date?
+    /// The session whose conversation (compact transcript) is on screen: the foreground sync polls it while it works (contract 1.2).
+    var watched: String?
+    /// The watched session was working at the last poll: one more page is fetched when its turn ends, so its last reply is not missed.
+    var watchedWasWorking = false
 
     /// The phone's own refusal while Lock Hi is on (not an Inbox code; nothing is sent).
     public static let locked = "locked"
@@ -140,21 +148,26 @@ public actor InboxANetClient {
 
     // MARK: Calls
 
-    private func call<R: Decodable>(_ inbox: String, _ cap: String, _ args: some Encodable, deadline: Date, background: Bool, as: R.Type) async throws -> R {
-        let body = try JSONEncoder().encode(args)
-        let data = try await transport.call(inbox, capability: cap, args: body, deadline: deadline, background: background)
+    func call<R: Decodable>(_ inbox: String, _ cap: String, _ args: some Encodable, deadline: Date, background: Bool, as: R.Type) async throws -> R {
+        let data = try await callData(inbox, cap, args, deadline: deadline, background: background)
         do { return try JSONDecoder().decode(R.self, from: data) } catch { throw InboxCallError.refused("bad_answer") }
     }
 
-    private func now() -> Date { clock() }
-    private var nowS: Int64 { Int64(clock().timeIntervalSince1970) }
+    /// One call, its answer undecoded.
+    func callData(_ inbox: String, _ cap: String, _ args: some Encodable, deadline: Date, background: Bool) async throws -> Data {
+        let body = try JSONEncoder().encode(args)
+        return try await transport.call(inbox, capability: cap, args: body, deadline: deadline, background: background)
+    }
+
+    func now() -> Date { clock() }
+    var nowS: Int64 { Int64(clock().timeIntervalSince1970) }
 
     // MARK: Pairing
 
     public enum PairError: Error, Sendable, Equatable { case expired, refused(String), unavailable(String), timedOut }
 
     /// Pairs with the Inbox that showed `text` (its own path: `inbox.pair/1` with the HMAC proof; the code never travels), then declares
-    /// contract 1.1 with `hello` and takes the requests and tasks that are already open.
+    /// contract 1.2 with `hello` and takes the requests and tasks that are already open, and the recent sessions.
     @discardableResult
     public func pair(_ text: InboxPairText) async throws -> InboxPeer {
         if text.isExpired(now: now()) { throw PairError.expired }
@@ -212,7 +225,7 @@ public actor InboxANetClient {
         }
     }
 
-    /// Declares contract 1.1, the features and the name (op `hello`); records what the Inbox says about itself.
+    /// Declares contract 1.2, the features and the name (op `hello`); records what the Inbox says about itself.
     @discardableResult
     public func hello(_ aid: String) async throws -> InboxInfo {
         let reply = try await call(aid, InboxWire.capQuery, InboxQuery.hello(name: deviceName()), deadline: now().addingTimeInterval(Self.callBudget), background: false,
@@ -230,10 +243,12 @@ public actor InboxANetClient {
         changed([now()])
     }
 
-    /// The requests and tasks that were open before this phone paired (a pull device only receives what is queued after it joined).
+    /// What was there before this phone paired (a pull device only receives what is queued after it joined): the recent sessions with
+    /// their latest turns (contract 1.2: this gives history), the open tasks of apps without sessions, and the open requests.
     private func seed(_ aid: String) async {
         struct Pending: Decodable { var asks: [InboxMessage]? }
         struct Tasks: Decodable { var tasks: [InboxTaskInfo]? }
+        await refreshSessions(only: aid)
         let deadline = now().addingTimeInterval(Self.callBudget)
         if let t = try? await call(aid, InboxWire.capQuery, InboxQuery(op: "tasks", state: "open", limit: 50), deadline: deadline, background: false, as: Tasks.self) {
             for info in t.tasks ?? [] { upsertTask(aid, info) }
@@ -248,6 +263,8 @@ public actor InboxANetClient {
     /// Fetches and applies what every paired Inbox queued for this phone, until nothing more is waiting or `deadline` is near. A sync whose
     /// answer is lost costs nothing: its cursor was not stored, so the next one returns the same messages (applied once).
     /// `only`: the Inboxes to fetch from (those whose wake came in while a sync ran); nil for every paired Inbox.
+    /// In the foreground (the 6 s tick) it also fetches the newer entries of the conversation on screen while its session works; a
+    /// background wake never fetches a transcript.
     public func sync(deadline: Date, background: Bool, only: Set<String>? = nil) async -> InboxSyncReport {
         var rep = InboxSyncReport()
         let peers = store.peers().filter { only?.contains($0.aid) ?? true }
@@ -289,6 +306,9 @@ public actor InboxANetClient {
         expireOverdue()
         if lastPrune.map({ now().timeIntervalSince($0) > 6 * 3600 }) ?? true { store.prune(now: now()); lastPrune = now() }
         if !days.isEmpty { changed(Array(days)) }
+        if !background, only == nil, deadline.timeIntervalSince(now()) >= 4 {
+            rep.calls += await pollWatched(deadline: deadline, background: background) ? 1 : 0
+        }
         return rep
     }
 
@@ -352,6 +372,7 @@ public actor InboxANetClient {
         default:
             break
         }
+        noteSession(m, inbox: inbox)
         try? store.markSeen(inbox: inbox, id: m.id, at: now())
         return posted
     }
@@ -463,8 +484,9 @@ public actor InboxANetClient {
         try? vault.upsert(t)
     }
 
-    private func upsertTask(_ inbox: String, _ info: InboxTaskInfo) {
+    func upsertTask(_ inbox: String, _ info: InboxTaskInfo) {
         let ref = InboxRefs.task(InboxIDs.key(inbox), info.id)
+        if let sid = info.session { noteTurn(inbox, sid: sid, InboxTurnInfo(task: info.id, n: info.turn, title: info.title, state: info.state, started: info.created)) }
         var t = ((try? vault.task(id: ref)) ?? nil) ?? TaskRecord(id: ref, title: InboxMapping.nonEmpty(info.title) ?? texts.untitled,
                                                                  agent: InboxMapping.agentLabel(agent: info.agent, app: info.app, host: nil), trust: 1, state: .running,
                                                                  createdAt: Date(timeIntervalSince1970: TimeInterval(info.created)))
@@ -479,7 +501,7 @@ public actor InboxANetClient {
         try? vault.upsert(t)
     }
 
-    private func mutateTask(_ ref: String, _ body: (inout TaskRecord) -> Void) {
+    func mutateTask(_ ref: String, _ body: (inout TaskRecord) -> Void) {
         guard var t = (try? vault.task(id: ref)) ?? nil else { return }
         body(&t)
         t.updatedAt = now()
@@ -490,7 +512,7 @@ public actor InboxANetClient {
 
     private nonisolated func taskLabel(_ ref: String) -> String? { ((try? vault.task(id: ref)) ?? nil)?.agent }
 
-    private func changed(_ days: [Date]) { onChange?(days) }
+    func changed(_ days: [Date]) { onChange?(days) }
 
     // MARK: Answering
 
@@ -544,6 +566,8 @@ public actor InboxANetClient {
                 rec.decidedAt = now()
                 try? vault.upsert(rec)
             }
+            // The answering device gets no close of its own: the request leaves its session's waiting list here (contract 1.2).
+            noteSession(InboxMessage(id: "ack-" + msg.id, kind: InboxKind.close, at: nowS, replyTo: r.askID), inbox: r.inbox)
             if let tref = r.taskRef {
                 let line = answerLine(a, ans, decided.line)
                 try? store.append(InboxLogEntry(id: "\(tref)/\(msg.id)", taskRef: tref, kind: .answer, text: line, at: now(), detail: ref))
@@ -580,13 +604,19 @@ public actor InboxANetClient {
 
     /// Sends the owner's text to the task `taskRef` (`message.send/1` kind `text`, `reply_to` = the task). Recorded in the conversation at
     /// once, confirmed when the Inbox takes it; a failure leaves it unconfirmed.
-    public func say(_ taskRef: String, _ text: String) async -> InboxSayOutcome {
+    ///
+    /// `resume` (contract 1.2): `taskRef` is a session's latest turn, and the text may continue the session when that turn has ended (the
+    /// Inbox runs the agent headless in the session's directory). Such a text joins the conversation only when the Inbox has taken it: as
+    /// the prompt of the turn it started (`resumed`), or as a message to the turn that was still running (`input`).
+    public func say(_ taskRef: String, _ text: String, resume: Bool = false) async -> InboxSayOutcome {
         guard let (inbox, tid) = locate(taskRef), let body = InboxMapping.nonEmpty(text) else { return .refused(InboxReason.unknown) }
         let clipped = String(body.prefix(4000))
-        let msg = InboxMessage(id: InboxIDs.newMessageID(), kind: InboxKind.text, at: nowS, text: clipped, replyTo: tid)
+        let msg = InboxMessage(id: InboxIDs.newMessageID(), kind: InboxKind.text, at: nowS, text: clipped, replyTo: tid, resume: resume ? true : nil)
         let line = InboxLogEntry(id: "\(taskRef)/\(msg.id)", taskRef: taskRef, kind: .owner, text: clipped, at: now(), detail: nil, confirmed: false)
-        try? store.append(line)
-        changed([now()])
+        if !resume {
+            try? store.append(line)
+            changed([now()])
+        }
         let ack: InboxAck
         do {
             ack = try await call(inbox, InboxWire.capMessage, msg, deadline: now().addingTimeInterval(Self.callBudget), background: false, as: InboxAck.self)
@@ -596,16 +626,25 @@ public actor InboxANetClient {
             return .unavailable
         }
         let out: InboxSayOutcome
-        switch ack.task {
-        case "input": out = .input
-        case "accepted": out = .followUp
-        case "refused": out = .refused(ack.reason ?? "refused")
-        default: out = ack.accepted == false ? .refused(ack.reason ?? "refused") : .input
+        if ack.resumed == true {
+            out = .resumed(ack.resumedTurn)
+        } else {
+            switch ack.task {
+            case "input": out = .input
+            case "accepted": out = .followUp
+            case "refused": out = .refused(ack.reason ?? "refused")
+            default: out = ack.accepted == false ? .refused(ack.reason ?? "refused") : .input
+            }
         }
-        if out == .input || out == .followUp {
+        switch out {
+        case .input, .followUp:
             var l = line; l.confirmed = true
             try? store.append(l)
             touchTask(taskRef)
+        case .resumed(let turn):
+            resumed(inbox, after: tid, newTurn: turn, prompt: clipped)
+        default:
+            break
         }
         changed([now()])
         return out
@@ -643,7 +682,7 @@ public actor InboxANetClient {
     }
 
     /// (Inbox AID, task id) of a local task ref.
-    private nonisolated func locate(_ taskRef: String) -> (String, String)? {
+    nonisolated func locate(_ taskRef: String) -> (String, String)? {
         guard InboxRefs.isInbox(task: taskRef) else { return nil }
         for p in store.peers() where taskRef.hasPrefix(InboxRefs.taskPrefix(p.key)) { return (p.aid, String(taskRef.dropFirst(InboxRefs.taskPrefix(p.key).count))) }
         return nil

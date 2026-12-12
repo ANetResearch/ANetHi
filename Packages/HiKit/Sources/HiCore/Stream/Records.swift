@@ -85,7 +85,8 @@ public struct TaskRecord: Codable, Hashable, Sendable, Identifiable {
 public struct ApprovalRecord: Codable, Hashable, Sendable, Identifiable {
     public enum Kind: String, Codable, Sendable { case normal, p0raw }
     public enum State: String, Codable, Sendable { case waiting, allowed, denied, expired }
-    public enum Scope: String, Codable, Sendable { case once, task, timed }
+    /// `session`: an ANet Inbox's request allowed for the rest of its Claude Code session (contract 1.2; the Inbox keeps the grant).
+    public enum Scope: String, Codable, Sendable { case once, task, timed, session }
     public var id: String
     public var taskID: String
     public var summary: String

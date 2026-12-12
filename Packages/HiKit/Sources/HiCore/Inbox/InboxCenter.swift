@@ -128,8 +128,8 @@ public final class InboxCenter: InboxDeciding {
         return o
     }
 
-    public func say(_ taskRef: String, _ text: String) async -> InboxSayOutcome {
-        let o = await client.say(taskRef, text)
+    public func say(_ taskRef: String, _ text: String, resume: Bool = false) async -> InboxSayOutcome {
+        let o = await client.say(taskRef, text, resume: resume)
         reload()
         return o
     }
@@ -157,4 +157,52 @@ public final class InboxCenter: InboxDeciding {
     }
 
     public func remove(_ aid: String) async { await client.remove(aid); reload() }
+
+    // MARK: Sessions (contract 1.2)
+
+    /// The sessions of the paired Inboxes, the most recently updated first.
+    public func sessions() -> [InboxSession] {
+        let paired = Set(peers.map(\.aid))
+        return store.sessions().filter { paired.contains($0.inbox) }
+    }
+    public func session(_ ref: String) -> InboxSession? { store.session(ref) }
+    /// A session's turns, oldest first.
+    public func turns(_ ref: String) -> [InboxTurn] { store.turns(session: ref) }
+    /// The local tasks that are turns of a session: lists show their session instead.
+    public func turnTaskRefs() -> Set<String> { store.turnTaskRefs() }
+    /// The session a task belongs to, if any.
+    public func session(forTask taskRef: String) -> InboxSession? { store.turn(taskRef).flatMap { store.session($0.session) } }
+    public func peer(forSession s: InboxSession) -> InboxPeer? { peers.first { $0.aid == s.inbox } }
+    /// The cached transcript of a session, oldest first, and where the cache stands.
+    public func transcript(_ ref: String) -> [InboxTranscriptEntry] { store.entries(session: ref) }
+    public func transcriptState(_ ref: String) -> InboxTranscriptState? { store.transcriptState(session: ref) }
+    public func cachedEntry(_ ref: String, seq: Int64) -> InboxEntryDetail? { store.detail(session: ref, seq: seq) }
+
+    /// The computer of an Inbox is not reachable: its last call failed. Since when: the last successful contact (or the pairing).
+    public func unreachableSince(_ aid: String) -> Date? {
+        guard let p = peers.first(where: { $0.aid == aid }), p.lastError != nil else { return nil }
+        return p.syncedAt ?? p.pairedAt
+    }
+
+    /// Fetches the recent sessions of every paired Inbox (the Inbox list is shown).
+    public func refreshSessions() async { await client.refreshSessions(); reload() }
+    @discardableResult
+    public func openSession(_ ref: String, older: Bool = false) async -> InboxFetchOutcome {
+        let o = await client.openSession(ref, older: older)
+        reload()
+        return o
+    }
+    @discardableResult
+    public func fetchTranscript(_ ref: String, _ page: InboxTranscriptRequest) async -> InboxFetchOutcome {
+        let o = await client.transcript(ref, page)
+        reload()
+        return o
+    }
+    public func entry(_ ref: String, seq: Int64) async -> (InboxEntryDetail?, InboxFetchOutcome) {
+        let o = await client.entry(ref, seq: seq)
+        reload()
+        return o
+    }
+    /// The conversation of `ref` is on screen (nil: it left).
+    public func watch(_ ref: String?) async { await client.watch(ref) }
 }

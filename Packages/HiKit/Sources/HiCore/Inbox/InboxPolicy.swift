@@ -44,6 +44,9 @@ public struct InboxVerdict: Sendable, Hashable {
 
 public enum InboxPolicy {
     public static let scopeOnce = "once", scopeTask = "task", scopeTimed = "timed"
+    /// Contract 1.2: allow for the rest of the session (keyed by session and tool, or by session and the exact command for Bash). Only for
+    /// risk at most 1 (medium), and only when the request offers it.
+    public static let scopeSession = "session"
 
     /// Contract `RemoteSurface`: only the app, a card and a desktop panel are not remote; a surface the contract does not name counts as remote.
     public static func isRemote(via: String?) -> Bool {
@@ -129,6 +132,7 @@ public enum InboxPolicy {
         let scope = (ans.scope ?? "").isEmpty ? scopeOnce : ans.scope!
         let allowed = det ? scopes(of: a) : [scopeOnce]
         if !allowed.contains(scope) { return .failure(.init(InboxReason.scopeNotAllowed)) }
+        if scope == scopeSession && risk > 1 { return .failure(.init(InboxReason.scopeNotAllowed)) }
         if scope == scopeTimed {
             let until = ans.until ?? 0
             if ans.auth != "device" || until <= now || until > now + InboxWire.maxTTL { return .failure(.init(InboxReason.scopeNotAllowed)) }

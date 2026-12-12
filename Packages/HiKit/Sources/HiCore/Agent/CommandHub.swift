@@ -302,7 +302,7 @@ public final class CommandHub: CommandCenter {
                                    expiresAt: TrustGrant.clampedExpiry(from: now, duration: duration))
                 try? vault.setValue(Vault.json(g), for: "trust.grant." + t.id)
                 mutate(t.id) { $0.trust = TrustLevel.autopilot.rawValue }
-            case .once: break
+            case .once, .session: break        // `session` exists for an Inbox's requests only (decided there)
             }
         }
         afterDecision(a)

@@ -54,7 +54,7 @@ import HiCore
 
         let client = InboxANetClient(store: try InboxVault(vault: try Vault(directory: tmp())), transport: NodeInboxTransport(node: a.node, pause: .milliseconds(30)))
         let peer = try await client.pair(await inbox.pairText)
-        #expect(peer.aid == bAID && peer.info?.contract == "1.1")
+        #expect(peer.aid == bAID && peer.info?.contract == "1.2")
         #expect(await inbox.phonePaired)
         // The Inbox is in the phone's book only to be called: not an agent, not in the app's peer list.
         let listed = await a.peers()

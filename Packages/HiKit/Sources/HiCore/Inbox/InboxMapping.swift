@@ -148,6 +148,137 @@ public enum InboxMapping {
         return ("chosen", label)
     }
 
+    // MARK: Sessions (contract 1.2)
+
+    /// A preview of at most `bytes` bytes on one line, cut at a character boundary with an ellipsis.
+    public static func preview(_ s: String?, bytes: Int = 300) -> String? {
+        guard let t = nonEmpty(s) else { return nil }
+        let line = t.split(whereSeparator: \.isNewline).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }.joined(separator: " ")
+        guard line.utf8.count > bytes else { return line }
+        return InboxPolicy.clip(line, bytes: max(0, bytes - 3)) + "…"
+    }
+
+    /// A session first seen in a message of one of its turns (before `sessions` described it).
+    public static func newSession(_ sid: String, from m: InboxMessage) -> InboxSessionInfo {
+        InboxSessionInfo(id: sid, thread: m.thread, app: m.task?.app, agent: m.agent, host: m.task?.host,
+                         title: m.task?.origin == "system" ? nil : nonEmpty(m.task?.title), state: InboxSessionInfo.working,
+                         started: m.task?.started ?? m.at, updated: m.at)
+    }
+
+    /// The session after one message about its turn `taskID`: its state, latest turn, counters and previews (what `sessions` would say).
+    /// `working` while a turn runs, `waiting` while a request is open, `idle` once the turn has a result; an ended session stays ended
+    /// until a turn starts again (a resumed session).
+    public static func session(_ s0: InboxSessionInfo, after m: InboxMessage, taskID: String?) -> InboxSessionInfo {
+        var s = s0
+        var last = s.last ?? InboxSessionLast()
+        let at = m.at
+        s.updated = max(s.updated ?? 0, at)
+        if let n = m.task?.turn {
+            if n >= (s.turns ?? 0), let taskID { s.task = taskID }
+            s.turns = max(s.turns ?? 0, n)
+        } else if s.task == nil, let taskID {
+            s.task = taskID
+        }
+        if s.title == nil, m.task?.origin != "system", let t = nonEmpty(m.task?.title) { s.title = t }
+        var waiting = s.waiting ?? []
+        func settle() { s.state = waiting.isEmpty ? InboxSessionInfo.working : InboxSessionInfo.waiting }
+        switch m.kind {
+        case InboxKind.status:
+            guard let st = m.status else { break }
+            let ev = st.ev ?? (st.state == "waiting" ? "waiting" : "milestone")
+            switch st.state {
+            case "done", "failed", "cancelled", "canceled":
+                if s.state != InboxSessionInfo.ended { s.state = InboxSessionInfo.idle }
+                last.tool = nil; waiting = []
+            default:
+                switch ev {
+                case "started":
+                    waiting = []
+                    last.prompt = preview(m.task?.prompt) ?? (m.task?.origin == "system" ? nonEmpty(m.task?.title) : last.prompt)
+                    last.reply = nil; last.step = nil; last.tool = nil
+                    s.state = InboxSessionInfo.working
+                    s.resumable = false
+                case "waiting":
+                    if let a = st.ask, !waiting.contains(a) { waiting.append(a) }
+                    s.state = InboxSessionInfo.waiting
+                case "resumed":
+                    waiting = []; settle()
+                case "step":
+                    last.tool = stepTitle(st) ?? last.tool
+                    if s.state != InboxSessionInfo.ended { settle() }
+                default:
+                    last.step = stepTitle(st) ?? last.step
+                    if s.state != InboxSessionInfo.ended { settle() }
+                }
+            }
+            last.at = at
+        case InboxKind.ask:
+            if !waiting.contains(m.id) { waiting.append(m.id) }
+            s.state = InboxSessionInfo.waiting
+            last.at = at
+        case InboxKind.close:
+            if let a = m.replyTo { waiting.removeAll { $0 == a } }
+            if s.state == InboxSessionInfo.waiting { settle() }
+        case InboxKind.result:
+            waiting = []
+            last.reply = preview(m.text) ?? last.reply
+            last.tool = nil
+            last.at = at
+            if s.state != InboxSessionInfo.ended { s.state = InboxSessionInfo.idle }
+        case InboxKind.text, InboxKind.notice:
+            last.at = at
+        default:
+            break
+        }
+        s.waiting = waiting.isEmpty ? nil : waiting
+        s.last = last
+        return s
+    }
+
+    /// The turn after one of its messages: number, title, prompt and origin from the task object; the start, the end and the result.
+    public static func turn(_ t0: InboxTurnInfo, after m: InboxMessage) -> InboxTurnInfo {
+        var t = t0
+        if let o = m.task {
+            if let n = o.turn { t.n = n }
+            if let p = nonEmpty(o.prompt) { t.prompt = p }
+            if let g = nonEmpty(o.origin) { t.origin = g }
+            if let title = nonEmpty(o.title) { t.title = title }
+            if let s = o.started { t.started = s }
+        }
+        switch m.kind {
+        case InboxKind.status:
+            if m.status?.ev == "started" { t.started = t.started ?? m.at; t.state = "running" }
+            if let st = m.status?.state, ["done", "failed", "cancelled"].contains(st) { t.state = st; t.ended = t.ended ?? m.at }
+            else if t.state == nil { t.state = "running" }
+        case InboxKind.ask:
+            var w = t.waiting ?? []
+            if !w.contains(m.id) { w.append(m.id) }
+            t.waiting = w
+        case InboxKind.close:
+            if let a = m.replyTo { t.waiting?.removeAll { $0 == a } }
+        case InboxKind.result:
+            t.state = m.result?.state ?? "done"
+            t.ended = m.at
+            if let r = nonEmpty(m.text) { t.result = r }
+            t.waiting = nil
+        default:
+            break
+        }
+        t.started = t.started ?? m.at
+        return t
+    }
+
+    /// A turn's state as a task's state: ended turns are done, failed or cancelled; anything else runs.
+    public static func taskState(turn s: String?, ended: Int64?) -> TaskRecord.State {
+        switch s ?? "" {
+        case "done", "idle", "ended", "ok": .done
+        case "failed", "error": .failed
+        case "cancelled", "canceled": .cancelled
+        case "": (ended ?? 0) > 0 ? .done : .running
+        default: (ended ?? 0) > 0 ? .done : .running
+        }
+    }
+
     /// Notification presentation by priority (design 4.4): 0 silent (in the app only), 1 a normal notification, 2 a time-sensitive one.
     public enum Presentation: String, Sendable { case silent, normal, timeSensitive }
     public static func presentation(priority: Int) -> Presentation {

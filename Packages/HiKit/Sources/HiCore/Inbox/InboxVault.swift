@@ -3,7 +3,9 @@ import Foundation
 // What the phone keeps of its paired ANet Inboxes, in the Vault (additive tables, no `user_version` change, like `cards`). Tasks and
 // approvals of an Inbox are ordinary `tasks` and `approvals` rows, so the Tasks and Approvals pages, the pending tray and the Live Activity
 // show them; these tables hold what those rows cannot: the paired Inboxes and their cursors, every request with its form, and each task's
-// conversation (agent texts, the owner's texts, milestones, results, requests and answers).
+// conversation (agent texts, the owner's texts, milestones, results, requests and answers). Contract 1.2 adds the sessions of an Inbox
+// with their turns, and a cache of the compact transcript pages and tool entries the owner opened (30 days by fetch time; purged when the
+// Inbox reports `transcript_off`).
 
 /// A paired Inbox.
 public struct InboxPeer: Codable, Sendable, Hashable, Identifiable {
@@ -85,6 +87,13 @@ public final class InboxVault: @unchecked Sendable {
     CREATE TABLE IF NOT EXISTS inbox_log(id TEXT PRIMARY KEY, task_ref TEXT NOT NULL, at REAL NOT NULL, json TEXT NOT NULL);
     CREATE INDEX IF NOT EXISTS inbox_log_task ON inbox_log(task_ref, at);
     CREATE TABLE IF NOT EXISTS inbox_seen(inbox TEXT NOT NULL, id TEXT NOT NULL, at REAL NOT NULL, PRIMARY KEY(inbox, id));
+    CREATE TABLE IF NOT EXISTS inbox_sessions(id TEXT PRIMARY KEY, inbox TEXT NOT NULL, updated REAL NOT NULL, json TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS inbox_sessions_updated ON inbox_sessions(updated);
+    CREATE TABLE IF NOT EXISTS inbox_turns(id TEXT PRIMARY KEY, session TEXT NOT NULL, n INTEGER NOT NULL, at REAL NOT NULL, json TEXT NOT NULL);
+    CREATE INDEX IF NOT EXISTS inbox_turns_session ON inbox_turns(session, n);
+    CREATE TABLE IF NOT EXISTS inbox_transcript(session TEXT NOT NULL, seq INTEGER NOT NULL, fetched REAL NOT NULL, json TEXT NOT NULL, PRIMARY KEY(session, seq));
+    CREATE TABLE IF NOT EXISTS inbox_transcript_state(session TEXT PRIMARY KEY, fetched REAL NOT NULL, json TEXT NOT NULL);
+    CREATE TABLE IF NOT EXISTS inbox_entries(session TEXT NOT NULL, seq INTEGER NOT NULL, fetched REAL NOT NULL, json TEXT NOT NULL, PRIMARY KEY(session, seq));
     """
 
     // MARK: peers
@@ -98,9 +107,11 @@ public final class InboxVault: @unchecked Sendable {
     public func put(_ p: InboxPeer) throws {
         try vault.write("INSERT OR REPLACE INTO inbox_peers(aid, json, paired_at) VALUES(?,?,?)", [.text(p.aid), .text(Vault.json(p)), .real(p.pairedAt.timeIntervalSince1970)])
     }
-    /// Forgets an Inbox and everything of it on this phone: its requests, its tasks' conversations, its task and approval rows.
+    /// Forgets an Inbox and everything of it on this phone: its requests, its tasks' conversations, its task and approval rows, its
+    /// sessions with their turns, and the transcript pages it served.
     public func remove(_ aid: String) throws {
         let key = InboxIDs.key(aid)
+        let sessions = InboxRefs.sessionPrefix(key) + "%"
         try vault.transaction {
             try vault.run("DELETE FROM inbox_peers WHERE aid=?", [.text(aid)])
             try vault.run("DELETE FROM inbox_requests WHERE inbox=?", [.text(aid)])
@@ -108,6 +119,11 @@ public final class InboxVault: @unchecked Sendable {
             try vault.run("DELETE FROM inbox_log WHERE task_ref LIKE ?", [.text(InboxRefs.taskPrefix(key) + "%")])
             try vault.run("DELETE FROM approvals WHERE id LIKE ?", [.text(InboxRefs.approvalPrefix(key) + "%")])
             try vault.run("DELETE FROM tasks WHERE id LIKE ?", [.text(InboxRefs.taskPrefix(key) + "%")])
+            try vault.run("DELETE FROM inbox_sessions WHERE inbox=?", [.text(aid)])
+            try vault.run("DELETE FROM inbox_turns WHERE session LIKE ?", [.text(sessions)])
+            try vault.run("DELETE FROM inbox_transcript WHERE session LIKE ?", [.text(sessions)])
+            try vault.run("DELETE FROM inbox_transcript_state WHERE session LIKE ?", [.text(sessions)])
+            try vault.run("DELETE FROM inbox_entries WHERE session LIKE ?", [.text(sessions)])
         }
     }
 
@@ -157,22 +173,173 @@ public final class InboxVault: @unchecked Sendable {
         try vault.write("INSERT OR IGNORE INTO inbox_seen(inbox, id, at) VALUES(?,?,?)", [.text(inbox), .text(id), .real(at.timeIntervalSince1970)])
     }
 
+    // MARK: sessions and turns (contract 1.2)
+
+    public func put(_ s: InboxSession) throws {
+        try vault.write("INSERT OR REPLACE INTO inbox_sessions(id, inbox, updated, json) VALUES(?,?,?,?)",
+                        [.text(s.id), .text(s.inbox), .real(s.updatedAt.timeIntervalSince1970), .text(Vault.json(s))])
+    }
+    public func session(_ ref: String) -> InboxSession? {
+        (try? vault.read("SELECT json FROM inbox_sessions WHERE id=?", [.text(ref)]) { Vault.unjson($0.text(0), as: InboxSession.self) })?.first
+    }
+    /// The sessions of every Inbox (or of one), the most recently updated first.
+    public func sessions(inbox: String? = nil) -> [InboxSession] {
+        let rows: [InboxSession]?
+        if let inbox {
+            rows = try? vault.read("SELECT json FROM inbox_sessions WHERE inbox=? ORDER BY updated DESC", [.text(inbox)]) { Vault.unjson($0.text(0), as: InboxSession.self) }
+        } else {
+            rows = try? vault.read("SELECT json FROM inbox_sessions ORDER BY updated DESC", []) { Vault.unjson($0.text(0), as: InboxSession.self) }
+        }
+        return rows ?? []
+    }
+
+    public func put(_ t: InboxTurn) throws {
+        try vault.write("INSERT OR REPLACE INTO inbox_turns(id, session, n, at, json) VALUES(?,?,?,?,?)",
+                        [.text(t.id), .text(t.session), .int(Int64(t.n)), .real(t.at.timeIntervalSince1970), .text(Vault.json(t))])
+    }
+    /// The turn a task belongs to (`taskRef` is the local task id).
+    public func turn(_ taskRef: String) -> InboxTurn? {
+        (try? vault.read("SELECT json FROM inbox_turns WHERE id=?", [.text(taskRef)]) { Vault.unjson($0.text(0), as: InboxTurn.self) })?.first
+    }
+    /// A session's turns, oldest first.
+    public func turns(session ref: String) -> [InboxTurn] {
+        (try? vault.read("SELECT json FROM inbox_turns WHERE session=? ORDER BY n, at", [.text(ref)]) { Vault.unjson($0.text(0), as: InboxTurn.self) }) ?? []
+    }
+    /// The local tasks that are turns of a session (the Tasks page lists their session instead).
+    public func turnTaskRefs() -> Set<String> {
+        Set((try? vault.read("SELECT id FROM inbox_turns", []) { $0.text(0) }) ?? [])
+    }
+
+    // MARK: transcript cache (contract 1.2)
+
+    /// Stores entries of a session's transcript, fetched at `at`. An entry fetched again replaces the earlier copy (a tool's state moves on).
+    public func putEntries(_ entries: [InboxTranscriptEntry], session ref: String, at: Date) throws {
+        guard !entries.isEmpty else { return }
+        try vault.transaction {
+            for e in entries {
+                try vault.run("INSERT OR REPLACE INTO inbox_transcript(session, seq, fetched, json) VALUES(?,?,?,?)",
+                              [.text(ref), .int(e.seq), .real(at.timeIntervalSince1970), .text(Vault.json(e))])
+            }
+        }
+    }
+    /// The cached transcript of a session, oldest first.
+    public func entries(session ref: String) -> [InboxTranscriptEntry] {
+        (try? vault.read("SELECT json FROM inbox_transcript WHERE session=? ORDER BY seq", [.text(ref)]) { Vault.unjson($0.text(0), as: InboxTranscriptEntry.self) }) ?? []
+    }
+    public func putTranscriptState(_ st: InboxTranscriptState, session ref: String) throws {
+        try vault.write("INSERT OR REPLACE INTO inbox_transcript_state(session, fetched, json) VALUES(?,?,?)",
+                        [.text(ref), .real(st.fetchedAt.timeIntervalSince1970), .text(Vault.json(st))])
+    }
+    public func transcriptState(session ref: String) -> InboxTranscriptState? {
+        (try? vault.read("SELECT json FROM inbox_transcript_state WHERE session=?", [.text(ref)]) { Vault.unjson($0.text(0), as: InboxTranscriptState.self) })?.first
+    }
+    public func putDetail(_ d: InboxEntryDetail, session ref: String, at: Date) throws {
+        try vault.write("INSERT OR REPLACE INTO inbox_entries(session, seq, fetched, json) VALUES(?,?,?,?)",
+                        [.text(ref), .int(d.seq), .real(at.timeIntervalSince1970), .text(Vault.json(d))])
+    }
+    public func detail(session ref: String, seq: Int64) -> InboxEntryDetail? {
+        (try? vault.read("SELECT json FROM inbox_entries WHERE session=? AND seq=?", [.text(ref), .int(seq)]) { Vault.unjson($0.text(0), as: InboxEntryDetail.self) })?.first
+    }
+    /// Removes every cached transcript page and tool entry of one Inbox (it reported `transcript_off`) or of one session.
+    public func purgeTranscripts(inbox aid: String? = nil, session ref: String? = nil) throws {
+        let pattern: String
+        if let ref { pattern = ref } else if let aid { pattern = InboxRefs.sessionPrefix(InboxIDs.key(aid)) + "%" } else { return }
+        try vault.transaction {
+            try vault.run("DELETE FROM inbox_transcript WHERE session LIKE ?", [.text(pattern)])
+            try vault.run("DELETE FROM inbox_transcript_state WHERE session LIKE ?", [.text(pattern)])
+            try vault.run("DELETE FROM inbox_entries WHERE session LIKE ?", [.text(pattern)])
+        }
+    }
+    /// How many transcript entries and tool entries are cached (tests and the debug summary).
+    public func cachedTranscriptCount() -> Int {
+        let a = (try? vault.read("SELECT COUNT(*) FROM inbox_transcript", []) { Int($0.int(0)) })?.first ?? 0
+        let b = (try? vault.read("SELECT COUNT(*) FROM inbox_entries", []) { Int($0.int(0)) })?.first ?? 0
+        return a + b
+    }
+
     // MARK: retention
 
     /// The Inbox keeps content for 30 days by default (its switch S9); the phone keeps its mirror no longer. Decided requests, seen ids and
-    /// conversation lines older than `days` go; open requests stay until they expire.
+    /// conversation lines older than `days` go; open requests stay until they expire. Sessions and turns last changed before then go, and
+    /// transcript pages and tool entries fetched before then.
     public func prune(olderThan days: Int = 30, now: Date = Date()) {
         let cut = now.addingTimeInterval(-Double(days) * 86_400).timeIntervalSince1970
         try? vault.transaction {
             try vault.run("DELETE FROM inbox_requests WHERE state<>'open' AND expires_at < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_log WHERE at < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_seen WHERE at < ?", [.real(cut)])
+            try vault.run("DELETE FROM inbox_sessions WHERE updated < ?", [.real(cut)])
+            try vault.run("DELETE FROM inbox_turns WHERE at < ? OR session NOT IN (SELECT id FROM inbox_sessions)", [.real(cut)])
+            try vault.run("DELETE FROM inbox_transcript WHERE fetched < ?", [.real(cut)])
+            try vault.run("DELETE FROM inbox_transcript_state WHERE fetched < ?", [.real(cut)])
+            try vault.run("DELETE FROM inbox_entries WHERE fetched < ?", [.real(cut)])
         }
+    }
+}
+
+/// A session of an Inbox as the phone keeps it (contract 1.2): the Inbox's description, refreshed by `sessions` and `session` and moved
+/// on by the messages of its turns.
+public struct InboxSession: Codable, Sendable, Hashable, Identifiable {
+    public enum State: String, Codable, Sendable { case working, waiting, idle, ended }
+    /// The local id: `inbs_<key>_<session key>`.
+    public var id: String
+    /// The Inbox's AID.
+    public var inbox: String
+    public var info: InboxSessionInfo
+    /// Turns older than the oldest the phone holds exist on the Inbox (`session` answered `more`).
+    public var moreTurns: Bool
+    /// When the Inbox last described it (`sessions` or `session`); nil while it is known from messages only.
+    public var fetchedAt: Date?
+    public init(id: String, inbox: String, info: InboxSessionInfo, moreTurns: Bool = false, fetchedAt: Date? = nil) {
+        self.id = id; self.inbox = inbox; self.info = info; self.moreTurns = moreTurns; self.fetchedAt = fetchedAt
+    }
+    public var sid: String { info.id }
+    public var state: State { State(rawValue: info.state) ?? .idle }
+    /// Working or waiting for the owner.
+    public var isActive: Bool { state == .working || state == .waiting }
+    public var updatedAt: Date { Date(timeIntervalSince1970: TimeInterval(info.updated ?? info.started ?? 0)) }
+    /// The local task id of the latest turn.
+    public var latestTaskRef: String? { info.task.map { InboxRefs.task(InboxIDs.key(inbox), $0) } }
+    /// Whether this phone may open the compact transcript now.
+    public var transcriptAllowed: Bool { info.transcript ?? false }
+    public var resumable: Bool { info.resumable ?? false }
+}
+
+/// One turn of a session: the local task id (`inbt_<key>_<task id>`), its session and what the Inbox said of it. A turn received with
+/// the sync also has a task row with its live steps and conversation.
+public struct InboxTurn: Codable, Sendable, Hashable, Identifiable {
+    public var id: String
+    /// The local session id.
+    public var session: String
+    public var info: InboxTurnInfo
+    public init(id: String, session: String, info: InboxTurnInfo) { self.id = id; self.session = session; self.info = info }
+    public var n: Int { info.n ?? 0 }
+    /// Text the agent's harness injected as a prompt (a background task's notification, a local command): shown by its title.
+    public var isSystem: Bool { info.origin == "system" }
+    public var startedAt: Date? { info.started.map { Date(timeIntervalSince1970: TimeInterval($0)) } }
+    public var endedAt: Date? { info.ended.flatMap { $0 > 0 ? Date(timeIntervalSince1970: TimeInterval($0)) : nil } }
+    /// The last thing that happened to it (for pruning).
+    public var at: Date { endedAt ?? startedAt ?? Date(timeIntervalSince1970: 0) }
+}
+
+/// Where the cached transcript of a session stands: the `seq` bounds the phone holds, whether older entries exist, when it was last
+/// fetched, and whether the Inbox said the transcript file is gone.
+public struct InboxTranscriptState: Codable, Sendable, Hashable {
+    public var first: Int64?
+    public var last: Int64?
+    public var moreOlder: Bool
+    public var fetchedAt: Date
+    public var gone: Bool
+    public init(first: Int64? = nil, last: Int64? = nil, moreOlder: Bool = false, fetchedAt: Date, gone: Bool = false) {
+        self.first = first; self.last = last; self.moreOlder = moreOlder; self.fetchedAt = fetchedAt; self.gone = gone
     }
 }
 
 /// Local identifiers of what comes from an Inbox.
 public enum InboxRefs {
+    public static func sessionPrefix(_ key: String) -> String { "inbs_\(key)_" }
+    public static func session(_ key: String, _ sid: String) -> String { sessionPrefix(key) + sid }
+    public static func isInbox(session id: String) -> Bool { id.hasPrefix("inbs_") }
     public static func taskPrefix(_ key: String) -> String { "inbt_\(key)_" }
     public static func approvalPrefix(_ key: String) -> String { "inba_\(key)_" }
     public static func questionPrefix(_ key: String) -> String { "inbq_\(key)_" }
