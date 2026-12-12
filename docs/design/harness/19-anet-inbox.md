@@ -76,5 +76,11 @@ Categories: approval (Allow once, Deny), high-risk approval (Deny), question wit
 
 HiCore `InboxTests.swift` (wire, pairing proof against the Go vector, all answer vectors, policy, mapping, the client against `FakeInbox`);
 ANetKit `CapabilityCallTests.swift` and `InboxTransportTests.swift` (two nodes over the in-process hub); app `InboxAppTests.swift`
-(runtime sync, notification categories). Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-task`, `inbox-conversation`,
-`inbox-pair`.
+(runtime sync, notification categories). Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-form` (two questions, answers
+picked), `inbox-task`, `inbox-conversation`, `inbox-pair`; `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
+sizes are checked with the simulator's own setting (`xcrun simctl ui <device> content_size accessibility-extra-large`): the app's
+`-HiDynamicType` reaches pages, not sheets.
+
+Question drawer: options use `ShToggleGroup` (single) and `ShToggleGroupMulti` (multiple), with a check mark in front of each selected answer;
+the free-text field of a one-question form and the actions stay in the footer, above the keyboard; the drawer opens at the large detent.
+Task drawer: opens at the top (title, what waits for the owner, steps, conversation); only the owner's own message scrolls it.

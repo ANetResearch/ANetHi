@@ -11,7 +11,10 @@ import HiCore
 /// | `inbox-question` | the question drawer |
 /// | `inbox-task` | an agent task: what waits for the owner, the steps, the composer |
 /// | `inbox-conversation` | the same task after the owner answered in the app: milestones, the agent's text, decisions here and on another device, the owner's message |
+/// | `inbox-form` | a form of two questions: one choice with explanations, one multiple choice |
 /// | `inbox-pair` | the Pair drawer at the Inbox confirm step |
+///
+/// `-HiFocus 1` brings the keyboard up on the question drawer's answer field.
 @MainActor
 enum InboxScenes {
     static func register() {
@@ -19,6 +22,7 @@ enum InboxScenes {
         scene("inbox-question", .approvals, drawer: "question")
         scene("inbox-task", .tasks, drawer: "task")
         scene("inbox-conversation", .tasks, drawer: "conversation")
+        scene("inbox-form", .approvals, drawer: "form", form: true)
         DebugScenes.register(name: "inbox-pair") { s in
             V4NodeScenes.ensureFakeNode()
             s.menu.destination = .tasks
@@ -31,12 +35,13 @@ enum InboxScenes {
         "anet-inbox:1;aid=bafyreih4w3kq2mqn7xg5rj6tqzv3yb2lq4c7a5xk3ufdm6s2ov5hpe4ziy;code=K7QM-4XPA-29;name=ink-mac;exp=\(Int(Date().timeIntervalSince1970) + 600)"
     }
 
-    private static func scene(_ name: String, _ page: MenuDestination, drawer: String?) {
+    private static func scene(_ name: String, _ page: MenuDestination, drawer: String?, form: Bool = false) {
         DebugScenes.register(name: name) { s in
             s.menu.destination = page
-            guard let hub = s.hub, let c = await seed(vault: s.store.vault, hub: hub) else { return }
+            guard let hub = s.hub, let c = await seed(vault: s.store.vault, hub: hub, form: form) else { return }
             switch drawer {
-            case "question": if let q = c.questions.first(where: { ($0.ask?.freeBytes ?? 0) > 0 }) { s.menu.drawer = .question(q.id) }
+            case "question": if let q = c.questions.first(where: { ($0.ask?.freeBytes ?? 0) > 0 && $0.ask?.form != InboxAsk.formQuestions }) { s.menu.drawer = .question(q.id) }
+            case "form": if let q = c.questions.first(where: { $0.ask?.form == InboxAsk.formQuestions }) { s.menu.drawer = .question(q.id) }
             case "task": if let t = c.taskRefs().first { s.menu.drawer = .task(t) }
             case "conversation":
                 // The owner allowed the test run in the app and answered the question: the decisions join the conversation.
@@ -53,7 +58,7 @@ enum InboxScenes {
     }
 
     /// Pairs a fresh fake Inbox and plays a short session of two agents into it, then syncs.
-    static func seed(vault: Vault, hub: CommandHub) async -> InboxCenter? {
+    static func seed(vault: Vault, hub: CommandHub, form: Bool = false) async -> InboxCenter? {
         guard let store = try? InboxVault(vault: vault) else { return nil }
         for p in store.peers() { try? store.remove(p.aid) }                 // a fresh start every run
         let start = Int64(Date().timeIntervalSince1970) - 1500
@@ -93,6 +98,18 @@ enum InboxScenes {
         _ = await fake.ask(clean, text: L("Delete build/ (31 files)", "删除 build/（31 个文件）"),
                            ask: InboxAsk(type: "approval", risk: 2, category: "delete", expires: until, options: ["Allow once", "Deny"], deny: 1,
                                          reason: L("Deletes files", "删除文件"), detail: "build/"))
+
+        if form {
+            await fake.advance(30)
+            _ = await fake.ask(clean, text: L("Two questions before the clean-up", "清理前的两个问题"),
+                               ask: InboxAsk(type: "choice", risk: 0, expires: until, options: ["Answer", "Skip"], deny: 1, form: "questions", questions: [
+                                   InboxQuestion(text: L("Which tests should run afterwards?", "清理后运行哪些测试？"), header: L("Tests", "测试"), options: [
+                                       InboxQOption(label: L("Host tests", "主机测试"), desc: L("On this computer, about 2 minutes.", "在这台电脑上运行，约 2 分钟。")),
+                                       InboxQOption(label: L("Device tests", "设备测试"), desc: L("Needs the board connected, about 10 minutes.", "需要连接开发板，约 10 分钟。"))]),
+                                   InboxQuestion(text: L("Where should the summary go?", "摘要发到哪里？"), header: L("Summary", "摘要"), options: [
+                                       InboxQOption(label: L("Pull request", "拉取请求")), InboxQOption(label: L("Release notes", "发布说明")),
+                                       InboxQOption(label: L("Team channel", "团队频道"))], multi: true)]))
+        }
 
         let docs = await fake.startTask(title: L("Summarise the open pull requests", "汇总未合并的拉取请求"), host: "ink-mac")
         await fake.advance(30)

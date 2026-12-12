@@ -87,6 +87,19 @@ struct InboxQuestionDrawer: View {
     @State private var typed: [Int: String] = [:]
     @State private var busy = false
     @State private var error: String?
+    @FocusState private var focused: Bool
+
+    init(session: NoteSession, requestID: String) {
+        self.session = session; self.requestID = requestID
+        #if DEBUG
+        // `inbox-form`: answers already picked (the first option of the first question, two of the second), to show selected segments.
+        if DebugScenes.launch.scene == "inbox-form", let qs = InboxWiring.center?.request(requestID)?.ask?.questions, qs.count >= 2 {
+            let one = (qs[0].options ?? []).prefix(1).map(\.label)
+            let two = (qs[1].options ?? []).enumerated().filter { $0.offset != 1 }.map(\.element.label)
+            _picked = State(initialValue: [0: Set(one), 1: Set(two)])
+        }
+        #endif
+    }
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -120,6 +133,14 @@ struct InboxQuestionDrawer: View {
                 .frame(maxHeight: .infinity)
             }
         }
+        #if DEBUG
+        .task {
+            // `-HiFocus 1`: the keyboard comes up on the answer field (keyboard-up evidence of the scenes).
+            guard DebugScenes.arg("-HiFocus") == "1" else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            focused = true
+        }
+        #endif
     }
 
     private func statusLine(_ r: InboxRequest) -> String {
@@ -139,6 +160,8 @@ struct InboxQuestionDrawer: View {
 
     // MARK: Forms
 
+    /// Single choice and multiple choice use the app's toggle groups (`ShToggleGroup`, `ShToggleGroupMulti`, as in Settings and the
+    /// Agents page): selected segments are filled. The free-text answer of a one-question form sits in the footer, above the actions.
     @ViewBuilder private func form(_ a: InboxAsk) -> some View {
         switch a.form ?? "" {
         case InboxAsk.formQuestions:
@@ -147,70 +170,54 @@ struct InboxQuestionDrawer: View {
             if let m = a.multi {
                 Text(V4.node("inbox.q.pick", m.min, m.max)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             }
-            options(a, multi: true)
-            if a.freeBytes > 0 { free }
+            ShToggleGroupMulti(selection: Binding(get: { chosen }, set: { chosen = $0; error = nil }),
+                               items: items(a) { chosen.contains($0) }, variant: .outline, size: .default)
         default:
-            options(a, multi: false)
-            if a.freeBytes > 0 { free }
+            ShToggleGroup(selection: Binding(get: { choice ?? -1 }, set: { choice = $0; error = nil }),
+                          items: items(a) { choice == $0 }, variant: .outline, size: .default)
         }
     }
 
-    private func options(_ a: InboxAsk, multi: Bool) -> some View {
-        ShItemGroup(spacing: 6) {
-            ForEach(a.options.indices.filter { $0 != a.deny }, id: \.self) { i in
-                let on = multi ? chosen.contains(i) : choice == i
-                ShItem(variant: .outline, size: .sm, action: { pick(i, multi: multi) }) {
-                    ShItemMedia(.icon(on ? .circleCheck : .circleDashed))
-                    ShItemContent { ShItemTitle(a.options[i]) }
-                }
-                .accessibilityAddTraits(on ? .isSelected : [])
-            }
-        }
+    /// The options a person can choose (the declining option is the Skip action), a check mark in front of each selected one.
+    private func items(_ a: InboxAsk, selected: (Int) -> Bool) -> [(Int, String, LucideIcon?)] {
+        a.options.indices.filter { $0 != a.deny }.map { ($0, a.options[$0], Self.mark(selected($0))) }
     }
 
-    private var free: some View {
-        ShField(V4.node("inbox.answer.label")) {
-            ShInput(V4.node("inbox.answer.placeholder"), text: $text, axis: .vertical, lines: 2...5)
-        }
-    }
+    /// The fill of a selected segment alone is faint, so a selected answer also carries a check mark. An unselected one keeps the
+    /// same empty space: choosing never moves a label or turns the row into a column.
+    private static func mark(_ on: Bool) -> LucideIcon { on ? .check : unchecked }
+    private static let unchecked = LucideIcon(name: "inbox.unchecked", subpaths: [])
+
+    /// One question takes free text: the field of the footer. Several questions keep their own fields in the form.
+    private static func takesText(_ a: InboxAsk) -> Bool { a.form != InboxAsk.formQuestions && a.freeBytes > 0 }
 
     private func question(_ i: Int, _ q: InboxQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
             if let h = InboxMapping.nonEmptyText(q.header) { PageLabel(h) }
             Text(q.text).hiType(.callout, script: .of(q.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-            let labels = (q.options ?? []).map(\.label)
-            if !labels.isEmpty {
-                ShItemGroup(spacing: 6) {
-                    ForEach(q.options ?? [], id: \.label) { o in
-                        let on = picked[i]?.contains(o.label) ?? false
-                        ShItem(variant: .outline, size: .sm, action: { pick(question: i, o.label, multi: q.multi == true) }) {
-                            ShItemMedia(.icon(on ? .circleCheck : .circleDashed))
-                            ShItemContent {
-                                ShItemTitle(o.label)
-                                if let d = InboxMapping.nonEmptyText(o.desc) { ShItemDescription(d) }
-                            }
-                        }
-                        .accessibilityAddTraits(on ? .isSelected : [])
+            let opts = q.options ?? []
+            if !opts.isEmpty {
+                let items: [(String, String, LucideIcon?)] = opts.map { ($0.label, $0.label, Self.mark(picked[i]?.contains($0.label) ?? false)) }
+                if q.multi == true {
+                    ShToggleGroupMulti(selection: Binding(get: { picked[i] ?? [] }, set: { picked[i] = $0; error = nil }), items: items, variant: .outline, size: .default)
+                } else {
+                    ShToggleGroup(selection: Binding(get: { picked[i]?.first ?? "" }, set: { picked[i] = [$0]; error = nil }), items: items, variant: .outline, size: .default)
+                }
+                // What each option means, below the group (as the Agents page explains its trust levels).
+                ForEach(opts.filter { InboxMapping.nonEmptyText($0.desc) != nil }, id: \.label) { o in
+                    let d = InboxMapping.nonEmptyText(o.desc) ?? ""
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(o.label).hiType(.caption, strong: true, script: .of(o.label)).foregroundStyle(Color.sh.foreground)
+                        Text(d).hiType(.caption, script: .of(d)).foregroundStyle(Color.sh.mutedForeground)
                     }
+                    .fixedSize(horizontal: false, vertical: true)
+                    .accessibilityElement(children: .combine)
                 }
             }
             if (q.free ?? 0) > 0 {
                 ShInput(V4.node("inbox.answer.placeholder"), text: Binding(get: { typed[i] ?? "" }, set: { typed[i] = $0 }), axis: .vertical, lines: 1...4)
             }
         }
-    }
-
-    private func pick(_ i: Int, multi: Bool) {
-        error = nil
-        if multi { if chosen.contains(i) { chosen.remove(i) } else { chosen.insert(i) } }
-        else { choice = choice == i ? nil : i }
-    }
-
-    private func pick(question i: Int, _ label: String, multi: Bool) {
-        error = nil
-        var s = picked[i] ?? []
-        if s.contains(label) { s.remove(label) } else { if !multi { s = [] }; s.insert(label) }
-        picked[i] = s
     }
 
     // MARK: Answer
@@ -243,18 +250,25 @@ struct InboxQuestionDrawer: View {
         }
     }
 
+    /// The field and the actions stay in view whatever the form's length, the text size or the keyboard (the sheet keeps its footer
+    /// above the keyboard; the options scroll).
     @ViewBuilder private func footer(_ a: InboxAsk) -> some View {
         let r = response(a)
         ShDrawerFooter {
-            if a.isHighRisk {
-                // Raw private content or risk 2: the in-app press and hold, like an approval.
-                HoldToApproveButton(title: V4.pages("approve.hold"), menu: session.menu) { if let r { send(r, hold: true) } }
-                    .disabled(r == nil)
-            } else {
-                ShButton(V4.node("inbox.action.send"), variant: .default, loading: busy, fill: true) { if let r { send(r, hold: false) } }
-                    .disabled(r == nil)
+            if Self.takesText(a) {
+                ShInput(V4.node("inbox.answer.label"), text: $text, axis: .vertical, lines: 1...4, focus: $focused)
             }
-            ShButton(V4.node("inbox.action.skip"), variant: .ghost, fill: true) { send(.decline, hold: false) }.disabled(busy)
+            HStack(spacing: 8) {
+                if a.isHighRisk {
+                    // Raw private content or risk 2: the in-app press and hold, like an approval.
+                    HoldToApproveButton(title: V4.pages("approve.hold"), menu: session.menu) { if let r { send(r, hold: true) } }
+                        .disabled(r == nil)
+                } else {
+                    ShButton(V4.node("inbox.action.send"), variant: .default, loading: busy, fill: true) { if let r { send(r, hold: false) } }
+                        .disabled(r == nil)
+                }
+                ShButton(V4.node("inbox.action.skip"), variant: .ghost) { send(.decline, hold: false) }.disabled(busy)
+            }
         }
     }
 
@@ -293,30 +307,38 @@ struct InboxTaskDrawer: View {
     @State private var sending = false
     @State private var note: String?
     @State private var stepsOpen = false
+    /// Set by `send()`: the next change of the conversation scrolls to the owner's message at the bottom.
+    @State private var followSent = false
+    @FocusState private var composing: Bool
     private static let end = "inbox.task.end"
 
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             if let t = task {
-                ShDrawerHeader {
-                    ShDrawerTitle(t.title)
-                    ShDrawerDescription(statusLine(t))
-                }
-                // Like a conversation: the newest at the bottom, next to the composer, and what waits for the owner right above it.
+                // Opens at the top: the title, what waits for the owner, then the steps, then the conversation (oldest first, the newest
+                // next to the composer). The title scrolls with the rest, so large text sizes still reach every part above the composer.
+                // Only the owner's own message scrolls the drawer, to show it.
                 ScrollViewReader { proxy in
                     ScrollView {
+                        ShDrawerHeader {
+                            ShDrawerTitle(t.title)
+                            ShDrawerDescription(statusLine(t))
+                        }
                         VStack(alignment: .leading, spacing: 24) {
+                            if !open.isEmpty { requests }
                             if !t.steps.isEmpty { steps(t) }
                             if !lines.isEmpty { conversation(t) }
-                            if !open.isEmpty { requests }
                             Color.clear.frame(height: 1).id(Self.end)
                         }
                         .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 16)
                     }
                     .scrollIndicators(.hidden)
-                    .onAppear { proxy.scrollTo(Self.end, anchor: .bottom) }
-                    .onChange(of: lines.count + open.count) { _, _ in proxy.scrollTo(Self.end, anchor: .bottom) }
+                    .onChange(of: lines.count) { old, new in
+                        guard followSent, new > old else { return }
+                        followSent = false
+                        withAnimation(Motion.td.smoothOut(Motion.td.fast)) { proxy.scrollTo(Self.end, anchor: .bottom) }
+                    }
                 }
                 footer(t)
             } else {
@@ -331,6 +353,14 @@ struct InboxTaskDrawer: View {
         }
         .task(id: "\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") { load() }
         .task { await InboxWiring.center?.refresh(taskID); load() }
+        #if DEBUG
+        .task {
+            // `-HiFocus 1`: the keyboard comes up on the composer (keyboard-up evidence of the scenes).
+            guard DebugScenes.arg("-HiFocus") == "1" else { return }
+            try? await Task.sleep(for: .milliseconds(300))
+            composing = true
+        }
+        #endif
     }
 
     private func load() {
@@ -426,7 +456,7 @@ struct InboxTaskDrawer: View {
         if takesTexts || t.canCancel {
             ShDrawerFooter {
                 if takesTexts {
-                    ShInput(V4.node("inbox.task.say"), text: $draft, axis: .vertical, lines: 1...4)
+                    ShInput(V4.node("inbox.task.say"), text: $draft, axis: .vertical, lines: 1...4, focus: $composing)
                     if let note { Text(note).hiType(.caption, script: .of(note)).foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading) }
                 }
                 HStack(spacing: 8) {
@@ -452,7 +482,7 @@ struct InboxTaskDrawer: View {
         Task {
             let o = await c.say(taskID, text)
             sending = false
-            if o == .input || o == .followUp { draft = "" }
+            if o == .input || o == .followUp { draft = ""; followSent = true }
             note = InboxFeedback.say(o)
             load()
         }

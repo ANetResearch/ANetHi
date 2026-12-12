@@ -608,7 +608,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent"
+            "value" : "代理"
           }
         }
       }
@@ -653,13 +653,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Answer in your own words"
+            "value" : "Your answer"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自行填写回答"
+            "value" : "你的回答"
           }
         }
       }
@@ -863,7 +863,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 Agent 请求批准。"
+            "value" : "有代理请求批准。"
           }
         }
       }
@@ -897,7 +897,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 Agent 发来了新消息。"
+            "value" : "有代理发来了新消息。"
           }
         }
       }
@@ -914,7 +914,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有 Agent 提出了问题。"
+            "value" : "有代理提出了问题。"
           }
         }
       }
@@ -931,7 +931,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有一项 Agent 任务已结束。"
+            "value" : "有一项代理任务已结束。"
           }
         }
       }
@@ -1033,7 +1033,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台手机将收到 %@ 上各个 Agent 的请求、提问与任务进展，并在这里答复。"
+            "value" : "这台手机将收到 %@ 上各个代理的请求、提问与任务进展，并在这里答复。"
           }
         }
       }
@@ -1560,7 +1560,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "给 Agent 的消息"
+            "value" : "给代理的消息"
           }
         }
       }
@@ -1628,7 +1628,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 任务"
+            "value" : "代理任务"
           }
         }
       }
@@ -1662,7 +1662,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 已撤回"
+            "value" : "代理已撤回"
           }
         }
       }

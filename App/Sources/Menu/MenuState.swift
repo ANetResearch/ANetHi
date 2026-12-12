@@ -24,10 +24,10 @@ enum MenuDrawer: Equatable {
 
     var detents: ShDrawerDetents {
         switch self {
-        case .search: .large
+        case .search, .question: .large       // a question is a form with a text field: room for the keyboard
         case .calendar: .medium
         case .pair: .mediumLarge
-        case .task, .agent, .licences, .peek, .node, .bg, .question: .mediumLarge
+        case .task, .agent, .licences, .peek, .node, .bg: .mediumLarge
         case .hub: .medium
         }
     }
