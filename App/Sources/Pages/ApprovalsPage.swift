@@ -136,23 +136,37 @@ private struct PendingRow: View {
 
     private var risky: Bool { item.risk >= 2 }
 
+    /// An ANet Inbox request of medium risk at most that offers scope `session` (contract 1.2): "Allow for this session".
+    private var offersSession: Bool {
+        guard !risky, InboxRefs.isInbox(request: item.id), let inbox = session.hub?.inbox else { return false }
+        return inbox.scopes(for: item.id, channel: .inApp).contains(.session)
+    }
+
     var body: some View {
         ShItem(variant: .outline, size: .default) {
             ShItemContent {
                 Text(MarkdownPlain.line(item.title)).hiType(.callout, script: .of(item.title)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
                 Text(detail).hiType(.caption, script: .of(detail)).foregroundStyle(Color.sh.mutedForeground)
-                HStack(spacing: 8) {
-                    if risky {
-                        HoldToApproveButton(title: V4.pages("approve.hold"), menu: session.menu) { decide(true) }
-                    } else {
-                        ShButton(V4.pages("approve"), variant: .default, size: .sm) { decide(true) }
-                    }
-                    ShButton(V4.pages("deny"), variant: .ghost, size: .sm) { decide(false) }
+                ViewThatFits(in: .horizontal) {
+                    HStack(spacing: 8) { actions }
+                    VStack(alignment: .leading, spacing: 8) { actions }
                 }
                 .padding(.top, 8)
             }
         }
         .accessibilityElement(children: .contain)
+    }
+
+    @ViewBuilder private var actions: some View {
+        if risky {
+            HoldToApproveButton(title: V4.pages("approve.hold"), menu: session.menu) { decide(true) }
+        } else {
+            ShButton(V4.pages("approve"), variant: .default, size: .sm) { decide(true) }
+        }
+        if offersSession {
+            ShButton(V4.node("inbox.action.session"), variant: .outline, size: .sm) { decide(true, scope: .session) }
+        }
+        ShButton(V4.pages("deny"), variant: .ghost, size: .sm) { decide(false) }
     }
 
     private var detail: String {
@@ -165,14 +179,14 @@ private struct PendingRow: View {
         return parts.joined(separator: " · ")
     }
 
-    private func decide(_ allow: Bool) {
+    private func decide(_ allow: Bool, scope: ApprovalScope = .once) {
         guard !busy else { return }
         busy = true
         if allow { Haptics.success() }
         Task {
             if InboxRefs.isInbox(request: item.id), let hub = session.hub {
                 // The Inbox decides: say when the answer did not go through (the request then stays here, undecided).
-                let o = await hub.resolve(item.id, allow ? .allow : .deny, scope: .once, channel: .inApp)
+                let o = await hub.resolve(item.id, allow ? .allow : .deny, scope: allow ? scope : .once, channel: .inApp)
                 if case .refused(let r) = o { PresenceWiring.toast(V4.node(r == .unavailable ? "inbox.unreachable" : "inbox.refused")) }
                 session.refreshToday()
             } else {

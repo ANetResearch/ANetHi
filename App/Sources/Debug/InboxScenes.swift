@@ -16,6 +16,11 @@ import HiCore
 /// | `local-pair` / `local-pair-old` / `local-pair-notjoined` / `local-pair-hint` | ANet Local's pairing code: the confirm step with the computer's Inbox, without it, the result when the Inbox did not join, and the invite step that follows "Pair the Inbox" |
 /// | `bg-drawer-inbox` | the Background drawer with an Inbox paired: reminders come from the app (silent wakes only) |
 /// | `settings-computers` / `settings-computers-confirm` | Settings: the paired Inbox and the paired ANet Local computer that brought it; the second opens the computer's removal confirmation (add `-HiScrollTo settings-inbox`) |
+/// | `inbox-sessions` | contract 1.2: the Tasks page with Claude Code sessions, one row each (waiting for you, working) |
+/// | `inbox-session` | a session's turns: the owner's prompts, a background task's notification, steps, results, the request that waits |
+/// | `inbox-session-resume` | an ended session the Inbox lets this phone continue: "Continue on ink-mac" |
+/// | `inbox-session-off` | a session whose Inbox does not share conversations: the line on who can turn it on |
+/// | `inbox-transcript` / `inbox-transcript-edit` | the session's conversation: turns, collapsed tool rows, subagent work folded under its task; the second with an Edit opened (its diff and input) |
 ///
 /// `-HiFocus 1` brings the keyboard up on the question drawer's answer field.
 @MainActor
@@ -26,6 +31,13 @@ enum InboxScenes {
         scene("inbox-task", .tasks, drawer: "task")
         scene("inbox-conversation", .tasks, drawer: "conversation")
         scene("inbox-form", .approvals, drawer: "form", form: true)
+        // Contract 1.2: sessions, turns, the conversation, resume.
+        sessionScene("inbox-sessions", drawer: nil)
+        sessionScene("inbox-session", drawer: "session")
+        sessionScene("inbox-session-resume", drawer: "resume")
+        sessionScene("inbox-session-off", drawer: "session", transcripts: false)
+        sessionScene("inbox-transcript", drawer: "transcript")
+        sessionScene("inbox-transcript-edit", drawer: "transcript")
         DebugScenes.register(name: "inbox-pair") { s in
             V4NodeScenes.ensureFakeNode()
             s.menu.destination = .tasks
@@ -85,6 +97,121 @@ enum InboxScenes {
             }
             s.refreshToday()
         }
+    }
+
+    private static func sessionScene(_ name: String, drawer: String?, transcripts: Bool = true) {
+        DebugScenes.register(name: name) { s in
+            s.menu.destination = .tasks
+            s.debugPaired = true                                          // the Inbox counts as paired, as the runtime counts it
+            guard let hub = s.hub, let seeded = await seedSessions(vault: s.store.vault, hub: hub, transcripts: transcripts) else { return }
+            let refs = seeded.1
+            switch drawer {
+            case "session": s.menu.drawer = .session(refs.waiting)
+            case "resume": s.menu.drawer = .session(refs.ended)
+            case "transcript": s.menu.drawer = .transcript(refs.waiting)
+            default: break
+            }
+            s.refreshToday()
+        }
+    }
+
+    /// Pairs a fresh fake Inbox of contract 1.2 and plays three Claude Code sessions into it: one ended yesterday (the Inbox lets this
+    /// phone continue it), one waiting for an approval after three turns (an owner's prompt, a background task's notification, an owner's
+    /// prompt with subagent work, an edit and a test run), and one working in another directory. Then it syncs, lists the sessions,
+    /// opens the waiting one with its conversation, and fetches its edit in full.
+    static func seedSessions(vault: Vault, hub: CommandHub, transcripts: Bool) async -> (InboxCenter, (waiting: String, ended: String))? {
+        guard let store = try? InboxVault(vault: vault) else { return nil }
+        for p in store.peers() { try? store.remove(p.aid) }
+        let now = Int64(Date().timeIntervalSince1970)
+        let fake = FakeInbox(name: "ink-mac")
+        await fake.set(transcripts: transcripts, resume: true)
+        let client = InboxANetClient(store: store, transport: fake, texts: InboxWiring.texts, deviceName: { "iPhone" })
+        InboxWiring.attachForScenes(client: client, hub: hub)
+        guard (try? await client.pair(await fake.pairText)) != nil else { return nil }
+        let zh = LanguageStore.current.rawValue.hasPrefix("zh")
+        func L(_ en: String, _ cn: String) -> String { zh ? cn : en }
+        let until = now + 1800
+
+        // Yesterday: release notes, ended.
+        await fake.setNow(now - 26 * 3600)
+        let b = await fake.startSession(prompt: L("Write the release notes for 0.6.0 from the merged pull requests.", "根据已合并的拉取请求编写 0.6.0 的发布说明。"), label: "anet-card-yaka")
+        await fake.milestone(b.task, L("Collect the merged pull requests", "收集已合并的拉取请求"), n: 1, of: 2)
+        await fake.advance(240)
+        await fake.finish(b.task, text: L("The release notes for 0.6.0 are in `docs/releases/0.6.0.md`: three features, five fixes and one known issue.",
+                                          "0.6.0 的发布说明已写入 `docs/releases/0.6.0.md`：3 项新功能、5 项修复、1 个已知问题。"))
+        await fake.advance(60)
+        await fake.endSession(b.session)
+
+        // Forty minutes ago: the soak test's panic.
+        await fake.setNow(now - 2400)
+        let a = await fake.startSession(prompt: L("The soak test panics in the cache layer after about two hours. Find the cause and fix it.",
+                                                  "浸泡测试运行约两小时后在缓存层崩溃。找出原因并修复。"), label: "anet-card-yaka")
+        await fake.agentText(a.session, L("I will start with the panic trace in the soak log.", "先查看浸泡测试日志里的崩溃堆栈。"))
+        await fake.milestone(a.task, L("Find the cause", "查找原因"), n: 1, of: 2)
+        let grep = await fake.toolCall(a.session, name: "Bash", label: L("Show the panic trace", "显示崩溃堆栈"),
+                                       input: #"{"command": "grep -n -A12 panic logs/soak.log | tail -40", "description": "Show the panic trace"}"#)
+        await fake.toolDone(a.session, grep)
+        let read = await fake.toolCall(a.session, name: "Read", label: "internal/cache/cache.go", input: #"{"file_path": "internal/cache/cache.go"}"#)
+        await fake.toolDone(a.session, read)
+        await fake.advance(400)
+        await fake.milestone(a.task, L("Fix the eviction loop", "修复淘汰循环"), n: 2, of: 2)
+        await fake.advance(200)
+        await fake.finish(a.task, text: L("The eviction loop deleted entries while another goroutine read the map. Eviction now takes the write lock, and `go test ./internal/cache` passes.",
+                                          "淘汰循环在其他 goroutine 读取映射时删除条目。现在淘汰前会先取得写锁，`go test ./internal/cache` 已通过。"))
+        await fake.advance(600)
+        let t2 = await fake.startTurn(a.session, prompt: "<task-notification>soak run</task-notification>", origin: "system", title: L("Background task finished", "后台任务已完成"))
+        await fake.advance(20)
+        await fake.finish(t2, text: L("The two-hour soak run finished without a panic.", "两小时的浸泡测试已完成，没有再崩溃。"))
+        await fake.advance(300)
+        let t3 = await fake.startTurn(a.session, prompt: L("Add a regression test for the eviction race, then run the whole suite with the race detector.",
+                                                           "为淘汰竞态补一个回归测试，然后用竞态检测运行全部测试。"))
+        await fake.milestone(t3, L("Write the regression test", "编写回归测试"), n: 1, of: 2)
+        let task = await fake.toolCall(a.session, name: "Task", label: L("Find similar map iterations", "查找类似的映射遍历"))
+        await fake.agentText(a.session, L("Searching for range loops that delete from a shared map.", "搜索在共享映射上边遍历边删除的循环。"), sub: true)
+        let g = await fake.toolCall(a.session, name: "Grep", label: "for .* := range .*entries", sub: true)
+        await fake.toolDone(a.session, g)
+        await fake.agentText(a.session, L("Two other loops follow the pattern; both hold the lock already.", "另有两处循环采用相同写法，均已持有锁。"), sub: true)
+        await fake.toolDone(a.session, task)
+        let editInput = #"{"file_path": "internal/cache/cache_test.go", "old_string": "func TestEviction(t *testing.T) {", "new_string": "func TestEvictionRace(t *testing.T) {\n\tc := New(8)\n\t…\n}\n\nfunc TestEviction(t *testing.T) {"}"#
+        let editDiff = [
+            "--- a/internal/cache/cache_test.go", "+++ b/internal/cache/cache_test.go", "@@ -41,6 +41,18 @@",
+            "+func TestEvictionRace(t *testing.T) {", "+    c := New(8)", "+    var wg sync.WaitGroup", "+    for i := 0; i < 64; i++ {",
+            "+        wg.Add(1)", "+        go func(i int) { defer wg.Done(); c.Put(i, i); c.Get(i - 1) }(i)", "+    }", "+    wg.Wait()", "+}", "+",
+            " func TestEviction(t *testing.T) {", "-    c := New(1)", "+    c := New(2)", "     c.Put(1, 1)",
+        ].joined(separator: "\n")
+        let edit = await fake.toolCall(a.session, name: "Edit", label: "internal/cache/cache_test.go", input: editInput, diff: editDiff)
+        await fake.toolDone(a.session, edit)
+        await fake.agentText(a.session, L("The test fails without the fix and passes with it. Running the whole suite next.", "该测试在修复前失败、修复后通过。接下来运行全部测试。"))
+        await fake.milestone(t3, L("Run the whole suite", "运行全部测试"), n: 2, of: 2)
+        _ = await fake.toolCall(a.session, name: "Bash", label: L("Run the whole suite with the race detector", "用竞态检测运行全部测试"),
+                                input: #"{"command": "go test -race ./...", "description": "Run the whole suite with the race detector"}"#)
+        await fake.advance(30)
+        _ = await fake.ask(t3, text: L("Run go test -race ./...", "运行 go test -race ./..."),
+                           ask: InboxAsk(type: "approval", risk: 1, category: "exec", expires: until, options: ["Allow once", "Deny"], deny: 1,
+                                         scopes: ["once", "task", "session"], reason: L("Runs a command", "运行命令"), detail: "go test -race ./..."))
+
+        // Five minutes ago: documentation, working in another directory.
+        await fake.setNow(now - 300)
+        let c = await fake.startSession(prompt: L("Update the hub address section of the user guide to match the new connection status line.",
+                                                  "更新用户指南中 Hub 地址一节，使其与新的连接状态行一致。"), label: "anet-docs")
+        await fake.milestone(c.task, L("Read the current guide", "阅读现有指南"), n: 1, of: 2)
+        _ = await fake.toolCall(c.session, name: "Read", label: "docs/guide/hub.rst")
+        await fake.setNow(now)
+
+        _ = await client.sync(deadline: Date().addingTimeInterval(30), background: false)
+        await client.refreshSessions()
+        let key = InboxIDs.key(fake.aid)
+        let waiting = InboxRefs.session(key, a.session), ended = InboxRefs.session(key, b.session)
+        await client.openSession(waiting)
+        await client.openSession(ended)
+        if transcripts {
+            await client.transcript(waiting, .newest)
+            _ = await client.entry(waiting, seq: edit)
+        }
+        guard let center = InboxWiring.center else { return nil }
+        center.reload()
+        hub.reload()
+        return (center, (waiting, ended))
     }
 
     /// Pairs a fresh fake Inbox and plays a short session of two agents into it, then syncs.

@@ -21,10 +21,13 @@ enum MenuDrawer: Equatable {
     case peek(String)
     /// A question of an ANet Inbox (phase 4.1): the request's local id `inbq_…`.
     case question(String)
+    /// A Claude Code session of an ANet Inbox (contract 1.2): its turns (`inbs_…`), and its conversation (the compact transcript).
+    case session(String)
+    case transcript(String)
 
     var detents: ShDrawerDetents {
         switch self {
-        case .search, .question: .large       // a question is a form with a text field: room for the keyboard
+        case .search, .question, .transcript, .session: .large   // a question is a form with a text field: room for the keyboard; a conversation and a session's turns read tall
         case .calendar: .medium
         case .pair: .mediumLarge
         case .task, .agent, .licences, .peek, .node, .bg: .mediumLarge

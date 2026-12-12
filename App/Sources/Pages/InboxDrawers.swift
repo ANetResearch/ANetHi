@@ -25,7 +25,7 @@ enum InboxFeedback {
 
     static func say(_ o: InboxSayOutcome) -> String? {
         switch o {
-        case .input: nil
+        case .input, .resumed: nil
         case .followUp: V4.node("inbox.task.followup")
         case .unavailable: V4.node("inbox.unreachable")
         case .refused: V4.node("inbox.task.refused")
@@ -328,6 +328,10 @@ struct InboxTaskDrawer: View {
                             ShDrawerDescription(statusLine(t))
                         }
                         VStack(alignment: .leading, spacing: 24) {
+                            // A turn of a Claude Code session (contract 1.2): the session shows it with the turns around it.
+                            if let s = InboxWiring.center?.session(forTask: taskID) {
+                                ShButton(V4.node("inbox.session.open"), icon: .chevronRight, variant: .outline, size: .sm) { session.menu.drawer = .session(s.id) }
+                            }
                             if !open.isEmpty { requests }
                             if !t.steps.isEmpty { steps(t) }
                             if !lines.isEmpty { conversation(t) }

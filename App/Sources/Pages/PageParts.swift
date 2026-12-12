@@ -202,6 +202,9 @@ final class PageMemoryModel {
 final class PageTasksModel {
     var active: [TaskRecord] = []
     var done: [TaskRecord] = []
+    /// ANet Inbox sessions (contract 1.2) and the tasks that are their turns (listed under the session, not on their own).
+    var sessions: [InboxSession] = []
+    var turns: Set<String> = []
     var loaded = false
 
     func load(_ session: NoteSession) async {
@@ -212,6 +215,8 @@ final class PageTasksModel {
             let dn = ((try? vault.tasks(states: [.done, .failed, .cancelled], from: weekAgo)) ?? []).sorted { $0.updatedAt > $1.updatedAt }
             return (act, dn)
         }.value
+        sessions = InboxWiring.center?.sessions() ?? []
+        turns = InboxWiring.center?.turnTaskRefs() ?? []
         active = a; done = d; loaded = true
     }
 }

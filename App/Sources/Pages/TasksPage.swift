@@ -68,7 +68,8 @@ struct TasksPage: View {
             }
             .scrollIndicators(.hidden)
         }
-        .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)") { await model.load(session) }
+        .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") { await model.load(session) }
+        .task { await InboxWiring.center?.refreshSessions() }      // contract 1.2: the list shown fetches the recent sessions (history)
     }
 
     // MARK: 配对说明（未配对：排队，不是已发出）
@@ -94,13 +95,16 @@ struct TasksPage: View {
     // MARK: 列表
 
     /// 本机运行和 ANet 任务放在一起，按最近动静排；每一行标明在哪儿做（本机 / 电脑）。
+    /// An ANet Inbox's Claude Code session is one row (contract 1.2): its turns are not listed on their own. Active: working or waiting
+    /// for the owner; Done: idle or ended within the week.
     private var merged: [TaskListItem] {
-        let anet = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal }      // hrun_ pseudo tasks only carry approvals (D6)
+        let anet = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal && !model.turns.contains($0.id) }  // hrun_ pseudo tasks only carry approvals (D6)
         let weekAgo = session.now.addingTimeInterval(-7 * 86_400)
         let local = session.localAgent.runs.filter { r in
             tab == .active ? r.isActive : (!r.isActive && (r.endedAt ?? r.startedAt) > weekAgo)
         }
-        return (anet.map(TaskListItem.anet) + local.map(TaskListItem.local)).sorted { $0.date > $1.date }
+        let sessions = model.sessions.filter { tab == .active ? $0.isActive : (!$0.isActive && $0.updatedAt > weekAgo) }
+        return (anet.map(TaskListItem.anet) + local.map(TaskListItem.local) + sessions.map(TaskListItem.session)).sorted { $0.date > $1.date }
     }
 
     @ViewBuilder private var list: some View {
@@ -120,6 +124,7 @@ struct TasksPage: View {
                     switch item {
                     case .anet(let t): TaskRow(task: t) { session.menu.present(.task(t.id)) }
                     case .local(let r): LocalTaskRow(run: r) { session.menu.present(.task(r.id)) }
+                    case .session(let s): InboxSessionRow(record: s, now: session.now) { session.menu.present(.session(s.id)) }
                     }
                 }
             }
@@ -129,9 +134,9 @@ struct TasksPage: View {
 
 /// Tasks 页的一行：ANet 任务（在电脑上做）或本机运行。
 enum TaskListItem: Identifiable {
-    case anet(TaskRecord), local(LocalAgent.Run)
-    var id: String { switch self { case .anet(let t): t.id; case .local(let r): r.id } }
-    var date: Date { switch self { case .anet(let t): t.updatedAt; case .local(let r): r.endedAt ?? r.startedAt } }
+    case anet(TaskRecord), local(LocalAgent.Run), session(InboxSession)
+    var id: String { switch self { case .anet(let t): t.id; case .local(let r): r.id; case .session(let s): s.id } }
+    var date: Date { switch self { case .anet(let t): t.updatedAt; case .local(let r): r.endedAt ?? r.startedAt; case .session(let s): s.updatedAt } }
 }
 
 extension LocalAgent.Run {
