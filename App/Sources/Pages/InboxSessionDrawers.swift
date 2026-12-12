@@ -71,14 +71,35 @@ enum InboxSessionText {
         case .followUp: V4.node("inbox.session.queued", computer)
         case .resumed: V4.node("inbox.session.resumed", computer)
         case .unavailable: V4.node("inbox.unreachable")
-        case .refused(let r):
-            switch r {
-            case InboxReason.resumeOff: V4.node("inbox.session.resume.off", computer)
-            case InboxReason.sessionBusy: V4.node("inbox.session.busy", computer)
-            case InboxReason.unknownSession: V4.node("inbox.session.unknown", computer)
-            default: V4.node("inbox.task.refused")
-            }
+        case .refused(let r): refusal(r, computer: computer)
         }
+    }
+
+    /// One formal line for each refusal of contract 1.2 (a query or a text); nil for a code without its own line.
+    static func refusal(_ code: String, computer: String) -> String {
+        switch code {
+        case InboxReason.resumeOff: V4.node("inbox.session.resume.off", computer)
+        case InboxReason.sessionBusy: V4.node("inbox.session.busy", computer)
+        case InboxReason.unknownSession: V4.node("inbox.session.unknown", computer)
+        case InboxReason.noAgent: V4.node("inbox.session.noagent", computer)
+        case InboxReason.sessionsOff: V4.node("inbox.session.sessionsoff", computer)
+        case InboxReason.badOp: V4.node("inbox.session.unsupported")
+        case InboxReason.transcriptOff: V4.node("inbox.session.off", computer)
+        case InboxReason.transcriptGone: V4.node("inbox.conv.gone", computer)
+        case InboxReason.unknown: V4.node("inbox.conv.unknownentry", computer)
+        default: V4.node("inbox.task.refused")
+        }
+    }
+
+    /// A line as shown: the owner's command (`anet-inbox policy set …`) is not broken at its hyphen. The catalog keeps the exact text.
+    static func shown(_ line: String) -> String { line.replacingOccurrences(of: "anet-inbox", with: "anet\u{2011}inbox") }
+
+    /// The refusals of a fetch that the screens explain (the others leave what is held as it is).
+    static let explainedCodes: Set<String> = [InboxReason.sessionsOff, InboxReason.badOp, InboxReason.unknownSession, InboxReason.transcriptOff,
+                                         InboxReason.transcriptGone, InboxReason.unknown]
+    static func explained(_ o: InboxFetchOutcome?) -> String? {
+        if case .refused(let r)? = o, explainedCodes.contains(r) { return r }
+        return nil
     }
 }
 
@@ -128,6 +149,8 @@ struct InboxSessionDrawer: View {
     @State private var draft = ""
     @State private var sending = false
     @State private var note: String?
+    /// Why the Inbox refused to describe the session (`sessions_off`, `bad_op`, `unknown_session`).
+    @State private var refused: String?
     @FocusState private var composing: Bool
 
     struct TurnBlock: Identifiable {
@@ -176,7 +199,11 @@ struct InboxSessionDrawer: View {
             }
         }
         .task(id: "\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") { load() }
-        .task { await InboxWiring.center?.openSession(ref); load() }
+        .task {
+            let o = await InboxWiring.center?.openSession(ref)
+            refused = InboxSessionText.explained(o)
+            load()
+        }
         #if DEBUG
         .task {
             guard DebugScenes.arg("-HiFocus") == "1" else { return }
@@ -220,11 +247,14 @@ struct InboxSessionDrawer: View {
 
     /// "Show conversation" when the Inbox shares it; otherwise one line on who can turn it on.
     @ViewBuilder private func conversationEntry(_ s: InboxSession) -> some View {
-        if s.transcriptAllowed {
+        if let r = refused, r != InboxReason.transcriptOff {
+            Text(InboxSessionText.shown(InboxSessionText.refusal(r, computer: InboxSessionText.computer(s)))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if s.transcriptAllowed {
             ShButton(V4.node("inbox.session.show"), icon: .quote, variant: .outline, size: .sm) { session.menu.drawer = .transcript(ref) }
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
-            Text(V4.node("inbox.session.off", InboxSessionText.computer(s))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+            Text(InboxSessionText.shown(V4.node("inbox.session.off", InboxSessionText.computer(s)))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
         }
     }
@@ -365,13 +395,13 @@ struct InboxSessionDrawer: View {
         let resume = !s.isActive && s.resumable
         if s.state == .ended && !s.resumable {
             ShDrawerFooter {
-                Text(V4.node("inbox.session.ended.noresume", computer)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                Text(InboxSessionText.shown(V4.node("inbox.session.ended.noresume", computer))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                     .fixedSize(horizontal: false, vertical: true).frame(maxWidth: .infinity, alignment: .leading)
             }
         } else if s.latestTaskRef != nil || !blocks.isEmpty {
             ShDrawerFooter {
                 ShInput(V4.node(resume ? "inbox.session.say.resume" : "inbox.task.say"), text: $draft, axis: .vertical, lines: 1...4, focus: $composing)
-                if let note { Text(note).hiType(.caption, script: .of(note)).foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading) }
+                if let note { Text(InboxSessionText.shown(note)).hiType(.caption, script: .of(note)).foregroundStyle(Color.sh.mutedForeground).frame(maxWidth: .infinity, alignment: .leading) }
                 ShButton(resume ? V4.node("inbox.session.continue", computer) : V4.node("inbox.action.send"), icon: resume ? .play : .send,
                          variant: .default, loading: sending, fill: true) { send(resume: resume, computer: computer) }
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -486,8 +516,10 @@ struct InboxTranscriptDrawer: View {
     }
 
     @ViewBuilder private var notices: some View {
-        if outcome == .refused(InboxReason.transcriptOff) || (record?.transcriptAllowed == false && rows.isEmpty) {
-            Text(V4.node("inbox.session.off", computer)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+        if let r = InboxSessionText.explained(outcome), r != InboxReason.transcriptOff, r != InboxReason.transcriptGone {
+            Text(InboxSessionText.shown(InboxSessionText.refusal(r, computer: computer))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+        } else if outcome == .refused(InboxReason.transcriptOff) || (record?.transcriptAllowed == false && rows.isEmpty) {
+            Text(InboxSessionText.shown(V4.node("inbox.session.off", computer))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
         } else if cache?.gone == true || outcome == .refused(InboxReason.transcriptGone) {
             Text(V4.node("inbox.conv.gone", computer)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
         } else if !loading && rows.isEmpty {
@@ -612,22 +644,31 @@ struct InboxTranscriptDrawer: View {
             ShSpinner()
         } else if let d = details[e.seq] {
             VStack(alignment: .leading, spacing: 16) {
+                // A part the Inbox shortened says so under it (`diff_cut`, `input_cut`, `output_cut`); a cut part is shown as it is
+                // (a JSON input cut short is not valid JSON any more).
                 if let diff = InboxMapping.nonEmptyText(d.diff) {
-                    VStack(alignment: .leading, spacing: 8) { PageLabel(V4.node("inbox.conv.diff")); InboxDiffBlock(diff: diff) }
+                    part("inbox.conv.diff", cut: d.diffCut == true) { InboxDiffBlock(diff: diff) }
                 }
                 if let input = InboxMapping.nonEmptyText(d.input) {
-                    VStack(alignment: .leading, spacing: 8) { PageLabel(V4.node("inbox.conv.input")); InboxCodeBlock(text: InboxEntryDetail.readable(input)) }
+                    part("inbox.conv.input", cut: d.inputCut == true) { InboxCodeBlock(text: d.inputCut == true ? input : InboxEntryDetail.readable(input)) }
                 }
                 if let out = InboxMapping.nonEmptyText(d.output) {
-                    VStack(alignment: .leading, spacing: 8) { PageLabel(V4.node("inbox.conv.output")); InboxCodeBlock(text: InboxEntryDetail.readable(out)) }
+                    part("inbox.conv.output", cut: d.outputCut == true) { InboxCodeBlock(text: d.outputCut == true ? out : InboxEntryDetail.readable(out)) }
                 } else {
                     Text(V4.node("inbox.conv.nooutput")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 }
-                if d.cut == true { Text(V4.node("inbox.conv.cut")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
             }
         } else if let o = detailOutcome[e.seq] {
-            Text(V4.node(o == .refused(InboxReason.transcriptOff) ? "inbox.session.off" : "inbox.conv.unreachable", computer)).hiType(.caption)
-                .foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            let line = InboxSessionText.explained(o).map { InboxSessionText.refusal($0, computer: computer) } ?? V4.node("inbox.conv.unreachable", computer)
+            Text(InboxSessionText.shown(line)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+        }
+    }
+
+    private func part(_ label: String, cut: Bool, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            PageLabel(V4.node(label))
+            content()
+            if cut { Text(V4.node("inbox.conv.cut")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
         }
     }
 

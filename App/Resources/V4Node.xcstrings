@@ -1004,6 +1004,23 @@
         }
       }
     },
+    "inbox.conv.unknownentry" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ no longer has this entry."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上已没有这一条记录。"
+          }
+        }
+      }
+    },
     "inbox.conv.unreachable" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -1690,13 +1707,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This session has ended. The owner of %@ can allow continuing sessions from this phone in ANet Inbox."
+            "value" : "This session has ended. The owner of %@ can allow continuing sessions from this phone with: anet-inbox policy set resume true"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这个会话已结束。%@ 的所有者可以在 ANet Inbox 中允许从这台手机继续会话。"
+            "value" : "这个会话已结束。%@ 的所有者可以运行以下命令，允许从这台手机继续会话：anet-inbox policy set resume true"
           }
         }
       }
@@ -1718,19 +1735,36 @@
         }
       }
     },
+    "inbox.session.noagent" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Claude Code could not be started on %@. The session was not continued."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "无法在 %@ 上启动 Claude Code，会话未继续。"
+          }
+        }
+      }
+    },
     "inbox.session.off" : {
       "extractionState" : "manual",
       "localizations" : {
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The conversation on %@ is not shared with this phone. The owner of that computer can turn on sharing in ANet Inbox."
+            "value" : "The conversation on %@ is not shared with this phone. The owner of that computer can turn sharing on with: anet-inbox policy set transcripts compact"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 上的对话内容未共享给这台手机。该电脑的所有者可以在 ANet Inbox 中开启共享。"
+            "value" : "%@ 上的对话内容未共享给这台手机。该电脑的所有者可以运行以下命令开启共享：anet-inbox policy set transcripts compact"
           }
         }
       }
@@ -1775,13 +1809,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ does not allow continuing sessions from this phone."
+            "value" : "%@ does not allow continuing sessions from this phone. The owner of that computer can allow it with: anet-inbox policy set resume true"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%@ 不允许从这台手机继续会话。"
+            "value" : "%@ 不允许从这台手机继续会话。该电脑的所有者可以运行以下命令允许：anet-inbox policy set resume true"
           }
         }
       }
@@ -1816,6 +1850,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "给这个会话的下一条指示"
+          }
+        }
+      }
+    },
+    "inbox.session.sessionsoff" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ does not share its sessions with this phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 未向这台手机共享会话。"
           }
         }
       }
@@ -1918,6 +1969,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "%1$@ 自 %2$@ 起无法连接"
+          }
+        }
+      }
+    },
+    "inbox.session.unsupported" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not supported by this computer's ANet Inbox."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑的 ANet Inbox 不支持此功能。"
           }
         }
       }
