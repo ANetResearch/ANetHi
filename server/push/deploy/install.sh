@@ -70,6 +70,8 @@ cmd_install() {
   "$bin" check --hub-db "$HUB_DB" || die "the hub.db schema is not one this build reads; nothing was installed"
   if [ -z "$ROOT" ]; then
     getent group anet-push >/dev/null 2>&1 || run groupadd --system anet-push
+    # the event sink's own group: the hub's user joins this one, never anet-push (admin.sock)
+    getent group anet-events >/dev/null 2>&1 || run groupadd --system anet-events
     id anet-push >/dev/null 2>&1 || run useradd --system --gid anet-push --home-dir /nonexistent --no-create-home --shell /usr/sbin/nologin anet-push
   fi
   run install -d -m 0755 "$PREFIX" "$PREFIX/bin"
@@ -78,6 +80,9 @@ cmd_install() {
   run install -m 0755 "$bin" "$PREFIX/bin/anet-push.new"
   run mv -f "$PREFIX/bin/anet-push.new" "$PREFIX/bin/anet-push"
   run install -m 0644 "$HERE/anet-push.service" "$HERE/anet-push-tap.service" "$UNITS/"
+  run install -d -m 0755 "$ROOT/etc/tmpfiles.d"
+  run install -m 0644 "$HERE/anet-push.tmpfiles" "$ROOT/etc/tmpfiles.d/anet-push.conf"
+  if [ -z "$ROOT" ]; then run systemd-tmpfiles --create /etc/tmpfiles.d/anet-push.conf; fi
   if [ ! -e "$ETC/anet-push.env" ]; then run install -m 0640 "${OWN[@]}" "$HERE/anet-push.env" "$ETC/anet-push.env"
   else say "kept the existing $ETC/anet-push.env"; fi
   run install -d -m 0755 "$(dirname "$SNIPPET")"

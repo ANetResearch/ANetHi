@@ -65,15 +65,29 @@ func (s *Server) RunEvents(ctx context.Context, l *events.Listener) error {
 		s.health.events = nil
 		s.health.mu.Unlock()
 	}()
+	// Without a watcher nothing else prunes the reports; an hour is far above any watch interval.
+	go func() {
+		t := time.NewTicker(time.Minute)
+		defer t.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-t.C:
+				s.recent.prune(s.Now().Add(-time.Hour))
+			}
+		}
+	}()
 	return l.Run(ctx, func(aid string) {
-		s.recent.note(aid, s.Now())
 		has, err := s.Store.HasAID(ctx, aid)
 		if err != nil {
-			s.Log.Printf("event %s: %v", Hash(aid), err)
+			s.Log.Printf("mailbox event: device store: %v", err) // no AID, hashed or not, in the log
 			return
 		}
 		if has {
 			s.Notify(ctx, aid)
+			// noted only once the wake is queued: a failed lookup leaves the row to the watcher
+			s.recent.note(aid, s.Now())
 		}
 	})
 }

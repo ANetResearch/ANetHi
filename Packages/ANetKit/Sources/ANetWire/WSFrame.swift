@@ -43,7 +43,7 @@ public enum WSFrame {
         public let maxBytes: [Dir: Int]
         let reasons: [String]
         let frames: [Frame]
-        func frame(_ t: String, from: Dir) -> Frame? { frames.first { $0.t == t && $0.dir == from } }
+        func frame(_ t: String, from: Dir) -> Frame? { frames.first { StrictJSON.same($0.t, t) && $0.dir == from } }
     }
 
     static let noticeErrors = ["quarantine", "not_admitted", "not_witness"]
@@ -113,9 +113,9 @@ public enum WSFrame {
 
     static func checkObject(_ v: StrictJSON, _ fields: [Field], extra: [String], together: [String], _ ch: Channel) throws {
         guard v.isObject else { throw Failure.badFrame("not an object") }
-        let allowed = Set(extra + fields.map(\.name))
+        let allowed = Set((extra + fields.map(\.name)).map { Array($0.utf8) })
         for f in fields where f.required && v.member(f.name) == nil { throw Failure.badFrame("member \(f.name) missing") }
-        for n in v.memberNames where !allowed.contains(n) { throw Failure.badFrame("unknown member \(n)") }
+        for n in v.memberNames where !allowed.contains(Array(n.utf8)) { throw Failure.badFrame("unknown member \(n)") }
         for f in fields { if let m = v.member(f.name) { try checkValue(m, f.type, ch, name: f.name) } }
         if !together.isEmpty {
             let n = together.filter { v.member($0) != nil }.count
@@ -138,8 +138,8 @@ public enum WSFrame {
             guard let s = v.text, let b = B64URL.decodeStrict(s), B64URL.encode(b) == s else { throw bad("not strict unpadded base64url") }
             if size > 0 && b.count != size { throw bad("\(b.count) bytes, want \(size)") }
             if max > 0 && b.count > max { throw bad("\(b.count) bytes, at most \(max)") }
-        case .enumeration(let values): guard let s = v.text, values.contains(s) else { throw bad("not one of \(values.joined(separator: ", "))") }
-        case .reason: guard let s = v.text, ch.reasons.contains(s) else { throw bad("not a reason of channel \(ch.name)") }
+        case .enumeration(let values): guard let s = v.text, values.contains(where: { StrictJSON.same($0, s) }) else { throw bad("not one of \(values.joined(separator: ", "))") }
+        case .reason: guard let s = v.text, ch.reasons.contains(where: { StrictJSON.same($0, s) }) else { throw bad("not a reason of channel \(ch.name)") }
         case .objects(let min, let max, let fields, let together):
             guard let a = v.items else { throw bad("not an array") }
             guard a.count >= min, max == 0 || a.count <= max else { throw bad("\(a.count) items, want \(min) to \(max)") }

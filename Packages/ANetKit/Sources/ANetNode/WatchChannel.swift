@@ -70,6 +70,7 @@ public actor WatchClient {
     let dialer: WebSocketDialer
     let timing: WatchTiming
     private var running: [Int64: Task<Void, Never>] = [:]
+    private var openConns: [Int64: any WebSocketConnection] = [:]
     private var stopped = true
     /// Rows settled through a watch (tests and diagnostics).
     public private(set) var settledByWatch = 0
@@ -82,7 +83,8 @@ public actor WatchClient {
     public func stop() {
         stopped = true
         for t in running.values { t.cancel() }
-        running = [:]
+        for c in openConns.values { c.close(code: 1000) }          // ends a pending receive at once
+        running = [:]; openConns = [:]
     }
 
     /// Opens a watch for every sent row not watched yet (at most `maxWatches` at a time).
@@ -136,7 +138,9 @@ public actor WatchClient {
             if let c = try? await dialer.connect(url: url, subprotocol: WatchNodeFrame.subprotocol, headers: headers, maxMessageBytes: Self.maxFrame, timeout: timing.upgradeTimeout) { conn = c; break }
         }
         guard let c = conn else { return .fallbackNow }
-        defer { c.close(code: 1000) }
+        if stopped { c.close(code: 1000); return .open }
+        openConns[id] = c
+        defer { c.close(code: 1000); openConns[id] = nil }
         let byRid = Dictionary(items.map { (B64URL.encode($0.rid), $0) }, uniquingKeysWith: { a, _ in a })
         var open = Set(byRid.keys)
         let deadline = Date().addingTimeInterval(timing.lifetime)

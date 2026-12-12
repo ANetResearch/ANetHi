@@ -66,17 +66,18 @@ extension NodeStore {
 
 extension ANetNode {
     /// The grant effect of an accepted message, or nil. Pure: decides now, writes in `apply`.
-    func grantEffect(_ inner: SealedInner, verifiedKeys: EncKeySet?, known: Bool, now nowMS: UInt64) -> (@Sendable (NodeStore) throws -> Void)? {
+    func grantEffect(_ inner: SealedInner, kel: [SignedEvent], verifiedKeys: EncKeySet?, listed: Bool, now nowMS: UInt64) -> (@Sendable (NodeStore) throws -> Void)? {
         guard inner.grant != nil else { return nil }
         let from = inner.from, ts = inner.ts
-        // the sender's key set: the one attached and verified in step 8, else the one stored for the peer
+        // the sender's key set: the one attached and verified in step 8, else the one stored for the peer, verified against the KEL
+        // merged for this message
         var keys = verifiedKeys
         if keys == nil, let p = store.peer(from), let stored = p.keyset, let signed = try? SignedEncKeySet.unmarshal(stored) {
-            keys = try? KeySets.verify(signed, expectAID: from, kel: p.kel, now: nowMS)
+            keys = try? KeySets.verify(signed, expectAID: from, kel: kel, now: nowMS)
         }
         do {
             let (g, body) = try Grant.check(inner, keys: keys, now: nowMS)
-            guard known else { return nil }                 // grants of strangers are not held (rule 5 holders are listed peers)
+            guard listed else { return nil }                // grants are held from listed peers only (rule-5 holders)
             return { st in try st.applyGrant(from: from, grant: g, body: body, ts: ts, now: nowMS) }
         } catch {
             return { st in st.bump("grant-invalid") }

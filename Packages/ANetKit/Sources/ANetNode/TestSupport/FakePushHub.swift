@@ -85,6 +85,13 @@ public actor FakePushHub: WebSocketDialer {
         conns = conns.filter { $0.value.kind != "push" }
     }
     public var openPush: Int { conns.values.filter { $0.kind == "push" }.count }
+    /// Ends the subscription of `aid` on every connection with `sub_err` (as a KEL event does at the hub).
+    public func revoke(_ aid: String, reason: String = "unauthorized") {
+        for (id, var st) in conns where st.kind == "push" && st.aid == aid {
+            send(st.conn, #"{"t":"sub_err","aid":"\#(aid)","reason":"\#(reason)"}"#)
+            st.aid = nil; conns[id] = st
+        }
+    }
 
     public func connect(url: URL, subprotocol: String, headers: [String: String], maxMessageBytes: Int, timeout: TimeInterval) async throws -> any WebSocketConnection {
         connects += 1

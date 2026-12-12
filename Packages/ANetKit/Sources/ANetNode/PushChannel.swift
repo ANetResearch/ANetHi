@@ -87,11 +87,15 @@ extension ANetNode {
     /// Milliseconds since the newest witness notice was observed (nil: none).
     func noticeAge() -> UInt64? { store.kvInt("notice_at").map { now > $0 ? now - $0 : 0 } }
 
-    /// A large envelope announced without `env`: `POST /relay/poll {"after_id": id-1, "limit": 1}` with the 15-minute bound; only a row
-    /// with exactly that id is returned (the announced row may have gone, SR-23).
-    func pushFetchLarge(_ id: UInt64) async -> PollMsg? {
-        guard id > 0, let page = try? await pollPage(after: Int64(id - 1), limit: 1, deadline: Date().addingTimeInterval(15 * 60 + 5), timeout: 15 * 60) else { return nil }
-        return page.msgs.first { $0.id == Int64(id) }
+    /// A large envelope announced without `env`: `POST /relay/poll {"after_id": id-1, "limit": 1}` with the 15-minute bound. Only a
+    /// row with exactly that id is used; an answer without it means the row is gone (SR-23); a failed request is `failed`.
+    func pushFetchLarge(_ id: UInt64) async -> LargeFetch {
+        guard id > 0 else { return .gone }
+        do {
+            let page = try await pollPage(after: Int64(id - 1), limit: 1, deadline: Date().addingTimeInterval(15 * 60 + 5), timeout: 15 * 60)
+            if let m = page.msgs.first(where: { $0.id == Int64(id) }) { return .row(m) }
+            return .gone
+        } catch { return .failed }
     }
 
     /// One round of the long-poll fallback (3.1.8): wait up to `waitMS` for a row, then decide, hand off and ack as a drain does.
@@ -109,7 +113,7 @@ extension ANetNode {
         } catch { return -1 }
     }
 
-    func setPushLive(_ v: Bool) { pushLive = v }
+    func setPushLive(_ v: Bool) { pushGate.set(v) }
 
     /// `sub_err unauthorized` while `hello.ts` is more than 5 minutes from this clock: a clock error, not a key problem (3.1.3).
     func pushClockSkew(helloTS: UInt64) -> Bool {
@@ -135,6 +139,21 @@ extension ANetNode {
         if c > (store.kvInt(k) ?? 0) { try? store.kvSet(k, c) }
     }
 }
+
+/// Whether the push channel carries the mailbox. `close()` (leaving the foreground) clears it at once and keeps it clear until the
+/// channel starts again, whatever frames still arrive.
+public final class PushLiveGate: @unchecked Sendable {
+    private let lock = NSLock()
+    private var _live = false, closing = false
+    public init() {}
+    public var live: Bool { lock.withLock { _live } }
+    func set(_ v: Bool) { lock.withLock { if v && closing { return }; _live = v } }
+    func open() { lock.withLock { closing = false } }
+    func close() { lock.withLock { closing = true; _live = false } }
+}
+
+/// The outcome of fetching a large envelope announced without `env`.
+enum LargeFetch: Sendable { case row(PollMsg), gone, failed }
 
 public enum PushState: Sendable, Equatable { case off, connecting, live, backoff, longPoll }
 
@@ -197,15 +216,19 @@ public actor PushClient {
 
     public func start() {
         guard runner == nil else { return }
+        node.pushGate.open()
         backoffIndex = 0
         runner = Task { [weak self] in await self?.run() }
     }
 
+    /// Synchronous part of leaving the foreground: drains stop trusting the channel at once (security review F4).
+    public nonisolated func markClosing() { node.pushGate.close() }
+
     public func stop() async {
+        markClosing()
         runner?.cancel(); runner = nil
         conn?.close(code: 1000); conn = nil
         state = .off
-        await node.setPushLive(false)
     }
 
     // MARK: loop
@@ -263,9 +286,19 @@ public actor PushClient {
 
     // MARK: one connection
 
-    enum Ev: Sendable { case msg(WSMessage), closed(WSError), tick, fetched(UInt64, PollMsgBox?), pong, pingFailed }
+    enum Ev: Sendable { case msg(WSMessage), closed(WSError), tick, fetched(UInt64, LargeFetch), pong, pingFailed }
 
-    struct PollMsgBox: @unchecked Sendable { let msg: PollMsg }
+    private var evSink: AsyncStream<Ev>.Continuation?
+    private var fetchTask: Task<Void, Never>?
+
+    /// Large envelopes are fetched one at a time (a hub can announce 100 per frame).
+    private func startNextFetch() {
+        guard !s.fetching, !s.largeQueue.isEmpty, let sink = evSink else { return }
+        let id = s.largeQueue.removeFirst()
+        s.fetching = true
+        let n = node
+        fetchTask = Task { let r = await n.pushFetchLarge(id); sink.yield(.fetched(id, r)) }
+    }
 
     /// The state of the current connection (reset by `connectOnce`).
     private struct Session {
@@ -288,6 +321,8 @@ public actor PushClient {
         var maxSeen: UInt64 = 0
         var lastRedo = Date()
         var lastNoticeCheck = Date.distantPast
+        var largeQueue: [UInt64] = []
+        var fetching = false
         var liveFor: TimeInterval { liveSince.map { Date().timeIntervalSince($0) } ?? 0 }
     }
     private var s = Session()
@@ -351,7 +386,8 @@ public actor PushClient {
         let tick = timing.tick
         let ticker = Task { while !Task.isCancelled { try? await Task.sleep(nanoseconds: UInt64(tick * 1e9)); sink.yield(.tick) } }
         var helpers: [Task<Void, Never>] = []
-        defer { receiver.cancel(); ticker.cancel(); helpers.forEach { $0.cancel() }; sink.finish() }
+        evSink = sink
+        defer { receiver.cancel(); ticker.cancel(); helpers.forEach { $0.cancel() }; fetchTask?.cancel(); fetchTask = nil; evSink = nil; sink.finish() }
 
         guard let (aid, pinned) = await node.pushTarget() else { return .ended(retryAfter: nil, liveFor: 0) }
         s = Session()
@@ -388,15 +424,21 @@ public actor PushClient {
             case .closed:
                 // a 4503 without a preceding bye is a bye without retry_after (rev 5): the backoff applies either way
                 return .ended(retryAfter: s.sawBye ? s.byeRetry : nil, liveFor: s.liveFor)
-            case .fetched(let id, let box):
-                s.inflight.remove(id)
-                if let m = box?.msg, m.id == Int64(id) {
-                    s.inflight.insert(id)
+            case .fetched(let id, let result):
+                s.fetching = false
+                switch result {
+                case .row(let m):
                     let r = await node.pushAccept([m])
                     guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                     cont.yield(.mail(1))
+                case .gone:
+                    s.inflight.remove(id)                    // acked or expired meanwhile: nothing to decide
+                    await advanceCursor()
+                case .failed:
+                    // keep it: deferred rows leave the window and come back with the next redo (review F5)
+                    guard await take(([], [id]), c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                 }
-                await advanceCursor()
+                startNextFetch()
             case .msg(.binary):
                 c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor)
             case .msg(.text(let bytes)):
@@ -411,7 +453,7 @@ public actor PushClient {
                         // SR-1: never sign for a hub this node did not pin
                         await node.pushHelloMismatch()
                         c.close(code: 4400)
-                        return .ended(retryAfter: nil, liveFor: 0)
+                        return .failedUpgrade(retryAfter: nil)          // counts on the endpoint ladder
                     }
                     s.hello = (ts, nonce)
                     guard await sendSub(c) else { return .ended(retryAfter: nil, liveFor: 0) }
@@ -422,7 +464,7 @@ public actor PushClient {
                     c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor)
                 case .subOK(let a, _, let notice, _):
                     guard a == aid else { c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor) }
-                    s.liveSince = s.liveSince ?? Date(); s.subRetried = false; subscriptions += 1
+                    s.liveSince = s.liveSince ?? Date(); subscriptions += 1
                     state = .live
                     await node.setPushLive(true)
                     if let n = notice { await node.pushNotice(n) }
@@ -433,14 +475,16 @@ public actor PushClient {
                 case .subErr(let a, let reason, let ra):
                     guard a == aid else { continue }
                     lastRefusal = reason
+                    let wasSubscribed = s.liveSince != nil
                     await node.setPushLive(false)
                     let retry = ra.map { TimeInterval($0) }
                     if reason == "unknown_aid" { await node.pushLostRegistration(); return .ended(retryAfter: retry, liveFor: s.liveFor) }
                     if reason == "unauthorized", let h = s.hello, await node.pushClockSkew(helloTS: h.ts) {
                         return .ended(retryAfter: max(retry ?? 0, 60), liveFor: s.liveFor)    // a clock error: do not retry faster
                     }
-                    if !s.subRetried {
-                        // one new sub at once, signed with the current key and a time above every one used (rev 5)
+                    if reason == "unauthorized", wasSubscribed, !s.subRetried {
+                        // a subscription ended by a key event: one new sub at once on this connection, signed with the current key and a
+                        // time above every one used (3.1.3 rev 5); anything else, and a second refusal, backs off
                         s.subRetried = true
                         guard await sendSub(c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                         continue
@@ -453,11 +497,9 @@ public actor PushClient {
                         s.maxSeen = max(s.maxSeen, it.id)
                         s.inflight.insert(it.id)
                         if let env = it.env { inline.append(PollMsg(id: Int64(clamping: it.id), envelope: env, acceptedAt: it.at)) }
-                        else {
-                            let n = node, id = it.id
-                            helpers.append(Task { let m = await n.pushFetchLarge(id); sink.yield(.fetched(id, m.map { PollMsgBox(msg: $0) })) })
-                        }
+                        else if !s.largeQueue.contains(it.id) { s.largeQueue.append(it.id) }
                     }
+                    startNextFetch()
                     if !inline.isEmpty {
                         let r = await node.pushAccept(inline)
                         guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }

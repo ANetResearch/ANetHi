@@ -73,23 +73,48 @@ import Testing
         #expect(await r.push.nodeCloses.contains(4400))
     }
 
-    @Test func oneImmediateResubAfterSubErrThenBackoff() async throws {
+    @Test func oneImmediateResubOnlyAfterASubscriptionEndsThenBackoff() async throws {
         let r = try await Self.rig()
-        await r.push.refuseNextSubs(["unauthorized"])
         let pc = PushClient(node: r.b.node, dialer: r.push, timing: Self.fast)
         await pc.start()
         #expect(await Self.until { await pc.state == .live })
-        #expect(await r.push.connects == 1)                                  // the second sub went on the same connection
+        // a key event ends the subscription: one new sub at once, on the same connection, at a later time
+        await r.push.revoke(r.bAID)
+        #expect(await Self.until { await r.push.acceptedSubs == 2 })
+        #expect(await r.push.connects == 1)
         let ts = await r.push.subTimes
         #expect(ts.count == 2 && ts[1] > ts[0])
+        // the allowance is once per connection: a second end backs off and reconnects
+        await r.push.revoke(r.bAID)
+        #expect(await Self.until { await r.push.acceptedSubs == 3 })
+        #expect(await r.push.connects == 2)
         await pc.stop()
-        // two refusals in a row: reconnect with backoff, not a third sub on that connection
-        await r.push.refuseNextSubs(["unauthorized", "unauthorized"])
+        // a refusal of a sub that never succeeded is not answered with an immediate re-sub
+        await r.push.refuseNextSubs(["unauthorized"])
         let pc2 = PushClient(node: r.b.node, dialer: r.push, timing: Self.fast)
         await pc2.start()
         #expect(await Self.until { await pc2.state == .live })
-        #expect(await r.push.connects == 3)
+        #expect(await r.push.connects == 4)
         await pc2.stop()
+    }
+
+    @Test func onlyForegroundDrainsTrustThePushChannel() async throws {
+        let r = try await Self.rig()
+        let pc = PushClient(node: r.b.node, dialer: r.push, timing: Self.fast)
+        await pc.start()
+        #expect(await Self.until { await pc.state == .live })
+        var start = await r.hub.log.count
+        _ = await drain(r.b.node, .refresh)                                 // a background drain polls although push is live
+        #expect(await r.hub.log.dropFirst(start).contains { $0.hasSuffix("/relay/poll") })
+        start = await r.hub.log.count
+        _ = await drain(r.b.node, .foreground)
+        #expect(await r.hub.log.dropFirst(start).contains { $0.hasSuffix("/relay/poll") } == false)
+        pc.markClosing()                                                     // leaving the foreground: cleared at once
+        #expect(await r.b.node.pushLive == false)
+        start = await r.hub.log.count
+        _ = await drain(r.b.node, .foreground)
+        #expect(await r.hub.log.dropFirst(start).contains { $0.hasSuffix("/relay/poll") })
+        await pc.stop()
     }
 
     @Test func largeEnvelopesAreFetchedByPollWithTheAnnouncedID() async throws {
@@ -215,6 +240,33 @@ import Testing
         let homes = await r.hub.homeHeaders
         #expect(homes.count >= 3 && homes[0] == nil && homes[1] == standby && homes[2] == nil, "\(homes)")
         #expect(try st.db.scalar("SELECT COUNT(*) FROM outbox_ver WHERE via_hub=?", [.text(standby)]) == 1)
+    }
+
+    @Test func peercredFromAnUnlistedSenderIsRefusedAsAStrangersMessage() async throws {
+        let r = try await Self.rig()
+        try await r.b.node.removePeer(aid: r.aAID)                          // B does not list A
+        let now = SystemNodeClock().nowMS()
+        try r.a.node.store.enqueue(ix: "pc-x", to: r.bAID, mid: [UInt8](repeating: 8, count: 16), type: MessageType.peerCred, body: [], now: now)
+        _ = await drain(r.a.node)
+        let rb = await drain(r.b.node)
+        #expect(rb.acked == 1, "\(rb)")
+        #expect(try r.b.node.store.db.scalar("SELECT COUNT(*) FROM replay") == 0)          // no replay row, no effect
+        #expect(r.b.node.store.peerGrant(r.aAID) == nil)
+        _ = await drain(r.a.node)
+        let row = try r.a.node.store.db.query("SELECT state, last_error FROM outbox WHERE ix='pc-x'").first
+        #expect(row?.text(0) == "refused" && row?.optText(1) == NoteReason.notAccepting, "\(String(describing: row?.text(0))) \(String(describing: row?.optText(1)))")
+    }
+
+    @Test func statusQueriesAreGroupedByTheHubThatQueuedTheVersion() async throws {
+        let r = try await Self.rig()
+        _ = try await r.a.node.submit(taskID: "v1", to: r.bAID, text: "versions")
+        let st = r.a.node.store
+        let id = try #require(try st.db.query("SELECT id, ack_key FROM outbox WHERE state='sent'").first)
+        try st.db.exec("INSERT INTO outbox_ver(outbox_id, ack_key, rid, via_hub) VALUES(?,?,?,?)", [.int(id.int(0)), .blob(id.blob(1)), .blob([UInt8](repeating: 4, count: 16)), .text(r.aAID)])
+        let start = await r.hub.log.count
+        var rep = DrainSummary()
+        await r.a.node.checkDeliveries(deadline: Date().addingTimeInterval(30), report: &rep)
+        #expect(await r.hub.log.dropFirst(start).filter { $0.hasSuffix("/relay/status") }.count == 2)
     }
 
     @Test func peercredMessagesAreAcknowledgedAndIgnored() async throws {

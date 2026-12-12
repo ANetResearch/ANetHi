@@ -15,7 +15,10 @@ export HUB_PORT="${HUB_PORT:-18188}"
 export ANET_RIG_SCRIPT="$ROOT/scripts/anet-rig.sh"
 export ANET_RIG_HUB_URL="http://127.0.0.1:$HUB_PORT"
 # The hub's mailbox event sink (connectivity v2 3.1.9); anet-push binds this socket in the test.
-export ANET_RIG_EVENTS="$ANET_RIG_DIR/events.sock"
+# The event socket gets a directory of its own that only this user may write (events.Listen refuses
+# any other, security review F1/F2).
+mkdir -p "$ANET_RIG_DIR/events" && chmod 0700 "$ANET_RIG_DIR/events"
+export ANET_RIG_EVENTS="$ANET_RIG_DIR/events/events.sock"
 export ANET_RIG_HUB_ARGS="--mailbox-events unix://$ANET_RIG_EVENTS"
 BIN="$ANET_RIG_DIR/anet-push"
 mkdir -p "$ANET_RIG_DIR"

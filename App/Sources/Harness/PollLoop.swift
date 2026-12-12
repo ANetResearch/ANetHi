@@ -6,6 +6,8 @@ import HiCore
 /// grace period begins); background wakes keep the drain by `POST /relay/poll` unchanged.
 nonisolated protocol ForegroundChannel: AnyObject, Sendable {
     func open() async
+    /// Synchronous: the node stops trusting the channel at once (a background drain must poll), before `close` completes.
+    func markClosing()
     func close() async
     /// Rings when pushed mail was decided or acked, and when the channel goes up or down.
     var doorbell: AsyncStream<Void> { get }
@@ -58,7 +60,7 @@ actor PollLoop {
         task?.cancel(); task = nil
         bellTask?.cancel(); bellTask = nil
         ring()
-        if let ch = channel { Task { await ch.close() } }
+        if let ch = channel { ch.markClosing(); Task { await ch.close() } }
     }
 
     private func ring() {

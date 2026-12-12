@@ -45,8 +45,10 @@ public actor ANetNode {
     var inboxWakes: [String: UInt64] = [:]
     /// Strictly increasing request times towards the push relay (a signed time is accepted once there).
     nonisolated let pushClock = MonoClock()
-    /// The hub's push channel carries this identity (`PushClient` set it after `sub_ok`): foreground drains skip the HTTP poll.
-    var pushLive = false
+    /// The hub's push channel carries this identity (`PushClient` sets it after `sub_ok`): foreground drains skip the HTTP poll.
+    /// Lock-protected so that leaving the foreground clears it synchronously (`PushClient.markClosing`).
+    nonisolated let pushGate = PushLiveGate()
+    var pushLive: Bool { pushGate.live }
 
     public nonisolated let events: AsyncStream<NodeEvent>
     let eventCont: AsyncStream<NodeEvent>.Continuation

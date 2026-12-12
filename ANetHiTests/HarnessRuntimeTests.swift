@@ -333,6 +333,9 @@ private struct Rig {
         let isLive = true
         init() { (doorbell, bell) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1)) }
         func open() async { lock.withLock { _opened += 1 } }
+        private var _marked = 0
+        var marked: Int { lock.withLock { _marked } }
+        func markClosing() { lock.withLock { _marked += 1 } }
         func close() async { lock.withLock { _closed += 1 } }
     }
 
@@ -353,6 +356,7 @@ private struct Rig {
         ch.bell.yield()
         #expect(await Self.eventually { await loop.ticks == 2 })
         await loop.stop()
+        #expect(ch.marked == 1)                                          // synchronous, before the close completes
         #expect(await Self.eventually { ch.closed == 1 })
     }
 

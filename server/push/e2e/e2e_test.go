@@ -399,7 +399,7 @@ func TestWakeThroughEventSink(t *testing.T) {
 	}
 	// A second relay may not take the socket from a live one.
 	if out, err := exec.Command(binary, "serve", "-apns-dry-run", "-listen", freePort(t), "-data-dir", t.TempDir(),
-		"-mailbox-events", "unix://"+events).CombinedOutput(); err == nil || !strings.Contains(string(out), "listens") {
+		"-mailbox-events", "unix://"+events).CombinedOutput(); err == nil || !strings.Contains(string(out), "holds the mailbox event socket") {
 		t.Errorf("a second relay started on the live socket: %v %s", err, out)
 	}
 

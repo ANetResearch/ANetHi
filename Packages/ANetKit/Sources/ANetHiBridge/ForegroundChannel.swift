@@ -45,6 +45,12 @@ public final class NodeForegroundChannel: @unchecked Sendable {
         lock.withLock { refresher?.cancel(); refresher = t }
     }
 
+    /// Synchronous part of leaving the foreground: the node stops trusting the push channel at once.
+    public func markClosing() {
+        lock.withLock { liveFlag = false }
+        push.markClosing()
+    }
+
     public func close() async {
         lock.withLock { refresher?.cancel(); refresher = nil; liveFlag = false }
         await watch.stop()

@@ -23,6 +23,8 @@ StateDirectory=anet-push
 StateDirectoryMode=0700
 RuntimeDirectory=anet-push
 RuntimeDirectoryMode=0750
+# The mailbox event socket, if enabled, lives in /run/anet-push-events (tmpfiles, group anet-events,
+# setgid), never next to admin.sock: the hub joins anet-events, not anet-push.
 # The .p8 stays root:root 0600 on disk; systemd hands the service a private copy in memory.
 LoadCredential=apns.p8:/etc/anet-push/AuthKey.p8
 UMask=0077
@@ -30,7 +32,7 @@ LimitNOFILE=4096
 
 NoNewPrivileges=yes
 ProtectSystem=strict
-ReadWritePaths=/var/lib/anet-push
+ReadWritePaths=/var/lib/anet-push -/run/anet-push-events
 ProtectHome=yes
 PrivateTmp=yes
 PrivateDevices=yes

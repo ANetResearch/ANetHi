@@ -46,10 +46,14 @@ public indirect enum StrictJSON: Equatable, Sendable {
 
     // MARK: accessors
 
+    /// Names are compared by their UTF-8 bytes, as Go compares strings (Swift `==` is canonical equivalence).
     public func member(_ name: String) -> StrictJSON? {
         guard case .object(let m) = self else { return nil }
-        return m.first { $0.0 == name }?.1
+        return m.first { $0.0.utf8.elementsEqual(name.utf8) }?.1
     }
+
+    /// Byte equality of two strings.
+    public static func same(_ a: String, _ b: String) -> Bool { a.utf8.elementsEqual(b.utf8) }
     public var memberNames: [String] { if case .object(let m) = self { return m.map(\.0) }; return [] }
     public var text: String? { if case .string(let s) = self { return s }; return nil }
     public var items: [StrictJSON]? { if case .array(let a) = self { return a }; return nil }
@@ -187,15 +191,14 @@ public indirect enum StrictJSON: Equatable, Sendable {
         mutating func object(depth: Int) throws -> StrictJSON {
             i += 1
             var m: [(String, StrictJSON)] = []
-            var names = Set<String>()
+            var names = Set<[UInt8]>()
             ws()
             if i < b.count, b[i] == UInt8(ascii: "}") { i += 1; return .object(m) }
             while true {
                 ws()
                 guard i < b.count, b[i] == UInt8(ascii: "\"") else { throw err("member name is not a string") }
                 let k = try string()
-                guard !names.contains(k) else { throw err("duplicate member \"\(k)\"") }
-                names.insert(k)
+                guard names.insert(Array(k.utf8)).inserted else { throw err("duplicate member \"\(k)\"") }
                 ws()
                 guard i < b.count, b[i] == UInt8(ascii: ":") else { throw err("missing colon") }
                 i += 1

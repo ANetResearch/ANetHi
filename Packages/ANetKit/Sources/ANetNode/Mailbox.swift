@@ -147,13 +147,15 @@ extension ANetNode {
             var after: Int64 = 0
             var polls = 0
             var seen = Set<Int64>()
-            if pushLive {
-                // The push channel delivers this mailbox (connectivity v2 7.3): decide what is stored locally, poll nothing.
+            // The push channel delivers this mailbox (connectivity v2 7.3), and only for a foreground drain: every other drain polls.
+            let viaPush = pushLive && reason == .foreground
+            if viaPush {
+                // decide what is stored locally, poll nothing
                 processFetched(seen: &seen, report: &report, deadline: deadline)
                 await handoffPending(&report)
                 try await ackReady(&report, deadline: deadline)
             }
-            while !pushLive {
+            while !viaPush {
                 if deadline.timeIntervalSinceNow < 4 { report.finishedCleanly = false; break }
                 polls += 1
                 if polls % 5 == 0 { after = 0 }

@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -124,6 +125,7 @@ func serve(args []string) error {
 	watchEvery := fs.Duration("watch-interval", time.Second, "how often the hub mailbox is read (15s by default when -mailbox-events is set: the watcher then reconciles)")
 	eventsURL := fs.String("mailbox-events", "", "the hub's mailbox event sink to listen on, unix:///<path> (the value of anet-hub --mailbox-events); empty: off")
 	eventsMode := fs.String("mailbox-events-mode", "0660", "file mode of the event socket (octal); the hub's user needs write permission")
+	eventsGroup := fs.String("mailbox-events-group", "", "the group the event socket must have (the sink's own group, given to the hub; set by the directory's setgid bit, deploy/anet-push.tmpfiles); empty: not checked")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -144,6 +146,10 @@ func serve(args []string) error {
 			return errors.New("-mailbox-events-mode is an octal file mode with owner write, such as 0660")
 		}
 		eventsPath, eventsFileMode = p, os.FileMode(m)
+		// The hub may write the event socket; it must not reach the admin socket (review F2).
+		if *adminSock != "" && filepath.Dir(filepath.Clean(*adminSock)) == filepath.Dir(p) {
+			return errors.New("-mailbox-events needs a directory of its own, apart from -admin-socket")
+		}
 		if !watchSet {
 			*watchEvery = 15 * time.Second
 		}
@@ -213,6 +219,17 @@ func serve(args []string) error {
 		l, err := events.Listen(eventsPath, eventsFileMode)
 		if err != nil {
 			return fmt.Errorf("mailbox event socket: %w", err)
+		}
+		if *eventsGroup != "" {
+			g, err := user.LookupGroup(*eventsGroup)
+			if err != nil {
+				l.Close()
+				return fmt.Errorf("-mailbox-events-group: %w", err)
+			}
+			if gid, err := l.Gid(); err != nil || strconv.Itoa(gid) != g.Gid {
+				l.Close()
+				return fmt.Errorf("the mailbox event socket's group is not %s: create its directory with that group and the setgid bit (deploy/anet-push.tmpfiles)", *eventsGroup)
+			}
 		}
 		go func() {
 			if err := srv.RunEvents(ctx, l); err != nil {

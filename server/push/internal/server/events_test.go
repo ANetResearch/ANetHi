@@ -5,6 +5,7 @@ import (
 	"net"
 	"net/http"
 	"net/http/httptest"
+	"os"
 	"path/filepath"
 	"testing"
 	"time"
@@ -27,7 +28,9 @@ func hubSend(t *testing.T, path string, msg string) {
 
 func startEvents(t *testing.T, r *rig) (string, context.CancelFunc) {
 	t.Helper()
-	path := filepath.Join(t.TempDir(), "events.sock")
+	dir := t.TempDir()
+	os.Chmod(dir, 0o700) // events.Listen needs a directory only this user may write
+	path := filepath.Join(dir, "events.sock")
 	l, err := events.Listen(path, 0o600)
 	if err != nil {
 		t.Fatal(err)

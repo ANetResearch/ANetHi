@@ -217,13 +217,19 @@ Recommendation: ship v1 now; propose v2; when v2 lands keep the watcher as the r
 
 Status (2026-12-12, connectivity v2 phase K1): v2 landed in ANetHub (H1, `--mailbox-events unix:///path`). The hub sends one datagram
 of exactly `{"aid":"<AID>"}` per enqueue, non-blocking, and never creates the socket: the listener owns it. anet-push takes it with
-`-mailbox-events unix:///run/anet-push/events.sock` (socket mode `-mailbox-events-mode`, default 0660; the hub unit needs
-`SupplementaryGroups=anet-push`). Behaviour as built (`internal/events`, `internal/server/events.go`):
+`-mailbox-events unix:///run/anet-push-events/events.sock` (socket mode `-mailbox-events-mode`, default 0660). The socket has a
+directory and a group of its own: `/run/anet-push-events`, group `anet-events`, setgid (`deploy/anet-push.tmpfiles`), so the hub
+unit gets `SupplementaryGroups=anet-events` and never `anet-push`, whose group opens the unauthenticated `admin.sock` in
+`/run/anet-push` (security review F2); `-mailbox-events-group anet-events` makes the relay check the socket's group at start, and a
+socket directory shared with `-admin-socket`, not owned by the relay's user or writable by anyone else is refused. Behaviour as
+built (`internal/events`, `internal/server/events.go`):
 
 - A datagram that is not exactly that form, or names an AID without a registered device, is counted and ignored
   (`/push/healthz` `events.taken` and `events.refused`); nothing in it reaches a log line.
-- A stale socket file is replaced at start; a socket another process still listens on is refused, so a second relay cannot take over
-  the wake path; a regular file at the path is never removed.
+- A socket file at the path is replaced only when it is the relay user's own and refuses connections (left by a crash). A socket
+  another process holds, of another type, not writable by the relay or owned by another user, and any regular file, is refused
+  (security review F1); an exclusive lock on `<path>.lock` keeps a second relay from starting, and on exit the relay removes the
+  socket only if it is still the file it bound.
 - The watcher stays as reconciliation (default interval 15 s while the sink is set): it skips an AID the sink woke since the start of
   its previous step, so a datagram that arrived is not answered twice, and a row whose datagram was lost is still found.
 - Verified by running: `server/push/e2e` `TestWakeThroughEventSink` against a hub built from ANetHub main with the sink, two anet

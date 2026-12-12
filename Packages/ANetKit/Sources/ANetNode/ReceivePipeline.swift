@@ -105,7 +105,12 @@ extension ANetNode {
         let mid = inner.mid, exp = inner.exp, ix = inner.ix, bodyBytes = inner.body, ts = inner.ts, type = inner.type
         let mergedBytes = (try? KELCodec.marshal(merged)) ?? []
         let known = peer != nil
-        let grantFx = grantEffect(inner, verifiedKeys: verifiedSet, known: known, now: nowMS)
+        // A listed peer: on this identity's owner, trust or allow list and not refused (rule-5 holders, 4.2.3-4.2.4)
+        let listed: Bool = {
+            guard let p = peer, p.pairing != .refused else { return false }
+            return InboundPolicy.decide(role: p.role, policy: policy) == .accept
+        }()
+        let grantFx = grantEffect(inner, kel: merged, verifiedKeys: verifiedSet, listed: listed, now: nowMS)
         var common: [@Sendable (NodeStore) throws -> Void] = [
             { st in try st.db.exec("INSERT OR IGNORE INTO replay(from_aid,mid,exp) VALUES(?,?,?)", [.text(from), .blob(mid), .u(exp)]) },
             { st in
@@ -132,6 +137,12 @@ extension ANetNode {
 
         switch inner.type {
         case MessageType.peerCred:
+            // Sent only to holders in gate state yes, which are listed peers (4.2.3, N-14): anyone else is answered as an unknown
+            // sender's message would be, with no replay row and no effect (security review F3).
+            guard listed else {
+                if case .refuse(let note) = InboundPolicy.decide(role: peer?.role, policy: policy) { return refuse(note, "peercred-not-listed") }
+                return refuse(NoteReason.notAccepting, "peercred-not-listed")
+            }
             var v = RxVerdict(cls: .accepted, token: .processed, reason: "peercred", ack: ack, opened: true)
             v.effects = common
             return v

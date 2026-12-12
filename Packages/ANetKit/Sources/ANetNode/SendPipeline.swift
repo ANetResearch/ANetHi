@@ -183,7 +183,8 @@ extension ANetNode {
                     }
                     return hint
                 }
-                report.errors.append("send:home_unreachable" + (next.map { "->" + String($0.prefix(12)) } ?? ""))
+                _ = next
+                report.errors.append("send:home_unreachable")
                 return
             default:
                 // 5xx, 502 home_unreachable and anything unknown: same bytes after a backoff
@@ -207,14 +208,23 @@ extension ANetNode {
 
     func checkDeliveries(deadline: Date, report: inout DrainSummary) async {
         guard let hub else { return }
-        let rows = (try? store.db.query("""
-            SELECT v.id, v.ack_key, v.rid, o.id, o.ix, o.kind, o.to_aid, o.created_at FROM outbox_ver v JOIN outbox o ON o.id=v.outbox_id
+        let all = (try? store.db.query("""
+            SELECT v.id, v.ack_key, v.rid, o.id, o.ix, o.kind, o.to_aid, o.created_at, v.via_hub FROM outbox_ver v JOIN outbox o ON o.id=v.outbox_id
             WHERE o.state='sent' AND v.rid IS NOT NULL ORDER BY v.id LIMIT 64
             """)) ?? []
+        // One request per hub that queued the versions: every item of a request names the same via_hub, or none (DLV-W-16)
+        var groups: [String?: [Row]] = [:], order: [String?] = []
+        for r in all { let v = r.optText(8); if groups[v] == nil { order.append(v) }; groups[v, default: []].append(r) }
+        for via in order { await checkDeliveries(groups[via] ?? [], via: via, hub: hub, deadline: deadline, report: &report) }
+    }
+
+    private func checkDeliveries(_ rows: [Row], via: String?, hub: HubClient, deadline: Date, report: inout DrainSummary) async {
         guard !rows.isEmpty, deadline.timeIntervalSinceNow > 4 else { return }
         let items: [[String: Any]] = rows.compactMap { r in
             guard let key = AckKey(r.blob(1)) else { return nil }
-            return ["rid": B64URL.encode(r.blob(2)), "handle": B64URL.encode(key.handle)]
+            var m: [String: Any] = ["rid": B64URL.encode(r.blob(2)), "handle": B64URL.encode(key.handle)]
+            if let via { m["via_hub"] = via }
+            return m
         }
         guard items.count == rows.count else { return }
         do {
