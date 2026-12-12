@@ -1,3 +1,4 @@
+import struct ANetLocalClient.PairingOffer      // ANet Local's pairing code (phase 4.3); scoped: the package has its own `MemoryItem`
 import HiCore
 import HiDesign
 import Observation
@@ -165,9 +166,15 @@ struct PairDrawer: View {
     @State private var watching: Task<Void, Never>?
     @State private var inboxText: InboxPairText?
     @State private var inboxError: String?
+    /// ANet Local on the owner's computer (`anet-local://pair?…`), with the Inbox that joins with the same code (phase 4.3).
+    @State private var localOffer: PairingOffer?
+    @State private var localError: String?
+    @State private var localResult: (computer: String, inbox: String, why: LocalPairingFlow.NotJoined)?
+    /// The invite step was opened to pair an Inbox with its own text (after it did not join with the computer).
+    @State private var inboxHint = false
     @FocusState private var focused: Bool
 
-    enum Step { case invite, scan, confirm, waiting, inbox }
+    enum Step { case invite, scan, confirm, waiting, inbox, local, localDone }
     private static var swap: AnyTransition { .blurFade(blur: Motion.td.blur2, dy: Motion.td.d4) }
 
     init(session: NoteSession) {
@@ -176,6 +183,17 @@ struct PairDrawer: View {
         if ["pair-drawer", "pair-error-shake", "inbox-pair"].contains(DebugScenes.launch.scene) { V4NodeScenes.ensureFakeNode() }
         if DebugScenes.launch.scene == "inbox-pair", let p = try? InboxPairText.parse(InboxScenes.pairText) {
             _text = State(initialValue: InboxScenes.pairText); _inboxText = State(initialValue: p); _step = State(initialValue: .inbox)
+        }
+        if let scene = DebugScenes.launch.scene, scene.hasPrefix("local-pair"), let o = try? PairingOffer(uri: LocalPairScenes.uri(inbox: scene != "local-pair-old")) {
+            V4NodeScenes.ensureFakeNode()
+            _text = State(initialValue: LocalPairScenes.uri(inbox: scene != "local-pair-old")); _localOffer = State(initialValue: o)
+            _step = State(initialValue: .local)
+            if scene == "local-pair-notjoined", let i = o.inbox {
+                _localResult = State(initialValue: (LocalPairing.computerName(o), i.name, .notMember)); _step = State(initialValue: .localDone)
+            }
+            if scene == "local-pair-hint" {                  // after "Pair the Inbox": the invite step with the hint
+                _text = State(initialValue: ""); _localOffer = State(initialValue: nil); _inboxHint = State(initialValue: true); _step = State(initialValue: .invite)
+            }
         }
         if DebugScenes.launch.scene == "pair-error-shake" { _text = State(initialValue: "anethi://pair?v=1&aid=x&chk=bad"); _invalid = State(initialValue: true) }
         #endif
@@ -192,6 +210,8 @@ struct PairDrawer: View {
                 case .confirm: confirmStep.transition(Self.swap)
                 case .waiting: waitingStep.transition(Self.swap)
                 case .inbox: inboxStep.transition(Self.swap)
+                case .local: localStep.transition(Self.swap)
+                case .localDone: localDoneStep.transition(Self.swap)
                 }
             }
         }
@@ -221,6 +241,9 @@ struct PairDrawer: View {
         VStack(spacing: 0) {
             ShDrawerHeader { ShDrawerTitle(V4.node("pair.title")); ShDrawerDescription(V4.node("pair.desc")) }
             VStack(alignment: .leading, spacing: 12) {
+                if inboxHint {
+                    Text(V4.node("local.inbox.hint")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                }
                 ShInput(V4.node("pair.paste"), text: $text, invalid: invalid, focus: $focused)
                     .textInputAutocapitalization(.never).autocorrectionDisabled().keyboardType(.URL)
                     .onChange(of: text) { _, _ in invalid = false }
@@ -257,6 +280,14 @@ struct PairDrawer: View {
 
     private func read() {
         let raw = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if raw.lowercased().hasPrefix(PairingOffer.scheme + ":") {
+            // ANet Local's pairing code; from 0.3.2 it may also name the computer's ANet Inbox.
+            guard let o = try? PairingOffer(uri: raw) else { invalid = true; Haptics.error(); return }
+            localOffer = o; localError = nil; invalid = false
+            focused = false
+            go(.local)
+            return
+        }
         if InboxPairText.matches(raw) {
             guard let p = try? InboxPairText.parse(raw) else { invalid = true; Haptics.error(); return }
             inboxText = p; invalid = false; inboxError = nil
@@ -268,6 +299,114 @@ struct PairDrawer: View {
         invite = inv; invalid = false
         focused = false
         go(.confirm)
+    }
+
+    // MARK: 2c. ANet Local on the owner's computer, and its Inbox with the same code (phase 4.3)
+
+    private var localStep: some View {
+        let o = localOffer
+        let computer = o.map(LocalPairing.computerName) ?? ""
+        let inbox = o?.inbox
+        return VStack(spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(V4.node("local.pair.title", computer))
+                ShDrawerDescription(V4.node(inbox == nil ? "local.pair.desc" : "local.pair.desc.inbox"))
+            }
+            ScrollView {
+                VStack(alignment: .leading, spacing: 20) {
+                    if let o {
+                        ShField(V4.node("local.pair.computer")) {
+                            HiTextStack(.callout, above: .caption) {
+                                Text(computer).hiType(.callout, script: .of(computer)).foregroundStyle(Color.sh.foreground)
+                                let place = LocalPairing.computerPlace(o)
+                                if !place.isEmpty { Text(place).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
+                            }
+                        }
+                        if let inbox {
+                            ShField(V4.node("local.pair.inbox")) {
+                                HiTextStack(.callout, above: .caption) {
+                                    Text(inbox.name).hiType(.callout, script: .of(inbox.name)).foregroundStyle(Color.sh.foreground)
+                                    Text(V4.node("local.pair.inbox.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                                        .fixedSize(horizontal: false, vertical: true)
+                                }
+                            }
+                        }
+                        let until = V4.node("inbox.pair.expires", PageFormat.time(o.expiresAt))
+                        Text(until).hiType(.caption, script: .of(until)).foregroundStyle(Color.sh.mutedForeground)
+                        if inbox != nil {
+                            Text(V4.node("inbox.pair.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                    if let localError { ShFieldError(localError) }
+                }
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            ShDrawerFooter {
+                ShButton(V4.menu("pair"), variant: .default, loading: busy, fill: true) { confirmLocal() }
+                ShButton(V4.node("pair.back"), variant: .ghost, fill: true) { go(.invite) }.disabled(busy)
+            }
+        }
+    }
+
+    private func confirmLocal() {
+        guard let o = localOffer, !busy else { return }
+        busy = true; localError = nil
+        Task {
+            let out = await LocalPairing.flow().run(o)
+            busy = false
+            switch out {
+            case .failed(let f):
+                Haptics.error()
+                localError = V4.node(f.rawValue)
+            case .paired(let computer, let inbox):
+                session.hub?.reload()
+                switch inbox {
+                case .none:
+                    Haptics.success()
+                    PresenceWiring.toast(V4.node("local.pair.done", computer))
+                    session.menu.drawer = nil
+                case .adopted:
+                    Haptics.success()
+                    PresenceWiring.toast(V4.node("local.pair.done.inbox", computer))
+                    session.menu.drawer = nil
+                case .notJoined(let name, let why):
+                    localResult = (computer, name, why)
+                    go(.localDone)
+                }
+            }
+        }
+    }
+
+    /// The computer is paired; its Inbox did not join. The way to add it: the Inbox's own pairing text (`anet-inbox pair`).
+    private var localDoneStep: some View {
+        let r = localResult
+        let key: String = switch r?.why ?? .notMember {
+        case .notMember: "local.inbox.notmember"
+        case .noAddress: "local.inbox.noaddress"
+        case .refused: "local.inbox.refused"
+        case .unreachable: "local.inbox.unreachable"
+        }
+        return VStack(spacing: 0) {
+            ShDrawerHeader {
+                ShDrawerTitle(V4.node("local.pair.done", r?.computer ?? ""))
+                ShDrawerDescription(V4.node("local.pair.done.d"))
+            }
+            ScrollView {
+                // The Inbox is named "ANet Inbox" here: its own name is usually the computer's, which the title already says is paired.
+                ShAlert(V4.node("local.inbox.notjoined"), message: V4.node(key), icon: .info)
+                    .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
+            }
+            .scrollIndicators(.hidden)
+            ShDrawerFooter {
+                ShButton(V4.node("local.inbox.pair"), variant: .default, fill: true) {
+                    text = ""; invalid = false; localOffer = nil; inboxHint = true
+                    go(.invite)
+                }
+                ShButton(V4.node("local.done"), variant: .ghost, fill: true) { session.menu.drawer = nil }
+            }
+        }
     }
 
     // MARK: 2b. An ANet Inbox (phase 4.1): its own pairing (`inbox.pair/1` with the proof of the code; the code never travels)

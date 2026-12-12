@@ -85,7 +85,7 @@ xb() { # xcodebuild 公共参数
 
 case "${1:-}" in
   sync) sync ;;
-  test)   # kit / design / anet / app；缺省全跑。每段结尾打印 `RESULT <mode> PASS|FAIL`，退出码也反映失败。
+  test)   # kit / design / anet / local / app；缺省全跑。每段结尾打印 `RESULT <mode> PASS|FAIL`，退出码也反映失败。
     sync
     mode="${2:-all}"; rc=0
     if [[ "$mode" == ui ]]; then
@@ -101,6 +101,10 @@ case "${1:-}" in
     if [[ "$mode" == all || "$mode" == anet ]]; then
       # ANetKit：swift test 在 Mac 宿主上（platforms 含 macOS 26）。KeychainKeystore 的测试在 ANetHiTests（app 模式）。
       remote "set -o pipefail; cd Packages/ANetKit && swift test 2>&1 | tail -40" && echo "RESULT anet PASS" || { echo "RESULT anet FAIL"; rc=1; }
+    fi
+    if [[ "$mode" == all || "$mode" == local ]]; then
+      # ANetLocalClient (vendored; ANet Local pairing): XCTest on the Mac host. The live test skips without ANETLOCAL_LIVE_URI.
+      remote "set -o pipefail; cd Packages/ANetLocalClient && swift test 2>&1 | grep -E 'error:|Executed|failed' | tail -20" && echo "RESULT local PASS" || { echo "RESULT local FAIL"; rc=1; }
     fi
     if [[ "$mode" == all || "$mode" == app ]]; then
       # ANetHiTests：App 内单测（xcodebuild test，模拟器）。先确保模拟器存在。

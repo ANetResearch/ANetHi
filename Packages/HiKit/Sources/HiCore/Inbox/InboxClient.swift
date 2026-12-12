@@ -174,16 +174,36 @@ public actor InboxANetClient {
         }
     }
 
-    /// An Inbox that added this phone to its device group itself (ANet One's one QR code, phase 4.3): no pairing call, only `hello`.
+    /// An Inbox that added this phone to its device group itself (ANet Local's one QR code, phase 4.3): no pairing call, only `hello`,
+    /// then what was already open. A refused `hello` (`not_owner`: the phone is not in the group after all, for example after the Inbox's
+    /// data was reset) gives the adoption up: an Inbox adopted here is forgotten again, and the error asks for a new pairing. A `hello`
+    /// that gets no answer keeps the Inbox: ANet Local registered the phone with contract 1.1 and `pull`, so the next sync works.
     @discardableResult
     public func adopt(aid: String, name: String) async throws -> InboxPeer {
-        try await transport.ensurePeer(aid: aid, name: name)
-        let peer = store.peer(aid) ?? InboxPeer(aid: aid, name: name, pairedAt: now())
-        try store.put(peer)
-        try await hello(aid)
-        await seed(aid)
-        changed([now()])
-        return store.peer(aid) ?? peer
+        let known = store.peer(aid) != nil
+        do {
+            try await transport.ensurePeer(aid: aid, name: name)
+            let peer = store.peer(aid) ?? InboxPeer(aid: aid, name: InboxMapping.nonEmpty(name) ?? "ANet Inbox", pairedAt: now())
+            try store.put(peer)
+            do {
+                try await hello(aid)
+            } catch InboxCallError.refused(let reason) {
+                if !known { try? store.remove(aid) }
+                changed([now()])
+                throw PairError.refused(reason)
+            } catch {
+                if var p = store.peer(aid) { p.lastError = "hello"; try? store.put(p) }
+            }
+            await seed(aid)
+            changed([now()])
+            return store.peer(aid) ?? peer
+        } catch let e as InboxCallError {
+            switch e {
+            case .refused(let r): throw PairError.refused(r)
+            case .timedOut: throw PairError.timedOut
+            case .unavailable(let r): throw PairError.unavailable(r)
+            }
+        }
     }
 
     /// Declares contract 1.1, the features and the name (op `hello`); records what the Inbox says about itself.

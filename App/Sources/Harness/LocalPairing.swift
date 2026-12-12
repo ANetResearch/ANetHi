@@ -1,0 +1,141 @@
+import ANetLocalClient
+import Foundation
+import HiCore
+
+/// Pairing with ANet Local on the owner's computer (`ANetLocalClient`), and the ANet Inbox that joins with the same QR code (phase 4.3;
+/// ANet Local 0.3.2, local-core-api "同一配对码加入 ANet Inbox"). The flow is pure apart from three effects (this phone's AID, the
+/// pairing, the adoption), so the tests drive it with doubles.
+///
+/// 1. The QR code may name an Inbox (`ia`, `in`, `ic`; `PairingOffer.inbox`). An old code names none and pairs exactly as before.
+/// 2. The pairing sends this phone's own node AID (`card_aid`) when it has a valid one: without it no Inbox can add the phone.
+/// 3. The Inbox is adopted (`hello` and the first fetch, never `inbox.pair/1`) only when the confirmation says `member` and the AID was
+///    sent. The confirmation's AID and name win over the QR code's.
+/// 4. Otherwise the computer is paired and the Inbox is shown as not joined, with its own pairing text as the way to add it.
+nonisolated struct LocalPairingFlow: Sendable {
+    /// What the confirmed pairing said: the computer's name and its Inbox (nil from an older ANet Local, or without an Inbox).
+    struct Paired: Sendable, Equatable {
+        var computer: String
+        var inbox: PairedInbox?
+    }
+
+    /// Why the Inbox of the QR code did not join this phone.
+    enum NotJoined: Sendable, Equatable {
+        /// `member` false or missing: the Inbox refused or could not be written; ANet Local tries again at its next sync.
+        case notMember
+        /// This phone sent no AID (its node has no identity yet).
+        case noAddress
+        /// The Inbox refused `hello` (`not_owner`): the adoption was given up.
+        case refused
+        /// The phone could not call the Inbox (its node is not on a hub yet, or the computer is offline).
+        case unreachable
+    }
+
+    enum InboxOutcome: Sendable, Equatable {
+        /// No Inbox in the QR code or the confirmation: the pairing of ANet Local 0.3.1.
+        case none
+        case adopted(name: String)
+        case notJoined(name: String, NotJoined)
+    }
+
+    enum Failure: String, Sendable, Equatable {
+        case unreachable = "local.err.unreachable"
+        case expired = "local.err.expired"
+        case used = "local.err.used"
+        case code = "local.err.code"
+        case authentic = "local.err.authentic"
+        case failed = "local.err.failed"
+
+        init(_ error: any Error) {
+            switch error as? ANetLocalError {
+            case .unreachable?, .timedOut?, .connection?: self = .unreachable
+            case .offerExpired?: self = .expired
+            case .offerUsed?: self = .used
+            case .offerNotFound?, .offerRejected?, .invalidOffer?: self = .code
+            case .gatewayNotAuthentic?: self = .authentic
+            default: self = .failed
+            }
+        }
+    }
+
+    enum Outcome: Sendable, Equatable {
+        case paired(computer: String, inbox: InboxOutcome)
+        case failed(Failure)
+    }
+
+    /// What to do about the Inbox once the computer is paired (pure).
+    enum Step: Sendable, Equatable {
+        case none
+        case adopt(aid: String, name: String)
+        case notJoined(name: String, NotJoined)
+    }
+
+    var ownAID: @Sendable () async -> String
+    var pair: @Sendable (_ offer: PairingOffer, _ deviceAID: String) async throws -> Paired
+    /// nil while the phone has no Inbox client (the node is off): an Inbox cannot be adopted then.
+    var adopt: (@Sendable (_ aid: String, _ name: String) async throws -> Void)?
+
+    static func inboxStep(offered: OfferedInbox?, confirmed: PairedInbox?, sentAID: Bool) -> Step {
+        // An Inbox whose contract this phone does not speak counts as none, as it does in the QR code.
+        let usable = confirmed.flatMap { c in c.contract.isEmpty || OfferedInbox.supports(c.contract) ? c : nil }
+        let name = usable.flatMap { InboxMapping.nonEmptyText($0.name) } ?? offered?.name ?? "ANet Inbox"
+        if let c = usable, c.member {
+            return sentAID ? .adopt(aid: c.aid, name: name) : .notJoined(name: name, .noAddress)
+        }
+        guard usable != nil || offered != nil else { return .none }
+        return .notJoined(name: name, sentAID ? .notMember : .noAddress)
+    }
+
+    func run(_ offer: PairingOffer) async -> Outcome {
+        let mine = await ownAID()
+        let aid = PairingOffer.isValidAID(mine) ? mine : ""
+        let paired: Paired
+        do { paired = try await pair(offer, aid) } catch { return .failed(Failure(error)) }
+        switch Self.inboxStep(offered: offer.inbox, confirmed: paired.inbox, sentAID: !aid.isEmpty) {
+        case .none:
+            return .paired(computer: paired.computer, inbox: .none)
+        case .notJoined(let name, let why):
+            return .paired(computer: paired.computer, inbox: .notJoined(name: name, why))
+        case .adopt(let inboxAID, let name):
+            guard let adopt else { return .paired(computer: paired.computer, inbox: .notJoined(name: name, .unreachable)) }
+            do {
+                try await adopt(inboxAID, name)
+                return .paired(computer: paired.computer, inbox: .adopted(name: name))
+            } catch InboxANetClient.PairError.refused {
+                return .paired(computer: paired.computer, inbox: .notJoined(name: name, .refused))
+            } catch {
+                return .paired(computer: paired.computer, inbox: .notJoined(name: name, .unreachable))
+            }
+        }
+    }
+}
+
+/// The app's pairing with ANet Local: one client (its pairing lives in the Keychain, this device only) and the flow over the real node
+/// and the Inbox client.
+@MainActor
+enum LocalPairing {
+    static let client = ANetLocalClient()
+
+    static func flow() -> LocalPairingFlow {
+        let client = Self.client
+        let adopt: (@Sendable (String, String) async throws -> Void)? = InboxWiring.center.map { c in
+            { @Sendable aid, name in _ = try await c.adopt(aid: aid, name: name) }
+        }
+        return LocalPairingFlow(
+            ownAID: { await HarnessHost.shared.parts?.node.status().aid ?? "" },
+            pair: { offer, aid in
+                let c = try await client.pair(offer: offer, deviceName: RealAssembly.deviceName, deviceAID: aid)
+                return LocalPairingFlow.Paired(computer: c.computerName, inbox: c.inbox)
+            },
+            adopt: adopt)
+    }
+
+    /// The computer's name for the confirm step: its Bonjour name, else its host, else its first address.
+    static func computerName(_ o: PairingOffer) -> String {
+        [o.serviceName, o.host, o.addresses.first ?? ""].first { !$0.isEmpty } ?? ""
+    }
+
+    /// Where the computer is, under its name: the host name, else the addresses.
+    static func computerPlace(_ o: PairingOffer) -> String {
+        !o.host.isEmpty && o.host != o.serviceName ? o.host : o.addresses.joined(separator: ", ")
+    }
+}

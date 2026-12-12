@@ -143,5 +143,12 @@ public final class InboxCenter: InboxDeciding {
         return p
     }
 
+    /// Adopts an Inbox that ANet Local added this phone to (phase 4.3); see `InboxANetClient.adopt`.
+    @discardableResult
+    public func adopt(aid: String, name: String) async throws -> InboxPeer {
+        defer { reload() }
+        return try await client.adopt(aid: aid, name: name)
+    }
+
     public func remove(_ aid: String) async { await client.remove(aid); reload() }
 }

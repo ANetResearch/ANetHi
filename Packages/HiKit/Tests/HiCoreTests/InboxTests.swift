@@ -473,6 +473,42 @@ struct InboxRig {
         #expect(await rig.inbox.isOpen(a))
     }
 
+    // MARK: Adoption (4.3: ANet Local added the phone to the device group; no `inbox.pair/1`)
+
+    @Test func adoptionSaysHelloAndTakesWhatIsOpenWithoutPairing() async throws {
+        let rig = try InboxRig()
+        _ = await rig.inbox.ask(nil, text: "Run npm test", ask: Self.ask1)                     // open before the phone joined
+        await rig.inbox.addDevice(aid: rig.inbox.phoneAID, name: "iPhone", kind: "phone",
+                                  features: ["ask", "result", "status", "task", "question", "multi", "pull"])
+        let peer = try await rig.center.adopt(aid: rig.inbox.aid, name: "林的 MacBook Pro")
+        #expect(peer.aid == rig.inbox.aid && peer.name == "林的 MacBook Pro")
+        let ops = await rig.inbox.calls.map(\.1)
+        #expect(!ops.contains("pair") && ops.first == "hello")
+        #expect(rig.center.isPaired)
+        rig.hub.reload()
+        #expect(rig.hub.pending.count == 1)
+    }
+
+    @Test func aRefusedHelloGivesTheAdoptionUp() async throws {
+        let rig = try InboxRig()                                                                 // the Inbox does not know the phone
+        await #expect(throws: InboxANetClient.PairError.refused(InboxReason.notOwner)) {
+            try await rig.center.adopt(aid: rig.inbox.aid, name: "ink-mac")
+        }
+        #expect(!rig.center.isPaired)
+        #expect(rig.client.store.peers().isEmpty)
+    }
+
+    @Test func aHelloWithoutAnswerKeepsTheAdoptedInbox() async throws {
+        let rig = try InboxRig()
+        await rig.inbox.addDevice(aid: rig.inbox.phoneAID, name: "iPhone", kind: "phone", features: ["ask", "pull"])
+        await rig.inbox.drop(next: 1)                                                            // `hello` times out
+        let peer = try await rig.center.adopt(aid: rig.inbox.aid, name: "ink-mac")
+        #expect(peer.lastError == "hello" && rig.center.isPaired)
+        _ = await rig.inbox.ask(nil, text: "Run npm test", ask: Self.ask1)
+        let r = await rig.sync()                                                                 // the next sync works without it
+        #expect(r.applied >= 1)
+    }
+
     @Test func removingAnInboxForgetsItsItems() async throws {
         let rig = try InboxRig()
         try await rig.pair()

@@ -26,6 +26,8 @@ packages:
     path: Packages/HiDesign
   ANetKit:
     path: Packages/ANetKit
+  ANetLocalClient:
+    path: Packages/ANetLocalClient     # vendored from ANetCard apps/anet-local-client (README); ANet Local pairing, phase 4.3
 targets:
   ANetHi:
     type: application
@@ -67,6 +69,7 @@ targets:
         product: ANetWire              # PushAuth（推送中继的签名方案，与 server/push 同一预像）
       - package: ANetKit
         product: ANetNotify            # 与通知服务扩展共用：共享钥匙串副本、通知快照
+      - package: ANetLocalClient       # ANet Local on the owner's computer: pairing (and its Inbox with the same code)
       - package: HiDesign
       - target: HiShare
       - target: HiWidgets
@@ -127,7 +130,8 @@ targets:
         BGTaskSchedulerPermittedIdentifiers: [chat.anet.hi.harness.refresh, chat.anet.hi.harness.processing, "chat.anet.hi.run.*"]
         NSAppTransportSecurity:
           NSAllowsLocalNetworking: true      # 规格 D4：http 只在 DEBUG 由 HubURLPolicy 放行；WP-C 在模拟器上验证是否需要此键
-        NSLocalNetworkUsageDescription: ANet Hi connects to the hub you choose, which can be on your own network.
+        NSLocalNetworkUsageDescription: ANet Hi connects to the hub you choose and to ANet Local on your own computer when they are on your local network.
+        NSBonjourServices: [_anet-gw._tcp]   # ANet Local's gateway (ANetLocalClient); without it iOS returns no Bonjour results
         ITSAppUsesNonExemptEncryption: true  # 草案，规格 9.3 第 6 项由 owner 决定；不能留空
         NSMicrophoneUsageDescription: ANet Hi uses the microphone to record what you say, transcribe it, and save it as your memory. Recordings stay on this phone.
         NSSpeechRecognitionUsageDescription: ANet Hi turns your recordings into text on this phone so you can find them later.
@@ -160,6 +164,7 @@ targets:
       - target: ANetHi
       - package: HiKit
         product: HiCore
+      - package: ANetLocalClient
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.tests

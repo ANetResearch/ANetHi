@@ -136,6 +136,23 @@
           }
         }
       }
+    },
+    "NSLocalNetworkUsageDescription": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ANet Hi connects to the hub you choose and to ANet Local on your own computer when they are on your local network."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "当你选择的 Hub 或你自己电脑上的 ANet Local 位于本地网络中时，ANet Hi 会连接它们。"
+          }
+        }
+      }
     }
   },
   "version": "1.0"

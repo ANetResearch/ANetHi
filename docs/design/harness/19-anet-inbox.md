@@ -1,7 +1,7 @@
 # 19 - ANet Inbox: the phone as a pull device
 
-Status: phase 4 items 4.0, 4.1 and 4.2 of the ANet task routing design are implemented and tested against fakes; no real Inbox, node or hub
-has been contacted. Items 4.3 (one QR code) and 4.4 (content-free push wake) are not implemented; their seams are described in section 6.
+Status: phase 4 items 4.0 to 4.3 of the ANet task routing design are implemented and tested against fakes; no real Inbox, node, hub or
+ANet Local has been contacted. Item 4.4 (content-free push wake) is not implemented; its seam is described in section 7.
 
 ## 1. What the phone is
 
@@ -63,21 +63,39 @@ makes the foreground poll active. Notifications follow `bg.remind` and are poste
 Categories: approval (Allow once, Deny), high-risk approval (Deny), question with free text (Reply, Skip), other question (Skip), task
 (none). Every answering action requires the device to be unlocked.
 
-## 6. Next
+## 6. One QR code (4.3)
 
-- 4.3 One QR code: ANet One adds the phone to the Inbox's device group itself; the phone then calls `InboxANetClient.adopt(aid:name:)`
-  (ensure peer, `hello`, seed) instead of `pair`. A QR format carrying the Inbox AID and the node invite together is still to be defined;
-  `PairDrawer.read()` is where it is recognised.
+ANet Local 0.3.2 (local-core-api, "同一配对码加入 ANet Inbox") adds `ia`, `in` and `ic` to its pairing code
+`anet-local://pair?v=1&k=phone&…&e=<e>` and `inbox {aid, name, contract, member}` to the `/v1/pair/confirm` answer; ANet Local adds the
+phone to the Inbox's device group (kind `phone`, contract 1.1, `pull`) before it answers.
+
+- `Packages/ANetLocalClient` is the ANetCard package (`apps/anet-local-client` at e0767a6), vendored, with the 0.3.2 additions:
+  `PairingOffer.inbox` (all three parameters, a valid AID, contract 1.x with x >= 1; otherwise nil, and the offer stays valid),
+  `PairedComputer.inbox` (`PairedInbox.confirmed`: a missing `member` reads as false), `PairingOffer.isValidAID`.
+- The Pair drawer recognises the code (`PairDrawer.read()`), shows one confirm step naming the computer and, when the code names one,
+  its Inbox, and runs `LocalPairingFlow`: the pairing sends this phone's node AID as `card_aid` when it is a valid AID; the Inbox is
+  adopted (`InboxANetClient.adopt`: `hello` and the first fetch, never `inbox.pair/1`) only when `member` is true and the AID was sent,
+  under the confirmation's AID and name. Otherwise the computer is paired and the Inbox is shown as not joined, with "Pair the Inbox"
+  leading to the Inbox's own pairing text (`anet-inbox pair`).
+- `adopt` gives the adoption up when `hello` is refused (`not_owner`) and keeps it when `hello` gets no answer (ANet Local registered
+  the phone with `pull`, so the next sync works).
+- An old code (no `ia`, `in`, `ic`) pairs with ANet Local only, as 0.3.1 does. The pairing lives in the Keychain (this device only).
+  Info.plist: `NSBonjourServices` `_anet-gw._tcp`; the local network text names ANet Local.
+
+## 7. Next
+
 - 4.4 Content-free push wake, on by default: the relay's push already reaches `PushWakeHost` and `runtime.wake(.notification)`, which syncs
   the Inbox (tested in `InboxRuntimeTests`). Missing: the Inbox (or the relay on its behalf) sending the push when it queues a message for a
   pull device, and the phone registering for it by default.
 
-## 7. Tests and scenes
+## 8. Tests and scenes
 
 HiCore `InboxTests.swift` (wire, pairing proof against the Go vector, all answer vectors, policy, mapping, the client against `FakeInbox`);
 ANetKit `CapabilityCallTests.swift` and `InboxTransportTests.swift` (two nodes over the in-process hub); app `InboxAppTests.swift`
-(runtime sync, notification categories). Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-form` (two questions, answers
-picked), `inbox-task`, `inbox-conversation`, `inbox-pair`; `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
+(runtime sync, notification categories), `LocalPairingTests.swift` (4.3: old and new codes, member true, false or missing, an older
+answer without `inbox`, no own AID, refused and unreachable adoption, adoption exactly once); `ANetLocalClientTests` `InboxOfferTests`
+(parsing, percent-encoded Chinese names, confirmation answers, credentials stored before 0.3.2); `scripts/mac.sh test local`. Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-form` (two questions, answers
+picked), `inbox-task`, `inbox-conversation`, `inbox-pair`, and for 4.3 `local-pair`, `local-pair-old`, `local-pair-notjoined`, `local-pair-hint` (no `-HiInboxFake` needed); `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
 sizes are checked with the simulator's own setting (`xcrun simctl ui <device> content_size accessibility-extra-large`): the app's
 `-HiDynamicType` reaches pages, not sheets.
 

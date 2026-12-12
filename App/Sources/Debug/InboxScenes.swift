@@ -13,6 +13,7 @@ import HiCore
 /// | `inbox-conversation` | the same task after the owner answered in the app: milestones, the agent's text, decisions here and on another device, the owner's message |
 /// | `inbox-form` | a form of two questions: one choice with explanations, one multiple choice |
 /// | `inbox-pair` | the Pair drawer at the Inbox confirm step |
+/// | `local-pair` / `local-pair-old` / `local-pair-notjoined` / `local-pair-hint` | ANet Local's pairing code: the confirm step with the computer's Inbox, without it, the result when the Inbox did not join, and the invite step that follows "Pair the Inbox" |
 ///
 /// `-HiFocus 1` brings the keyboard up on the question drawer's answer field.
 @MainActor
@@ -27,6 +28,15 @@ enum InboxScenes {
             V4NodeScenes.ensureFakeNode()
             s.menu.destination = .tasks
             s.menu.drawer = .pair
+        }
+        // Phase 4.3: ANet Local's pairing code, with (`local-pair`) and without (`local-pair-old`) the computer's Inbox, and the result
+        // when the Inbox did not join (`local-pair-notjoined`). The Pair drawer reads the scene name for its first step.
+        for name in ["local-pair", "local-pair-old", "local-pair-notjoined", "local-pair-hint"] {
+            DebugScenes.register(name: name) { s in
+                V4NodeScenes.ensureFakeNode()
+                s.menu.destination = .tasks
+                s.menu.drawer = .pair
+            }
         }
     }
 
@@ -122,6 +132,23 @@ enum InboxScenes {
         center.reload()
         hub.reload()
         return center
+    }
+}
+
+/// ANet Local's pairing code as 0.3.2 shows it (the example of local-core-api, with the computer named in the scene's language).
+@MainActor
+enum LocalPairScenes {
+    static let aid = "bafyreidm3c7aqp2tq5x4lwn6hy2gk7m4zr5ub3vj6sefa2wqk6ul7xcnde"
+
+    static func uri(inbox: Bool) -> String {
+        let name = LanguageStore.current.rawValue.hasPrefix("zh") ? "林的 MacBook Pro" : "Lin's MacBook Pro"
+        let unreserved = CharacterSet(charactersIn: "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+        let n = name.addingPercentEncoding(withAllowedCharacters: unreserved) ?? ""
+        let e = Int(Date().timeIntervalSince1970) + 300
+        var u = "anet-local://pair?v=1&k=phone&o=3f9a1c2b&s=q3Jv8Y0mXcR2b7tN5kLwZ1sA9dF4gH6jP0eU3iO8yTc&g=a1b2c3d4"
+            + "&n=\(n)&h=Lins-MacBook-Pro.local&a=192.168.1.20&p=47300&aid=\(aid)&e=\(e)"
+        if inbox { u += "&ia=\(aid)&in=\(n)&ic=1.1" }
+        return u
     }
 }
 #endif
