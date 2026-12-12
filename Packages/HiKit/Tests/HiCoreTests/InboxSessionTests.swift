@@ -8,12 +8,14 @@ import Testing
 // MARK: Wire
 
 @Suite struct InboxSessionWireTests {
-    @Test func onlyAnInboxOf12OrWithSessionsIsAskedForThem() {
+    @Test func theContractInEffectIsTheLowerOfTheTwo() {
+        #expect(InboxWire.effectiveContract("1.1") == "1.1" && InboxWire.effectiveContract("1.3") == "1.2" && InboxWire.effectiveContract(nil) == nil)
+        #expect(InboxWire.compare("1.10", "1.2") == 1 && InboxWire.compare("1.2", "1.2.0") == 0 && InboxWire.compare("1.1.9", "1.2") == -1)
         #expect(InboxWire.servesSessions(nil))                                                   // not reported yet: asked
         #expect(InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.2")))
         #expect(InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "2.0")))
-        #expect(InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.1", features: ["pull", "session"])))
-        #expect(!InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.1", features: ["pull"])))
+        // Sessions are in effect from 1.2 only, whatever an older Inbox lists among its features.
+        #expect(!InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.1", features: ["pull", "session"])))
         #expect(!InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.0")))
     }
 
@@ -46,15 +48,20 @@ import Testing
         let page = #"{"entries":[{"seq":12,"role":"agent","text":"b"},{"seq":11,"role":"thinking","text":"x"},{"seq":10,"role":"user","text":"a"}],"more":true}"#
         let p = try JSONDecoder().decode(InboxTranscriptPage.self, from: Data(page.utf8))
         #expect(p.entries.map(\.seq) == [10, 12] && p.first == 10 && p.last == 12 && p.more)
-        // An entry: under `entry` or flat; an input that is an object is shown as JSON.
+        // An entry as the Inbox answers it: flat (the entry's members, the parts, which part was cut); a wrapped one is read too.
+        let flatEntry = #"{"seq":4,"at":9,"turn":2,"role":"tool","tool":{"id":"toolu_1","name":"Edit","label":"a.go","state":"done"},"input":"{\"a\":1}","input_cut":true,"diff":"+x","output":"ok","output_cut":true}"#
+        let e2 = try #require(InboxEntryDetail.parse(Data(flatEntry.utf8), seq: 4))
+        #expect(e2.tool?.name == "Edit" && e2.diff == "+x" && e2.output == "ok" && e2.cut == nil)
+        #expect(e2.inputCut == true && e2.diffCut == nil && e2.outputCut == true && InboxEntryDetail.readable(e2.input ?? "") == "{\n  \"a\" : 1\n}")
         let e1 = try #require(InboxEntryDetail.parse(Data(#"{"entry":{"seq":3,"input":{"command":"ls"},"diff":"+a","tool":{"name":"Bash","state":"done"}}}"#.utf8), seq: 3))
         #expect(e1.input?.contains("\"command\" : \"ls\"") == true && e1.diff == "+a" && e1.tool?.name == "Bash" && e1.output == nil)
-        let e2 = try #require(InboxEntryDetail.parse(Data(#"{"seq":4,"input":"{\"a\":1}","output":"ok","cut":true}"#.utf8), seq: 4))
-        #expect(e2.output == "ok" && e2.cut == true && InboxEntryDetail.readable(e2.input ?? "") == "{\n  \"a\" : 1\n}")
-        // The resumed turn's id: `turn`, or `task` when it names a task.
-        #expect(InboxAck(id: "m", task: "accepted", resumed: true, turn: "t-9").resumedTurn == "t-9")
-        #expect(InboxAck(id: "m", task: "t-8", resumed: true).resumedTurn == "t-8")
-        #expect(InboxAck(id: "m", task: "accepted", resumed: true).resumedTurn == nil)
+        // A resume's acknowledgement: `task` stays a state word; the new turn's id is `task_id`, absent when it did not start in time.
+        let ack = try JSONDecoder().decode(InboxAck.self, from: Data(#"{"id":"m-1","state":"delivered","task":"accepted","task_id":"t-9","resumed":true}"#.utf8))
+        #expect(ack.task == "accepted" && ack.resumed == true && ack.resumedTurn == "t-9")
+        let late = try JSONDecoder().decode(InboxAck.self, from: Data(#"{"id":"m-1","state":"delivered","task":"accepted","resumed":true}"#.utf8))
+        #expect(late.resumed == true && late.resumedTurn == nil)
+        let sent = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(InboxAck(id: "m", task: "accepted", resumed: true, taskID: "t-2"))) as? [String: Any])
+        #expect(sent["task_id"] as? String == "t-2" && sent["taskID"] == nil)
         // A text that resumes carries the flag; any other text does not.
         let msg = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(InboxMessage(id: "m-1", kind: "text", at: 1, text: "go", replyTo: "t-1", resume: true))) as? [String: Any])
         #expect(msg["resume"] as? Bool == true && msg["reply_to"] as? String == "t-1")
@@ -155,16 +162,35 @@ import Testing
         await rig.inbox.endSession(old.session)
         await rig.inbox.advance(26 * 3600)
         let now = await rig.inbox.startSession(prompt: "Fix the panic in the soak test", label: "anet-card")
+        let askID = await rig.inbox.ask(now.task, text: "Run go test -race ./...", ask: InboxSessionScopeTests.medium)
         try await rig.pair()
         #expect(await queries(rig, "sessions").first?.state == "recent")
         let key = InboxIDs.key(rig.inbox.aid)
         let list = rig.center.sessions()
         #expect(list.map(\.sid) == [now.session, old.session])                                  // the most recently updated first
-        #expect(list[0].state == .working && list[1].state == .ended && list[1].info.last?.reply == "The notes are in docs/releases/0.6.0.md.")
+        #expect(list[0].state == .waiting && list[1].state == .ended && list[1].info.last?.reply == "The notes are in docs/releases/0.6.0.md.")
+        // The request came from `pending`, without the task object's session members: it joins its session through the turn that
+        // `sessions` named.
+        let req = try #require(rig.store.openRequests().first)
+        #expect(req.message.task?.session == nil && req.taskRef == InboxRefs.task(key, now.task))
+        #expect(list[0].info.waiting == [askID])
         // The open turn's task row (seeded from `tasks`) belongs to its session: lists show the session instead.
         #expect(rig.center.turnTaskRefs().contains(InboxRefs.task(key, now.task)))
         #expect(rig.center.session(forTask: InboxRefs.task(key, now.task))?.sid == now.session)
         #expect(rig.notices.posted.isEmpty)
+    }
+
+    @Test func scopeSessionIsOfferedForMediumRiskOnly() async throws {
+        let rig = try InboxRig()
+        try await rig.pair()
+        let s = await rig.inbox.startSession(prompt: "Clean the build")
+        var high = InboxSessionScopeTests.medium; high.risk = 2
+        let a1 = await rig.inbox.ask(s.task, text: "Run make test", ask: InboxSessionScopeTests.medium)
+        let a2 = await rig.inbox.ask(s.task, text: "Run rm -rf build", ask: high)
+        await rig.sync()
+        let reqs = rig.store.openRequests()
+        #expect(reqs.first { $0.message.id == a1 }?.message.ask?.scopes?.contains("session") == true)
+        #expect(reqs.first { $0.message.id == a2 }?.message.ask?.scopes?.contains("session") == false)
     }
 
     @Test func anInboxOf11IsNeverAskedForSessions() async throws {
@@ -271,12 +297,46 @@ import Testing
         let ref = InboxRefs.session(InboxIDs.key(rig.inbox.aid), s.session)
         await rig.center.fetchTranscript(ref, .newest)
         let (d, o) = await rig.center.entry(ref, seq: seq)
-        #expect(o == .fetched && d?.diff == "+func TestRace" && d?.output == nil && d?.tool?.name == "Edit")
+        #expect(o == .fetched && d?.diff == "+func TestRace" && d?.output == nil && d?.outputCut == nil && d?.tool?.name == "Edit")
         // Cached: a second opening makes no call.
         let before = await queries(rig, "entry").count
         _ = await rig.center.entry(ref, seq: seq)
         #expect(await queries(rig, "entry").count == before)
         #expect(rig.center.transcript(ref).first { $0.seq == seq }?.tool?.state == "done")
+    }
+
+    @Test func longPartsArriveCutAndSaySo() async throws {
+        let rig = try InboxRig()
+        await rig.inbox.set(transcripts: true, toolOutput: true, entryPartLimit: 64)
+        try await rig.pair()
+        let s = await rig.inbox.startSession(prompt: "Run the suite")
+        let seq = await rig.inbox.toolCall(s.session, name: "Bash", label: "go test ./...", input: #"{"command":"go test ./..."}"#, output: String(repeating: "ok  \n", count: 100))
+        await rig.inbox.toolDone(s.session, seq)
+        await rig.center.refreshSessions()
+        let ref = InboxRefs.session(InboxIDs.key(rig.inbox.aid), s.session)
+        await rig.center.fetchTranscript(ref, .newest)
+        let (d, o) = await rig.center.entry(ref, seq: seq)
+        #expect(o == .fetched && d?.output?.utf8.count == 64 && d?.outputCut == true && d?.inputCut == nil && d?.input == #"{"command":"go test ./..."}"#)
+        #expect(await rig.center.entry(ref, seq: 9999).1 == .refused(InboxReason.unknown))         // no such entry
+    }
+
+    @Test func sessionsOffPurgesTheCacheAndBadOpKeepsIt() async throws {
+        let rig = try InboxRig()
+        await rig.inbox.set(transcripts: true, resume: true)
+        try await rig.pair()
+        let (_, ref) = await longSession(rig, entries: 6)
+        await rig.center.refreshSessions()
+        await rig.center.fetchTranscript(ref, .newest)
+        #expect(rig.store.cachedTranscriptCount() == 6)
+        // The Inbox's contract drops below 1.2 (an older Inbox installed): the phone still holds 1.2, the Inbox refuses, nothing goes.
+        await rig.inbox.set(contract: "1.1")
+        #expect(await rig.center.fetchTranscript(ref, .newest) == .refused(InboxReason.badOp))
+        #expect(rig.store.cachedTranscriptCount() == 6)
+        await rig.inbox.set(contract: "1.2", sessions: false)                                    // the owner turned `sessions` off for this phone
+        #expect(await rig.client.refreshSessions() == .refused(InboxReason.sessionsOff))
+        #expect(rig.store.cachedTranscriptCount() == 0 && rig.center.session(ref)?.transcriptAllowed == false && rig.center.session(ref)?.resumable == false)
+        #expect(await rig.center.openSession(ref) == .refused(InboxReason.sessionsOff))
+        #expect(!rig.center.sessions().isEmpty)                                                  // what the messages built stays
     }
 
     @Test func transcriptOffPurgesTheCacheOfThatInbox() async throws {
@@ -420,9 +480,28 @@ import Testing
         await rig.inbox.set(resume: true)
         await rig.inbox.setBusy(e.sid, true)
         #expect(await rig.center.say(e.latest, "Add the known issues", resume: true) == .refused(InboxReason.sessionBusy))
+        await rig.inbox.setBusy(e.sid, false)
+        await rig.inbox.set(agentStarts: false)
+        #expect(await rig.center.say(e.latest, "Add the known issues", resume: true) == .refused(InboxReason.noAgent))
+        await rig.inbox.set(sessions: false)
+        #expect(await rig.center.say(e.latest, "Add the known issues", resume: true) == .refused(InboxReason.sessionsOff))
         await rig.inbox.drop(next: 1)
         #expect(await rig.center.say(e.latest, "Add the known issues", resume: true) == .unavailable)
-        #expect(rig.center.session(e.ref)?.state == .ended)
+        #expect(rig.center.session(e.ref)?.state == .ended && rig.center.turns(e.ref).count == 1)
+        #expect(!rig.center.conversation(e.latest).contains { $0.kind == .owner })
+    }
+
+    @Test func aResumeWhoseTurnStartsLateWorksAgainAndTheSyncBringsTheTurn() async throws {
+        let rig = try InboxRig()
+        await rig.inbox.set(resume: true, resumeIDInTime: false)
+        try await rig.pair()
+        let e = try await endedSession(rig)
+        #expect(await rig.center.say(e.latest, "Add the known issues", resume: true) == .resumed(nil))
+        #expect(rig.center.session(e.ref)?.state == .working && rig.center.turns(e.ref).count == 1)
+        await rig.sync()                                                                         // the new turn's `started` carries its session
+        let turns = rig.center.turns(e.ref)
+        #expect(turns.map(\.n) == [1, 2] && turns.last?.info.prompt == "Add the known issues")
+        #expect(rig.center.session(e.ref)?.info.task == turns.last.map { String($0.id.dropFirst(InboxRefs.taskPrefix(InboxIDs.key(rig.inbox.aid)).count)) })
     }
 
     @Test func aResumedSessionWorksAgainWithTheTextAsItsNewTurn() async throws {

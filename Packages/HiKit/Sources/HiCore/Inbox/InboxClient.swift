@@ -123,6 +123,8 @@ public actor InboxANetClient {
 
     /// Per call (seconds): the longest a single call may wait for its answer.
     public static let callBudget: TimeInterval = 20
+    /// A text that resumes a session waits longer: the Inbox answers once the new turn started, or after 10 s without its id.
+    public static let resumeBudget: TimeInterval = 30
     /// Pairing waits longer: the computer may need to admit the phone's first message.
     public static let pairBudget: TimeInterval = 45
 
@@ -619,21 +621,23 @@ public actor InboxANetClient {
         }
         let ack: InboxAck
         do {
-            ack = try await call(inbox, InboxWire.capMessage, msg, deadline: now().addingTimeInterval(Self.callBudget), background: false, as: InboxAck.self)
+            ack = try await call(inbox, InboxWire.capMessage, msg, deadline: now().addingTimeInterval(resume ? Self.resumeBudget : Self.callBudget), background: false,
+                                 as: InboxAck.self)
         } catch InboxCallError.refused(let code) {
             return .refused(code)
         } catch {
             return .unavailable
         }
         let out: InboxSayOutcome
-        if ack.resumed == true {
-            out = .resumed(ack.resumedTurn)
+        if ack.accepted == false || ack.task == "refused" {
+            out = .refused(ack.reason ?? "refused")
+        } else if ack.resumed == true {
+            out = .resumed(ack.resumedTurn)               // `task_id`; nil when the turn had not started within the Inbox's wait
         } else {
             switch ack.task {
             case "input": out = .input
             case "accepted": out = .followUp
-            case "refused": out = .refused(ack.reason ?? "refused")
-            default: out = ack.accepted == false ? .refused(ack.reason ?? "refused") : .input
+            default: out = .input
             }
         }
         switch out {

@@ -7,12 +7,14 @@ import Foundation
 // - `transcript` only when the owner opens the conversation, in the foreground: the newest page, older pages on scroll, and
 //   `after=last` at the foreground tick (`sync(background: false)`, every 6 s) while the session works and its conversation is on screen;
 // - never in a background wake: `sync(background: true)` reaches none of these, and `transcript` and `entry` refuse a background call.
-// What was fetched is cached in the Vault with its fetch time (30 days), purged when the Inbox answers `transcript_off`.
+// What was fetched is cached in the Vault with its fetch time (30 days), purged when the Inbox answers `transcript_off` or
+// `sessions_off`. The contract in effect is the lower of the phone's and the Inbox's (`InboxWire.servesSessions`).
 
 /// How a fetch of contract 1.2 ended.
 public enum InboxFetchOutcome: Sendable, Equatable {
     case fetched
-    /// The Inbox refused: `unknown_session`, `transcript_off`, `transcript_gone`, or another code.
+    /// The Inbox refused: `unknown_session`, `transcript_off`, `transcript_gone`, `sessions_off`, `bad_op`, `unknown_request` (no
+    /// such entry), or another code.
     case refused(String)
     /// No answer, or the node cannot call now: what the phone holds is shown as of its fetch time.
     case unavailable
@@ -47,6 +49,7 @@ extension InboxANetClient {
                 out = .fetched
             } catch {
                 let o = failed(p.aid, error)
+                sessionsRefused(o, inbox: p.aid)
                 if out != .fetched { out = o }
             }
         }
@@ -76,6 +79,7 @@ extension InboxANetClient {
         } catch {
             let o = failed(s.inbox, error)
             if o == .refused(InboxReason.unknownSession) { forgetSession(ref) }
+            sessionsRefused(o, inbox: s.inbox)
             changed([now()])
             return o
         }
@@ -160,7 +164,7 @@ extension InboxANetClient {
             let o = failed(s.inbox, error)
             transcriptRefused(o, ref: ref, inbox: s.inbox)
             changed([now()])
-            return (o == .refused(InboxReason.transcriptOff) ? nil : cached, o)
+            return (o == .refused(InboxReason.transcriptOff) || o == .refused(InboxReason.sessionsOff) ? nil : cached, o)
         }
     }
 
@@ -324,6 +328,7 @@ extension InboxANetClient {
     /// `transcript_off`: every cached page of that Inbox goes, and its sessions no longer offer the conversation. `transcript_gone`:
     /// the cache stays (labelled with its fetch time) and the session says the file is gone.
     private func transcriptRefused(_ o: InboxFetchOutcome, ref: String, inbox: String) {
+        sessionsRefused(o, inbox: inbox)
         switch o {
         case .refused(InboxReason.transcriptOff):
             try? store.purgeTranscripts(inbox: inbox)
@@ -336,6 +341,16 @@ extension InboxANetClient {
             forgetSession(ref)
         default:
             break
+        }
+    }
+
+    /// `sessions_off` (the switch `sessions` is off for this phone): as `transcript_off`, every cached page of that Inbox goes and its
+    /// sessions no longer offer the conversation; what the messages built stays.
+    private func sessionsRefused(_ o: InboxFetchOutcome, inbox: String) {
+        guard o == .refused(InboxReason.sessionsOff) else { return }
+        try? store.purgeTranscripts(inbox: inbox)
+        for var s in store.sessions(inbox: inbox) where s.info.transcript != false || s.info.resumable == true {
+            s.info.transcript = false; s.info.resumable = false; try? store.put(s)
         }
     }
 

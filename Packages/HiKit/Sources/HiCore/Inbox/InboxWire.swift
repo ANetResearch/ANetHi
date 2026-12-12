@@ -16,15 +16,26 @@ public enum InboxWire {
     /// and fetches its messages; contract 1.2 adds Claude Code sessions with their turns (`session`), the compact transcript and its tool
     /// entries (`transcript`), and texts that continue an ended session (`resume`). No `read`, `context` or `voice`.
     public static let phoneFeatures = ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume"]
-    /// Whether an Inbox that reported `contract` and `features` answers the queries of 1.2 (`sessions`, `session`, `transcript`, `entry`).
-    /// An Inbox that has not reported itself yet is asked; one that names an older contract and no `session` feature is not.
+    /// The contract in effect with an Inbox that reported `inbox` as its own (the `hello` answer's `inbox.contract`): the lower of the
+    /// two. Nil while the Inbox has not reported one.
+    public static func effectiveContract(_ inbox: String?) -> String? {
+        guard let inbox else { return nil }
+        return compare(inbox, contract) < 0 ? inbox : contract
+    }
+    /// Orders two dotted versions by their numeric parts (`1.10` after `1.2`); a missing part counts as 0.
+    public static func compare(_ a: String, _ b: String) -> Int {
+        let x = a.split(separator: ".").map { Int($0) ?? 0 }, y = b.split(separator: ".").map { Int($0) ?? 0 }
+        for i in 0..<max(x.count, y.count) {
+            let l = i < x.count ? x[i] : 0, r = i < y.count ? y[i] : 0
+            if l != r { return l < r ? -1 : 1 }
+        }
+        return 0
+    }
+    /// Whether the queries of 1.2 (`sessions`, `session`, `transcript`, `entry`) are in effect with an Inbox: the contract in effect is
+    /// 1.2 or later. An Inbox that has not reported its contract yet is asked (an older one refuses with `bad_op`).
     public static func servesSessions(_ info: InboxInfo?) -> Bool {
-        guard let info else { return true }
-        if info.features?.contains("session") == true { return true }
-        guard let c = info.contract else { return true }
-        let parts = c.split(separator: ".").compactMap { Int($0) }
-        guard let major = parts.first else { return false }
-        return major > 1 || (major == 1 && (parts.count > 1 ? parts[1] : 0) >= 2)
+        guard let c = effectiveContract(info?.contract) else { return true }
+        return compare(c, "1.2") >= 0
     }
     /// Longest life of a request, seconds (contract `MaxTTL`): the bound of a `timed` scope.
     public static let maxTTL: Int64 = 24 * 3600
@@ -213,21 +224,19 @@ public struct InboxAck: Codable, Sendable, Hashable {
     public var reason: String?
     public var by: String?
     public var choice: Int?
-    /// Contract 1.2: the text continued an ended session (`resume`); `turn` is the new turn's task id once the Inbox saw it start.
+    /// Contract 1.2: the text continued an ended session (`resume`). `task` stays a state word (`accepted`); `task_id` is the new
+    /// turn's task id when the Inbox saw it start within its wait (10 s), absent otherwise.
     public var resumed: Bool?
-    public var turn: String?
+    public var taskID: String?
+    enum CodingKeys: String, CodingKey { case id, state, task, accepted, reason, by, choice, resumed, taskID = "task_id" }
     public init(id: String, state: String = "delivered", task: String? = nil, accepted: Bool? = nil, reason: String? = nil, by: String? = nil, choice: Int? = nil,
-                resumed: Bool? = nil, turn: String? = nil) {
+                resumed: Bool? = nil, taskID: String? = nil) {
         self.id = id; self.state = state; self.task = task; self.accepted = accepted; self.reason = reason; self.by = by; self.choice = choice
-        self.resumed = resumed; self.turn = turn
+        self.resumed = resumed; self.taskID = taskID
     }
 
-    /// The task id of the turn a resumed session started: `turn`, or `task` when it names a task rather than an outcome.
-    public var resumedTurn: String? {
-        if let t = turn, !t.isEmpty { return t }
-        if let t = task, t.hasPrefix("t-") { return t }
-        return nil
-    }
+    /// The task id of the turn a resumed session started (`task_id`); nil when it did not start within the Inbox's wait.
+    public var resumedTurn: String? { taskID.flatMap { $0.isEmpty ? nil : $0 } }
 }
 
 /// Reasons of refusal in an acknowledgement or a query (contract 1.0 to 1.2).
@@ -237,7 +246,13 @@ public enum InboxReason {
                       badValues = "bad_values", textTooLong = "text_too_long", taskEnded = "task_ended"
     /// Contract 1.2: sessions, transcripts and resume.
     public static let unknownSession = "unknown_session", transcriptOff = "transcript_off", transcriptGone = "transcript_gone",
-                      resumeOff = "resume_off", sessionBusy = "session_busy"
+                      resumeOff = "resume_off", sessionBusy = "session_busy",
+                      /// The switch `sessions` is off for this device.
+                      sessionsOff = "sessions_off",
+                      /// The device did not declare the feature the operation needs, or the Inbox predates the operation.
+                      badOp = "bad_op",
+                      /// `claude` could not be started for a resume.
+                      noAgent = "no_agent"
 }
 
 // MARK: Queries
@@ -573,9 +588,16 @@ public struct InboxEntryDetail: Codable, Sendable, Hashable {
     public var input: String?
     public var diff: String?
     public var output: String?
+    /// The entry's own text was shortened (the transcript entry's `cut`).
     public var cut: Bool?
-    public init(seq: Int64, tool: InboxToolCall? = nil, input: String? = nil, diff: String? = nil, output: String? = nil, cut: Bool? = nil) {
+    /// Which part the Inbox shortened (`input_cut`, `diff_cut`, `output_cut`).
+    public var inputCut: Bool?
+    public var diffCut: Bool?
+    public var outputCut: Bool?
+    public init(seq: Int64, tool: InboxToolCall? = nil, input: String? = nil, diff: String? = nil, output: String? = nil, cut: Bool? = nil,
+                inputCut: Bool? = nil, diffCut: Bool? = nil, outputCut: Bool? = nil) {
         self.seq = seq; self.tool = tool; self.input = input; self.diff = diff; self.output = output; self.cut = cut
+        self.inputCut = inputCut; self.diffCut = diffCut; self.outputCut = outputCut
     }
 
     /// A tool's input or output as the phone shows it: JSON text pretty-printed (keys sorted), anything else as it came.
@@ -587,7 +609,8 @@ public struct InboxEntryDetail: Codable, Sendable, Hashable {
         return out
     }
 
-    /// Reads an `entry` answer: the entry under `entry`, or the answer itself.
+    /// Reads an `entry` answer: flat (the transcript entry's members with `input`, `diff`, `output` and their `*_cut`, as the Inbox
+    /// answers), or wrapped under `entry`.
     public static func parse(_ data: Data, seq: Int64) -> InboxEntryDetail? {
         guard let top = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
         let o = (top["entry"] as? [String: Any]) ?? top
@@ -606,7 +629,8 @@ public struct InboxEntryDetail: Codable, Sendable, Hashable {
             tool = InboxToolCall(id: t["id"] as? String, name: name, label: t["label"] as? String, state: t["state"] as? String)
         }
         let s = (o["seq"] as? NSNumber)?.int64Value ?? seq
-        return InboxEntryDetail(seq: s, tool: tool, input: text(o["input"]), diff: text(o["diff"]), output: text(o["output"]), cut: o["cut"] as? Bool)
+        return InboxEntryDetail(seq: s, tool: tool, input: text(o["input"]), diff: text(o["diff"]), output: text(o["output"]), cut: o["cut"] as? Bool,
+                                inputCut: o["input_cut"] as? Bool, diffCut: o["diff_cut"] as? Bool, outputCut: o["output_cut"] as? Bool)
     }
 }
 

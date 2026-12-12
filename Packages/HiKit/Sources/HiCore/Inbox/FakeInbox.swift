@@ -7,8 +7,12 @@ import Foundation
 ///
 /// Contract 1.2: Claude Code sessions (`startSession`, `startTurn`, `endSession`), their compact transcript (`agentText`, `toolCall`,
 /// `toolDone`, `event`) served by `sessions`, `session`, `transcript` and `entry`, and texts that continue an ended session (`resume`).
-/// The owner's switches are `transcripts`, `toolOutput`, `resumeOn` and `prompts`; `setBusy` stands for an interactive process that
-/// still holds a session, `setTranscriptGone` for a transcript file Claude Code removed.
+/// The owner's switches are `sessionsOn`, `transcripts`, `toolOutput`, `resumeOn` and `prompts`; `setBusy` stands for an interactive
+/// process that still holds a session, `setTranscriptGone` for a transcript file Claude Code removed, `agentStarts` for `claude`
+/// starting for a resume, `resumeIDInTime` for the new turn starting within the Inbox's 10 s wait. As the Inbox answers: `entry` flat
+/// with `input_cut`, `diff_cut`, `output_cut`; a resume's `ack.task_id`; `bad_op` for an operation whose feature the phone did not
+/// declare (or a contract below 1.2 in effect); scope `session` offered only to a 1.2 phone with `session`, for medium risk or lower;
+/// stored messages (`pending`, `task`) without the session members of the task object.
 public actor FakeInbox: InboxTransport {
     public nonisolated let aid: String
     public nonisolated let name: String
@@ -22,12 +26,38 @@ public actor FakeInbox: InboxTransport {
     public var toolOutput = false
     public var resumeOn = false
     public var prompts = true
-    public func set(transcripts: Bool? = nil, toolOutput: Bool? = nil, resume: Bool? = nil, prompts: Bool? = nil, contract: String? = nil) {
+    /// The switch `sessions` for this phone (on by default).
+    public var sessionsOn = true
+    /// Whether `claude` starts for a resume (`no_agent` otherwise), and whether its turn starts within the 10 s wait (`task_id`).
+    public var agentStarts = true
+    public var resumeIDInTime = true
+    /// The longest `input`, `diff` or `output` of an `entry` answer, bytes; a longer one is cut and flagged.
+    public var entryPartLimit = 16_384
+    public func set(transcripts: Bool? = nil, toolOutput: Bool? = nil, resume: Bool? = nil, prompts: Bool? = nil, contract: String? = nil,
+                    sessions: Bool? = nil, agentStarts: Bool? = nil, resumeIDInTime: Bool? = nil, entryPartLimit: Int? = nil) {
         if let transcripts { self.transcripts = transcripts }
         if let toolOutput { self.toolOutput = toolOutput }
         if let resume { self.resumeOn = resume }
         if let prompts { self.prompts = prompts }
         if let contract { self.inboxContract = contract }
+        if let sessions { self.sessionsOn = sessions }
+        if let agentStarts { self.agentStarts = agentStarts }
+        if let resumeIDInTime { self.resumeIDInTime = resumeIDInTime }
+        if let entryPartLimit { self.entryPartLimit = entryPartLimit }
+    }
+
+    /// Whether the phone may use a 1.2 feature: the contract in effect (the lower of the phone's and this Inbox's) is 1.2 or later,
+    /// and the phone declared the feature.
+    private func phoneHas(_ feature: String) -> Bool {
+        guard let d = devices[phoneAID], InboxWire.compare(inboxContract, "1.2") >= 0, InboxWire.compare(d.contract, "1.2") >= 0 else { return false }
+        return d.features.contains(feature)
+    }
+
+    /// A message as the stored-message queries (`pending`, `task`) return it: without the task object's session members.
+    private func stored(_ m: InboxMessage) -> InboxMessage {
+        var m = m
+        m.task?.session = nil; m.task?.turn = nil; m.task?.prompt = nil; m.task?.origin = nil
+        return m
     }
 
     struct Device { var aid: String; var name: String; var kind: String; var features: [String]; var contract: String }
@@ -124,6 +154,8 @@ public actor FakeInbox: InboxTransport {
     @discardableResult
     public func ask(_ task: String?, text: String, ask a: InboxAsk, pri: Int = 2) -> String {
         let id = newID("a-")
+        var a = a
+        if a.scopes?.contains(InboxPolicy.scopeSession) == true, !phoneHas("session") || a.risk > 1 { a.scopes?.removeAll { $0 == InboxPolicy.scopeSession } }
         let t = task.flatMap { tasks[$0] }
         let m = InboxMessage(id: id, kind: InboxKind.ask, at: clock, text: text, replyTo: task, thread: t?.info.thread, agent: t?.info.agent ?? "Claude Code", pri: pri,
                              task: task.flatMap { taskObject($0) }, ask: a)
@@ -367,8 +399,16 @@ public actor FakeInbox: InboxTransport {
 
     private func query(_ q: InboxQuery) throws -> Data {
         queries.append(q)
-        let modern = inboxContract != "1.1" && inboxContract != "1.0"
-        if !modern, ["sessions", "session", "transcript", "entry"].contains(q.op) { throw InboxCallError.refused("bad_op") }
+        switch q.op {
+        case "sessions", "session":
+            guard phoneHas("session") else { throw InboxCallError.refused(InboxReason.badOp) }
+            guard sessionsOn else { throw InboxCallError.refused(InboxReason.sessionsOff) }
+        case "transcript", "entry":
+            guard phoneHas("transcript") else { throw InboxCallError.refused(InboxReason.badOp) }
+            guard sessionsOn else { throw InboxCallError.refused(InboxReason.sessionsOff) }
+        default:
+            break
+        }
         switch q.op {
         case "hello":
             if let f = q.features { devices[phoneAID]?.features = f }
@@ -399,12 +439,23 @@ public actor FakeInbox: InboxTransport {
             return try encodeAny(obj)
         case "transcript", "entry":
             guard let sid = q.session, let s = sessions[sid] else { throw InboxCallError.refused(InboxReason.unknownSession) }
-            guard transcripts, devices[phoneAID]?.features.contains("transcript") == true else { throw InboxCallError.refused(InboxReason.transcriptOff) }
+            guard transcripts else { throw InboxCallError.refused(InboxReason.transcriptOff) }
             if s.gone { throw InboxCallError.refused(InboxReason.transcriptGone) }
             if q.op == "entry" {
-                guard let seq = q.seq, var d = s.details[seq] else { throw InboxCallError.refused(InboxReason.unknown) }
-                if !toolOutput { d.output = nil }
-                return try encodeAny(["entry": try JSONSerialization.jsonObject(with: encode(d))])
+                // Flat, as the Inbox answers (`EntryDetail` embeds `Entry`): the entry's members, then each part and whether it was cut.
+                guard let seq = q.seq, let d = s.details[seq], let e = s.entries.first(where: { $0.seq == seq }) else {
+                    throw InboxCallError.refused(InboxReason.unknown)
+                }
+                var obj = try JSONSerialization.jsonObject(with: encode(e)) as? [String: Any] ?? [:]
+                func part(_ key: String, _ v: String?) {
+                    guard let v else { return }
+                    let cut = v.utf8.count > entryPartLimit
+                    obj[key] = cut ? String(decoding: Data(v.utf8).prefix(entryPartLimit), as: UTF8.self) : v
+                    if cut { obj[key + "_cut"] = true }
+                }
+                part("input", d.input); part("diff", d.diff)
+                if toolOutput { part("output", d.output) }
+                return try encodeAny(obj)
             }
             let limit = min(q.limit ?? 100, 100)
             let page: [InboxTranscriptEntry]
@@ -431,11 +482,11 @@ public actor FakeInbox: InboxTransport {
             let list = order.compactMap { tasks[$0]?.info }.filter { q.state == "all" || ($0.state == "open") == (q.state != "ended") }
             return try encodeAny(["tasks": try list.map { try JSONSerialization.jsonObject(with: encode($0)) }])
         case "pending":
-            let open = asks.values.filter(\.open).map(\.message).sorted { $0.at < $1.at }
+            let open = asks.values.filter(\.open).map { stored($0.message) }.sorted { $0.at < $1.at }
             return try encodeAny(["asks": try open.map { try JSONSerialization.jsonObject(with: encode($0)) }, "tasks": [Any]()] as [String: Any])
         case "task":
             guard let id = q.id, let t = tasks[id] else { throw InboxCallError.refused(InboxReason.unknown) }
-            let stored = try t.messages.map { ["dir": "out", "received": $0.at, "message": try JSONSerialization.jsonObject(with: encode($0))] as [String: Any] }
+            let stored = try t.messages.map { ["dir": "out", "received": $0.at, "message": try JSONSerialization.jsonObject(with: encode(self.stored($0)))] as [String: Any] }
             let inputs = t.inputs.map { ["task_id": id, "id": $0.id, "text": $0.text, "at": $0.at, "from": $0.from ?? "", "taken": false] as [String: Any] }
             return try encodeAny(["task": try JSONSerialization.jsonObject(with: encode(t.info)), "messages": stored, "asks": [Any](), "inputs": inputs] as [String: Any])
         default:
@@ -469,13 +520,15 @@ public actor FakeInbox: InboxTransport {
             guard let tid = m.replyTo, let t = tasks[tid] else { return try encode(InboxAck(id: m.id, task: "accepted")) }
             if m.resume == true, t.info.state != "open", let sid = t.info.session {
                 // Contract 1.2: the turn has ended; the text may continue the session as a new turn.
-                guard let s = sessions[sid] else { return try encode(InboxAck(id: m.id, task: "refused", accepted: false, reason: InboxReason.unknownSession)) }
-                guard resumeOn, devices[phoneAID]?.features.contains("resume") == true else {
-                    return try encode(InboxAck(id: m.id, task: "refused", accepted: false, reason: InboxReason.resumeOff))
-                }
-                if s.busy { return try encode(InboxAck(id: m.id, task: "refused", accepted: false, reason: InboxReason.sessionBusy)) }
+                func refuse(_ r: String) throws -> Data { try encode(InboxAck(id: m.id, task: "refused", accepted: false, reason: r)) }
+                guard phoneHas("resume") else { return try refuse(InboxReason.badOp) }
+                guard sessionsOn else { return try refuse(InboxReason.sessionsOff) }
+                guard let s = sessions[sid] else { return try refuse(InboxReason.unknownSession) }
+                guard resumeOn else { return try refuse(InboxReason.resumeOff) }
+                if s.busy { return try refuse(InboxReason.sessionBusy) }
+                guard agentStarts else { return try refuse(InboxReason.noAgent) }
                 let nt = startTurn(sid, prompt: m.text ?? "")
-                return try encode(InboxAck(id: m.id, task: "accepted", resumed: true, turn: nt))
+                return try encode(InboxAck(id: m.id, task: "accepted", resumed: true, taskID: resumeIDInTime ? nt : nil))
             }
             tasks[tid]?.inputs.append(InboxTaskDetail.Input(id: m.id, text: m.text ?? "", at: clock, from: devices[phoneAID]?.name))
             return try encode(InboxAck(id: m.id, task: t.info.state == "open" ? "input" : "accepted"))
