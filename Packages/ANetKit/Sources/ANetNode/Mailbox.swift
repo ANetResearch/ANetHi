@@ -73,6 +73,7 @@ extension ANetNode {
                               [.text(st), .text((v.cls == .accepted ? "A:" : "P:") + v.reason), .opt(handle), .opt(dack), .int(hubID)])
         }
         for e in v.events { emit(e) }
+        if let w = v.wake { report.inboxWakes += 1; inboxWakes[w.aid] = w.n }
         if v.needsHandoff { NodeFaults.crash(at: "afterDecided") }
     }
 
@@ -137,6 +138,7 @@ extension ANetNode {
             await republishKeysIfNeeded()
             expireHeld()
             pruneReplay()
+            pruneWakes()
             var after: Int64 = 0
             var polls = 0
             var seen = Set<Int64>()

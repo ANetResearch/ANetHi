@@ -59,6 +59,12 @@ public struct InboxSyncReport: Sendable, Equatable {
     public var errors: [String] = []
     public var stoppedByDeadline = false
     public init() {}
+
+    /// Adds a further pass of the same wake.
+    public mutating func add(_ o: InboxSyncReport) {
+        inboxes = max(inboxes, o.inboxes); calls += o.calls; received += o.received; applied += o.applied; notified += o.notified
+        errors += o.errors; stoppedByDeadline = stoppedByDeadline || o.stoppedByDeadline
+    }
 }
 
 /// The answer to an approval or a question.
@@ -241,9 +247,10 @@ public actor InboxANetClient {
 
     /// Fetches and applies what every paired Inbox queued for this phone, until nothing more is waiting or `deadline` is near. A sync whose
     /// answer is lost costs nothing: its cursor was not stored, so the next one returns the same messages (applied once).
-    public func sync(deadline: Date, background: Bool) async -> InboxSyncReport {
+    /// `only`: the Inboxes to fetch from (those whose wake came in while a sync ran); nil for every paired Inbox.
+    public func sync(deadline: Date, background: Bool, only: Set<String>? = nil) async -> InboxSyncReport {
         var rep = InboxSyncReport()
-        let peers = store.peers()
+        let peers = store.peers().filter { only?.contains($0.aid) ?? true }
         rep.inboxes = peers.count
         guard !peers.isEmpty else { return rep }
         var days: Set<Date> = []

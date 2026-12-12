@@ -4,34 +4,67 @@ import HiCore
 import UserNotifications
 @testable import ANetHi
 
-// Phase 4 items 4.1 and 4.2 in the app: every wake pulls what the paired ANet Inboxes queued (a content-free push wake, item 4.4, is one
-// of them), and the notifications follow the remote-surface rule: their categories never offer Allow for high risk.
+// Phase 4 items 4.1 and 4.2 in the app: every wake pulls what the paired ANet Inboxes queued (a content-free push wake is one of them),
+// and the notifications follow the remote-surface rule: their categories never offer Allow for high risk. Item 4.4: an Inbox's own wake
+// call asks for that sync and nothing else, within the same limits.
 
-/// Records the syncs the runtime asks for.
+/// Records the syncs the runtime asks for. `during` runs inside a sync (a wake that arrives while the sync's calls drain the mailbox).
 private final class SpyInbox: InboxPulling, @unchecked Sendable {
     let paired: Bool
+    let applied: Int
     private let lock = NSLock()
-    private var _calls: [(deadline: Date, background: Bool)] = []
-    init(paired: Bool = true) { self.paired = paired }
+    private var _calls: [(deadline: Date, background: Bool, only: Set<String>?)] = []
+    var during: (@Sendable (Int) -> Void)?
+    init(paired: Bool = true, applied: Int = 2) { self.paired = paired; self.applied = applied }
     var isPaired: Bool { paired }
-    var calls: [(deadline: Date, background: Bool)] { lock.withLock { _calls } }
-    func sync(deadline: Date, background: Bool) async -> InboxSyncReport {
-        lock.withLock { _calls.append((deadline, background)) }
+    var calls: [(deadline: Date, background: Bool, only: Set<String>?)] { lock.withLock { _calls } }
+    func sync(deadline: Date, background: Bool, only: Set<String>?) async -> InboxSyncReport {
+        let n = lock.withLock { _calls.append((deadline, background, only)); return _calls.count }
+        during?(n)
         var r = InboxSyncReport()
-        r.inboxes = 1; r.applied = 2; r.notified = 1
+        r.inboxes = 1; r.applied = applied; r.notified = applied > 0 ? 1 : 0
         return r
     }
 }
 
+/// A clock the tests move.
+private nonisolated final class TestClock: @unchecked Sendable {
+    private let lock = NSLock()
+    private var t = Date()
+    var now: Date { lock.withLock { t } }
+    func advance(_ s: TimeInterval) { lock.withLock { t = t.addingTimeInterval(s) } }
+}
+
+private struct InboxRig {
+    let rt: HarnessRuntime
+    let settings: HarnessSettings
+    let node: FakeNodeControl
+    let notifier: RecordingNotifier
+    let clock: TestClock
+}
+
 @MainActor
-private func runtime(inbox: SpyInbox, nodePaired: Bool = false) -> (HarnessRuntime, HarnessSettings) {
+private func rig(inbox: SpyInbox, nodePaired: Bool = false, remind: Bool = false) -> InboxRig {
     let s = HarnessSettings(defaults: UserDefaults(suiteName: "harness.inbox.\(UUID().uuidString)")!)
     s.enabled = true
+    s.remind = remind
     let node = FakeNodeControl(status: NodeStatus(aid: DebugHarnessParts.ownerAID, state: .ready), peers: DebugHarnessParts.peers(paired: nodePaired))
-    let rt = HarnessRuntime(node: node, engine: FakeHarnessEngine(), scheduler: RecordingScheduler(), notifier: RecordingNotifier(), env: .neutral,
+    let clock = TestClock(), notifier = RecordingNotifier()
+    var env = RuntimeEnvironment.neutral
+    env.now = { clock.now }
+    let rt = HarnessRuntime(node: node, engine: FakeHarnessEngine(), scheduler: RecordingScheduler(), notifier: notifier, env: env,
                             settings: s, inbox: inbox)
-    return (rt, s)
+    return InboxRig(rt: rt, settings: s, node: node, notifier: notifier, clock: clock)
 }
+
+@MainActor
+private func runtime(inbox: SpyInbox, nodePaired: Bool = false) -> (HarnessRuntime, HarnessSettings) {
+    let r = rig(inbox: inbox, nodePaired: nodePaired)
+    return (r.rt, r.settings)
+}
+
+private nonisolated let inboxA = "bafyreih4w3kq2mqn7xg5rj6tqzv3yb2lq4c7a5xk3ufdm6s2ov5hpe4ziy"
+private nonisolated let inboxB = "bafyreidm3c7aqp2tq5x4lwn6hy2gk7m4zr5ub3vj6sefa2wqk6ul7xcnde"
 
 @Suite @MainActor struct InboxRuntimeTests {
     @Test func aPairedInboxAloneKeepsThePhoneAwakeAndIsSyncedInTheBackground() async {
@@ -63,6 +96,85 @@ private func runtime(inbox: SpyInbox, nodePaired: Bool = false) -> (HarnessRunti
         #expect(inbox.calls[0].deadline.timeIntervalSinceNow <= HarnessRuntime.inboxWakeWindow)
         _ = await rt.grace(deadline: .after(20))
         #expect(inbox.calls.count == 1)
+    }
+
+    @Test func anInboxWakeAsksForTheSyncAndNothingElse() async {
+        // A refresh wake whose drain held only a wake: the sync runs and answers it; no reminder, no mail, no task.
+        let inbox = SpyInbox(applied: 0)
+        let r = rig(inbox: inbox, remind: true)
+        r.node.queueInboxWake(from: inboxA, n: 7)
+        let s = await r.rt.wake(reason: .refresh, deadline: .after(30))
+        #expect(s.drain?.inboxWakes == 1 && s.drain?.tasksReceived == 0)
+        #expect(inbox.calls.count == 1 && inbox.calls[0].only == nil && inbox.calls[0].background)
+        #expect(s.inboxWakes == 1)
+        #expect(!s.mailFound && !s.notified)
+        #expect(r.notifier.waiting.isEmpty && r.notifier.approvals == 0)
+        #expect(r.settings.emptyDrains == 1)                           // a wake alone is no mail: the refresh backoff counts it as empty
+        #expect(await r.node.takeInboxWakes().isEmpty)
+    }
+
+    @Test func aWakeThatArrivesDuringTheSyncGetsOnePassOfThatInboxInTheSameWindow() async {
+        let inbox = SpyInbox()
+        let r = rig(inbox: inbox)
+        let node = r.node
+        inbox.during = { n in if n == 1 { node.receiveInboxWake(from: inboxB, n: 2) } }
+        let s = await r.rt.wake(reason: .notification, deadline: .after(30))
+        #expect(inbox.calls.count == 2)
+        #expect(inbox.calls[1].only == [inboxB])
+        #expect(inbox.calls[1].deadline == inbox.calls[0].deadline)       // the same window: the per-wake budget is not extended
+        #expect(inbox.calls[0].deadline.timeIntervalSinceNow <= HarnessRuntime.inboxWakeWindow)
+        #expect(s.inboxWakes == 1 && s.inbox?.applied == 4)
+    }
+
+    @Test func withoutTimeForAnotherPassALateWakeWaitsForTheNextSync() async {
+        let inbox = SpyInbox()
+        let r = rig(inbox: inbox)
+        let node = r.node, clock = r.clock
+        // The sync used up the window: less than `inboxPassMinimum` is left when the wake comes in.
+        inbox.during = { n in if n == 1 { node.receiveInboxWake(from: inboxB, n: 5); clock.advance(HarnessRuntime.inboxWakeWindow - 2) } }
+        let first = await r.rt.wake(reason: .refresh, deadline: .after(30))
+        #expect(inbox.calls.count == 1 && first.inboxWakes == 0)
+        let second = await r.rt.wake(reason: .refresh, deadline: .after(30))
+        #expect(inbox.calls.count == 2 && inbox.calls[1].only == nil)
+        #expect(second.inboxWakes == 1)
+    }
+
+    @Test func theForegroundKeepsItsSpacingForWakes() async {
+        let inbox = SpyInbox()
+        let r = rig(inbox: inbox)
+        let node = r.node
+        inbox.during = { n in if n == 1 { node.receiveInboxWake(from: inboxA, n: 3) } }
+        _ = await r.rt.wake(reason: .foreground, deadline: .none)
+        #expect(inbox.calls.count == 1)                                  // no second pass in the foreground
+        r.node.queueInboxWake(from: inboxA, n: 4)
+        _ = await r.rt.poll()
+        #expect(inbox.calls.count == 1)                                  // inside the 6 s spacing: the wakes wait
+        r.clock.advance(HarnessRuntime.inboxPollSpacing + 0.5)
+        let s = await r.rt.poll()
+        #expect(inbox.calls.count == 2 && !inbox.calls[1].background && inbox.calls[1].only == nil)
+        #expect(s.inboxWakes == 1)
+    }
+
+    @Test func aWakeInGraceIsAnsweredByTheNextSync() async {
+        let inbox = SpyInbox()
+        let r = rig(inbox: inbox)
+        r.node.queueInboxWake(from: inboxA, n: 1)
+        _ = await r.rt.grace(deadline: .after(20))
+        #expect(inbox.calls.isEmpty)
+        let s = await r.rt.wake(reason: .notification, deadline: .after(25))
+        #expect(inbox.calls.count == 1 && s.inboxWakes == 1)
+    }
+
+    @Test func aWakeNeverExceedsTheWakesBudget() async {
+        // A wake with little time left syncs within it, and leaves no room for a second pass.
+        let inbox = SpyInbox()
+        let r = rig(inbox: inbox)
+        let node = r.node
+        inbox.during = { n in if n == 1 { node.receiveInboxWake(from: inboxB, n: 2) } }
+        let started = Date()
+        _ = await r.rt.wake(reason: .notification, deadline: .after(8))
+        #expect(inbox.calls.count == 1)
+        #expect(inbox.calls[0].deadline.timeIntervalSince(started) <= 8)
     }
 
     @Test func withoutAPairedInboxNothingIsSynced() async {

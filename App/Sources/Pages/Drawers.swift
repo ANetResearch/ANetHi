@@ -362,6 +362,7 @@ struct PairDrawer: View {
                 localError = V4.node(f.rawValue)
             case .paired(let computer, let inbox):
                 session.hub?.reload()
+                await LocalComputers.shared.reload()           // Settings lists the computer at once
                 switch inbox {
                 case .none:
                     Haptics.success()

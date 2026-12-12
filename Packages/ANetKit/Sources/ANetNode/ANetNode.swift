@@ -41,6 +41,8 @@ public actor ANetNode {
     var ringCache: [[UInt8]: EncKeyPair] = [:]
     var ringDay: UInt64 = 0
     var flushing = false
+    /// ANet Inboxes that woke this phone and that the app has not taken yet (`takeInboxWakes`): AID -> last counter. Memory only.
+    var inboxWakes: [String: UInt64] = [:]
     /// Strictly increasing request times towards the push relay (a signed time is accepted once there).
     nonisolated let pushClock = MonoClock()
 

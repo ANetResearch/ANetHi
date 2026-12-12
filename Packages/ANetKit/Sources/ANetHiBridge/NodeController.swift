@@ -65,8 +65,11 @@ public final class NodeController: ANetNodeControl, @unchecked Sendable {
         var out = DrainReport()
         out.fetched = rep.fetched; out.opened = rep.opened; out.acked = rep.acked; out.refused = rep.refused
         out.held = rep.held; out.tasksReceived = rep.tasksReceived; out.errors = rep.errors; out.finishedCleanly = rep.finishedCleanly
+        out.inboxWakes = rep.inboxWakes
         return out
     }
+
+    public func takeInboxWakes() async -> [String: UInt64] { await node.takeInboxWakes() }
 
     public func forgetHub() async throws { try await node.forgetHub() }
 

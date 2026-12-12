@@ -347,13 +347,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When a message is waiting, the hub's push service pings this phone through Apple. The ping holds no message, sender or address; Apple and the hub's operator only see that this phone was pinged. With reminders on, this phone opens the message itself to tell you who it is from."
+            "value" : "When a message is waiting for this phone, including one held by a paired ANet Inbox, the hub's push service wakes the phone through Apple so that it can fetch the message. The wake carries no content: no message, sender or address. Apple and the hub's operator see only that this phone was woken. Reminders, when on, are composed on this phone after it has fetched the message."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有消息在等待时，hub 的推送服务会通过 Apple 唤醒这台手机。唤醒信号不含消息、发送者或地址；Apple 和 hub 运营方只能看到这台手机被唤醒过。开启提醒后，由这台手机自己打开消息，告诉你是谁发来的。"
+            "value" : "有消息等待这台手机时（包括已配对的 ANet Inbox 为它保留的消息），hub 的推送服务会通过 Apple 唤醒手机，以便手机取回消息。唤醒信号不含任何内容：没有消息、发送者或地址。Apple 和 hub 运营方只能看到这台手机被唤醒。开启提醒时，提醒内容由这台手机在取回消息后生成。"
           }
         }
       }
@@ -455,7 +455,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 运行中"
+            "value" : "代理运行中"
           }
         }
       }
@@ -2054,6 +2054,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "与 %@ 配对"
+          }
+        }
+      }
+    },
+    "local.settings.confirm" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove %@?"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除「%@」？"
+          }
+        }
+      }
+    },
+    "local.settings.confirm.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone will no longer connect to the computer through ANet Local. Pairing again requires a new code from the computer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机将不再通过 ANet Local 连接这台电脑。再次配对需要电脑上显示的新配对码。"
+          }
+        }
+      }
+    },
+    "local.settings.confirm.inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Also remove the ANet Inbox %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "同时移除 ANet Inbox「%@」"
+          }
+        }
+      }
+    },
+    "local.settings.confirm.inbox.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Off: the ANet Inbox stays paired with this phone, and its requests continue to arrive here."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关闭：ANet Inbox 仍与这台手机配对，它的请求仍会发送到这里。"
+          }
+        }
+      }
+    },
+    "local.settings.confirm.inbox.on" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "On: this phone also forgets the ANet Inbox and its requests. The Inbox lists this phone until it is removed on the computer."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "开启：这台手机同时移除 ANet Inbox 及其请求。在电脑上移除之前，ANet Inbox 仍会列出这台手机。"
+          }
+        }
+      }
+    },
+    "local.settings.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "The pairing could not be removed. Try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未能移除配对，请重试。"
+          }
+        }
+      }
+    },
+    "local.settings.inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Inbox: %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Inbox：%@"
+          }
+        }
+      }
+    },
+    "local.settings.paired" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Paired %@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "配对于 %@"
+          }
+        }
+      }
+    },
+    "local.settings.remove" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Remove"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "移除"
+          }
+        }
+      }
+    },
+    "local.settings.title" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Computers (ANet Local)"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "电脑（ANet Local）"
           }
         }
       }

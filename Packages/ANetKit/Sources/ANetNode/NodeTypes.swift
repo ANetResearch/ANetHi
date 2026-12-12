@@ -65,6 +65,8 @@ public enum NodeDelivery: Sendable, Equatable { case handedToHub, delivered, ref
 
 public struct DrainSummary: Sendable, Equatable {
     public var fetched = 0, opened = 0, acked = 0, refused = 0, held = 0, tasksReceived = 0
+    /// ANet Inbox wakes among the fetched messages (`InboxWake`): no mail, no task, nothing to tell the owner.
+    public var inboxWakes = 0
     public var errors: [String] = []
     public var finishedCleanly = true
     public init() {}

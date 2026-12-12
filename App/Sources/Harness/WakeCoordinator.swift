@@ -64,6 +64,8 @@ nonisolated struct WakeSummary: Sendable, Equatable {
     var joinedExisting = false
     /// What the ANet Inbox sync of this wake did (nil: no Inbox paired, or not this kind of wake).
     var inbox: InboxSyncReport?
+    /// ANet Inbox wakes (item 4.4) that this wake's sync answered.
+    var inboxWakes = 0
     init(mode: WakeMode) { self.mode = mode }
 }
 

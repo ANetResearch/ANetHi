@@ -78,7 +78,7 @@ struct BackgroundDrawer: View {
         }
     }
 
-    /// Off by default. Turning it on registers this phone's Apple push token with the hub's relay; turning it off withdraws it.
+    /// On by default (`HarnessSettings.pushWake`). On registers this phone's Apple push token with the hub's relay; off withdraws it.
     private func setPushWake(_ on: Bool) {
         pushWake = on
         HarnessSettings.shared.pushWake = on

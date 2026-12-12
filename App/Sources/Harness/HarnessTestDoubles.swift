@@ -70,6 +70,7 @@ nonisolated final class DelayedNode: ANetNodeControl, @unchecked Sendable {
         return await inner.drain(reason: reason, deadline: deadline)
     }
     func forgetHub() async throws { try await inner.forgetHub() }
+    func takeInboxWakes() async -> [String: UInt64] { await inner.takeInboxWakes() }
 }
 
 @MainActor final class FakeBackgroundTime: BackgroundTimeProviding {

@@ -102,6 +102,8 @@ public struct Deadline: Sendable {
 
 public struct DrainReport: Sendable, Equatable {
     public var fetched = 0, opened = 0, acked = 0, refused = 0, held = 0, tasksReceived = 0
+    /// ANet Inbox wakes among `fetched` (phase 4 item 4.4): no mail and nothing to tell the owner; they only make the phone fetch.
+    public var inboxWakes = 0
     public var errors: [String] = []; public var finishedCleanly = true
     public init() {}
 }
@@ -126,6 +128,12 @@ public protocol ANetNodeControl: Sendable {
     func unrespondedInbound() async -> [String]                                    // handed but not responded interaction ids, for post-crash reconciliation
     func drain(reason: DrainReason, deadline: Deadline) async -> DrainReport        // join if needed, poll, process, ack, flush outbox
     func forgetHub() async throws                                                  // keeps identity and keys; clears hub pin, notice, cursor
+    /// The ANet Inboxes that woke this phone since the last call (contract 1.1 wake), with the last counter of each; taking clears them.
+    func takeInboxWakes() async -> [String: UInt64]
+}
+
+public extension ANetNodeControl {
+    func takeInboxWakes() async -> [String: UInt64] { [:] }
 }
 
 public enum DeliveryState: Sendable, Equatable { case handedToHub, delivered, refused(reason: String) }

@@ -24,6 +24,25 @@ enum CapabilityCall {
         guard let o = JSONCodec.object(deliverable), let ev = o["evidence"] as? [String: Any], let s = ev["observed_state"] as? String else { return nil }
         return Array(s.utf8)
     }
+
+    /// The `done` result of a call as the Go daemon answers one (`deliverCapabilityResult`): the effect JSON as the deliverable, with the
+    /// provider's answer `observed` in `evidence.observed_state`, and the signed receipt over it.
+    static func doneResult(capability: String, observed: String, taskDoc: [UInt8], ix: String, nonce: String, day: UInt64, signer: SeedSigner) throws -> [UInt8] {
+        let effect: [String: Any] = ["capability": capability, "status": "SUCCESS", "nonce": nonce, "verifiable": false,
+                                     "evidence": ["verify_trust": 0, "auth_trust": 0, "observed_state": observed]]
+        let deliverable = JSONCodec.encode(effect)
+        var r = ResultResp(status: ResultResp.done)
+        r.deliverable = deliverable
+        r.receipt = try ResultVerify.buildReceipt(taskDoc: taskDoc, ix: ix, deliverable: deliverable, completedDay: day, signer: signer).marshal()
+        r.metadata = JSONCodec.encode([:])
+        return try r.marshal()
+    }
+
+    // An ANet Inbox's wake, the one call this phone serves (ReceivePipeline, `InboxWake`): the interaction kind of its answer, the label
+    // of the answer's message id, and the answer itself (the Inbox does not read it; an empty object says nothing).
+    static let wakeKind = "wake"
+    static let wakeMIDLabel = "anethi-wake/v1"
+    static let wakeAnswer = "{}"
 }
 
 /// The outcome of a capability call this node made.
@@ -110,4 +129,29 @@ extension ANetNode {
 
     /// Whether `aid` is in the book only to be called (an ANet Inbox), not as an agent.
     public nonisolated func isCallPeer(_ aid: String) -> Bool { store.kvGet(CapabilityCall.callPeerKey + aid) != nil }
+
+    /// The ANet Inboxes that woke this phone since the last call (contract 1.1 wake, `InboxWake`), each with the last counter it sent (0
+    /// when it sent none that reads as one). Taking them clears them. A wake leaves nothing else: no message, task, event or notification.
+    public func takeInboxWakes() -> [String: UInt64] {
+        defer { inboxWakes = [:] }
+        return inboxWakes
+    }
+
+    /// The answer to a wake is dropped once it has been delivered, refused or given up, and after a day in any case.
+    func pruneWakes() {
+        let cutoff = now > Limits.dayMS ? now - Limits.dayMS : 0
+        let rows = (try? store.db.query(
+            "SELECT ix FROM interaction WHERE kind=? AND role='provider' AND (created_at < ? OR ix NOT IN (SELECT ix FROM outbox WHERE state IN ('pending','sealed','retry','sent')))",
+            [.text(CapabilityCall.wakeKind), .u(cutoff)])) ?? []
+        guard !rows.isEmpty else { return }
+        _ = try? store.db.transaction {
+            for r in rows {
+                let ix = r.text(0)
+                try store.db.exec("DELETE FROM outbox_ver WHERE outbox_id IN (SELECT id FROM outbox WHERE ix=?)", [.text(ix)])
+                try store.db.exec("DELETE FROM outbox WHERE ix=?", [.text(ix)])
+                try store.db.exec("DELETE FROM message WHERE ix=?", [.text(ix)])
+                try store.db.exec("DELETE FROM interaction WHERE ix=?", [.text(ix)])
+            }
+        }
+    }
 }

@@ -48,9 +48,10 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         nonmutating set { defaults.set(newValue, forKey: Key.remind) }
     }
 
-    /// "Wake this phone when messages arrive": the push relay may ping this phone through Apple (design 18). On by default (owner goal
-    /// 2026-12-03/04: a task keeps running until it is done), but it only acts while the node switch (`enabled`) is on; the drawer says
-    /// what Apple and the relay learn (`bg.push.d`). The user can turn it off there. DEBUG: `-HiPush 1|0`.
+    /// "Wake this phone when messages arrive": the push relay may wake this phone through Apple (design 18), also for an ANet Inbox's
+    /// wake (phase 4.4). On by default (owner decisions 2026-12-04 and 2026-12-12) for a new installation and for one where the owner never
+    /// set it: only the owner's own choice in the Background drawer is stored, so an earlier explicit choice, on or off, is kept. It acts
+    /// only while the node switch (`enabled`) is on; the drawer says what Apple and the relay learn (`bg.push.d`). DEBUG: `-HiPush 1|0`.
     var pushWake: Bool {
         get {
             #if DEBUG

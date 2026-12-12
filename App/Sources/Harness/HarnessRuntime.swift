@@ -1,5 +1,8 @@
 import Foundation
 import HiCore
+import os
+
+private nonisolated let inboxWakeLog = Logger(subsystem: "chat.anet.hi", category: "inbox")
 
 /// The one entry every wake source goes through (spec 4.1): `wake(reason:deadline:)`.
 ///
@@ -32,6 +35,8 @@ actor HarnessRuntime {
     /// The paired ANet Inboxes (phase 4.1): the phone pulls what they queued for it in every wake.
     private nonisolated let inbox: (any InboxPulling)?
     private var lastInboxSync: Date?
+    /// Wakes of ANet Inboxes (item 4.4) taken from the node that no sync has answered yet: Inbox AID -> last counter.
+    private var inboxWakes: [String: UInt64] = [:]
 
     init(node: any ANetNodeControl, engine: any HarnessEngine, mirror: any InboundMirroring = NullInboundMirror(),
          scheduler: any WakeScheduling, notifier: any WakeNotifying, env: RuntimeEnvironment = .neutral,
@@ -185,15 +190,33 @@ actor HarnessRuntime {
 
     /// The ANet Inbox (phase 4.1, design 6.2): fetch and apply what every paired Inbox queued for this phone, within the wake's budget.
     /// A foreground poll tick syncs at most every `inboxPollSpacing`; the scene leaving (grace) and a continued run do not sync. A wake by
-    /// a content-free push (`.notification`, item 4.4) is an ordinary wake here: it syncs, and the client posts the notifications.
+    /// a content-free push (`.notification`) is an ordinary wake here: it syncs, and the client posts the notifications.
+    ///
+    /// An Inbox's own wake (item 4.4: a `message.send/1` call `{"kind":"wake","n":<n>}`, answered by the node, which keeps only the
+    /// Inbox's AID and `n`) asks for this sync and nothing else: it posts no notification and starts no task. A sync answers every wake
+    /// taken before it. A wake that arrives while a background wake's sync runs (its calls drain the mailbox) gets one more pass of that
+    /// Inbox within the same window when `inboxPassMinimum` is left; in the foreground it waits for the next tick after the spacing. A
+    /// wake that finds no sync (grace, a continued run, a tick inside the spacing, too little time) waits for the next one.
     private func syncInbox(_ inbox: any InboxPulling, mode: WakeMode, budget: WakeBudget, _ s: inout WakeSummary) async {
         if mode == .grace || mode.reason == .continued { return }
         let now = env.now()
         if mode == .poll, let last = lastInboxSync, now.timeIntervalSince(last) < Self.inboxPollSpacing { return }
         if budget.shouldStop { s.stoppedByDeadline = true; return }
         let end = min(budget.workDeadline.at, now.addingTimeInterval(mode == .poll ? Self.inboxPollWindow : Self.inboxWakeWindow))
+        let background = !Self.isForeground(mode)
         lastInboxSync = now
-        let r = await inbox.sync(deadline: end, background: !Self.isForeground(mode))
+        await takeInboxWakes()
+        s.inboxWakes = inboxWakes.count
+        inboxWakes = [:]
+        var r = await inbox.sync(deadline: end, background: background, only: nil)
+        await takeInboxWakes()
+        if background, !inboxWakes.isEmpty, !budget.shouldStop, end.timeIntervalSince(env.now()) >= Self.inboxPassMinimum {
+            let only = Set(inboxWakes.keys)
+            s.inboxWakes += inboxWakes.count
+            inboxWakes = [:]
+            lastInboxSync = env.now()
+            r.add(await inbox.sync(deadline: end, background: background, only: only))
+        }
         s.inbox = r
         if r.notified > 0 { s.notified = true }
         if r.applied > 0 { s.mailFound = true; settings.emptyDrains = 0 }
@@ -204,13 +227,25 @@ actor HarnessRuntime {
     static let inboxPollSpacing: TimeInterval = 6
     static let inboxPollWindow: TimeInterval = 12
     static let inboxWakeWindow: TimeInterval = 25
+    /// The least time left in the window for one more pass after a wake that came in during the sync (a call needs about 5 s).
+    static let inboxPassMinimum: TimeInterval = 6
+
+    /// Moves the node's Inbox wakes into `inboxWakes`. A debug build logs who woke the phone and the counter; a wake holds nothing else.
+    private func takeInboxWakes() async {
+        let w = await node.takeInboxWakes()
+        guard !w.isEmpty else { return }
+        #if DEBUG
+        for (aid, n) in w { inboxWakeLog.debug("inbox wake from \(String(aid.prefix(12)), privacy: .public) n=\(n, privacy: .public)") }
+        #endif
+        inboxWakes.merge(w) { max($0, $1) }
+    }
 
     private func isPaired() async -> Bool {
         await node.peers().contains { $0.pairing != .refused && ($0.role == .owner || $0.role == .trust) }
     }
 
     private func account(_ d: DrainReport, mode: WakeMode, _ s: inout WakeSummary) {
-        s.mailFound = d.fetched > 0 || d.tasksReceived > 0
+        s.mailFound = Self.mail(in: d) > 0
         residency.lastDrainAt = env.now(); residency.lastDrainReport = d
         settings.lastDrainAt = residency.lastDrainAt
         if s.mailFound { settings.emptyDrains = 0 }
@@ -220,8 +255,8 @@ actor HarnessRuntime {
 
     private func notifyIfNeeded(_ s: inout WakeSummary, drain: DrainReport?) async {
         guard settings.remind, !(await env.isForeground()) else { return }
-        if case .full(let r) = s.mode, r == .refresh || r == .processing, let d = drain, s.mailFound {
-            await notifier.notifyWaiting(count: max(d.fetched, d.tasksReceived)); s.notified = true
+        if case .full(let r) = s.mode, r == .refresh || r == .processing, let d = drain, Self.mail(in: d) > 0 {
+            await notifier.notifyWaiting(count: Self.mail(in: d)); s.notified = true
         }
         if let e = s.engine, e.stillParked > 0 { await notifier.notifyApprovalWaiting(); s.notified = true }
         if s.engine != nil {
@@ -252,6 +287,9 @@ actor HarnessRuntime {
         let doublings = n - HarnessSchedule.emptyDrainsBeforeBackoff + 1
         return min(HarnessSchedule.emptyDrainBackoffCap, HarnessSchedule.refreshEarliest * pow(2, Double(doublings)))
     }
+
+    /// What a drain brought that counts as mail: an ANet Inbox's wake is none (item 4.4).
+    static func mail(in d: DrainReport) -> Int { max(d.fetched - d.inboxWakes, d.tasksReceived) }
 
     static func needsJoin(_ s: NodeState) -> Bool {
         switch s { case .notSetUp, .joining, .awaitingAdmission: true; default: false }
@@ -306,7 +344,8 @@ actor HarnessRuntime {
 /// What the runtime needs of the ANet Inbox client (`InboxANetClient`; a fake in tests).
 nonisolated protocol InboxPulling: Sendable {
     var isPaired: Bool { get }
-    func sync(deadline: Date, background: Bool) async -> InboxSyncReport
+    /// `only`: the Inboxes to fetch from; nil for every paired Inbox.
+    func sync(deadline: Date, background: Bool, only: Set<String>?) async -> InboxSyncReport
 }
 
 extension InboxANetClient: InboxPulling {}

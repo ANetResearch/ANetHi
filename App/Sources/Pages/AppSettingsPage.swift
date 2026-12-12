@@ -52,6 +52,7 @@ struct AppSettingsPage: View {
                     agents.id("settings-agents")
                     network.id("settings-network")
                     if node.isAvailable || InboxWiring.center?.isPaired == true { InboxSettingsGroup(session: session).id("settings-inbox") }
+                    if !LocalComputers.shared.rows.isEmpty { LocalComputersGroup(session: session).id("settings-computers") }
                     storageGroup
                     about
                     #if DEBUG
@@ -80,6 +81,7 @@ struct AppSettingsPage: View {
         }
         .task {
             ledger.model = session.model
+            await LocalComputers.shared.reload()
             stats.load(model: session.model)
             await perms.refresh()
             await faster.refresh(model: session.model)

@@ -36,9 +36,10 @@ public struct PeekedMessage: Equatable, Sendable {
     public var fromAID: String
     public init(kind: Kind, fromAID: String) { self.kind = kind; self.fromAID = fromAID }
 
-    static func kind(of type: String) -> Kind {
+    /// An ANet Inbox's wake is a delegation that holds nothing to show (`InboxWake`): it is never announced as a task.
+    static func kind(of type: String, body: [UInt8] = []) -> Kind {
         switch type {
-        case MessageType.delegate: .task
+        case MessageType.delegate: InboxWake.isWake(delegateBody: body) ? .other : .task
         case MessageType.message: .message
         case MessageType.status: .status
         case MessageType.result: .result
@@ -106,7 +107,7 @@ public struct MailPeek: Sendable {
             guard let es = m["envelope"] as? String, let env = B64URL.decodeStrict(es) else { continue }
             guard let opened = try? Envelope.open(env, selfAID: snapshot.aid, ring: lookup) else { continue }
             if opened.outer.exp != nil { continue }                     // one-shot envelopes are never answered by the node: not announced
-            out.append(PeekedMessage(kind: PeekedMessage.kind(of: opened.inner.type), fromAID: opened.inner.from))
+            out.append(PeekedMessage(kind: PeekedMessage.kind(of: opened.inner.type, body: opened.inner.body), fromAID: opened.inner.from))
         }
         return out
     }

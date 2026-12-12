@@ -1,12 +1,13 @@
 # 19 - ANet Inbox: the phone as a pull device
 
-Status: phase 4 items 4.0 to 4.3 of the ANet task routing design are implemented and tested against fakes; no real Inbox, node, hub or
-ANet Local has been contacted. Item 4.4 (content-free push wake) is not implemented; its seam is described in section 7.
+Status: phase 4 items 4.0 to 4.3 of the ANet task routing design and the phone side of 4.4 (the Inbox's wake, push wake on by default,
+paired computers in Settings) are implemented and tested against fakes; no real Inbox, node, hub, push relay or ANet Local has been
+contacted. Deploying the hub's push relay is the owner's decision and outside this note (section 7).
 
 ## 1. What the phone is
 
-The phone is a device of an ANet Inbox with feature `pull` (contract 1.1). The Inbox never calls it. On every wake the phone fetches what the
-Inbox queued for it with `inbox.query/1` op `sync`, applies it to the Vault, and answers with `message.send/1`. The Inbox remains the only
+The phone is a device of an ANet Inbox with feature `pull` (contract 1.1). The Inbox never calls it with messages; it may wake it (section 7).
+On every wake the phone fetches what the Inbox queued for it with `inbox.query/1` op `sync`, applies it to the Vault, and answers with `message.send/1`. The Inbox remains the only
 arbiter: the phone checks every answer with the same rules first (`InboxPolicy.judge`, a port of the contract's `Judge`, tested against the
 Inbox's own `contract/vectors/answer.json`) and sends nothing a surface may not decide.
 
@@ -14,7 +15,9 @@ Inbox's own `contract/vectors/answer.json`) and sends nothing a surface may not 
 
 | Layer | File | Role |
 |---|---|---|
-| ANetNode | `CapabilityCall.swift` | Requester-side capability calls (item 4.0): `call`, `callOutcome`, `forgetCall`, `ensureCallPeer`, `isCallPeer`. The TaskDoc follows the Go daemon (`requires[0]` type `capability`, context `args` as JSON); the result's receipt is verified as for tasks. |
+| ANetWire | `InboxWake.swift` | An Inbox's wake (item 4.4): what makes a capability call a wake, read the same way by the node and the notification extension. |
+| ANetNode | `CapabilityCall.swift` | Requester-side capability calls (item 4.0): `call`, `callOutcome`, `forgetCall`, `ensureCallPeer`, `isCallPeer`. The TaskDoc follows the Go daemon (`requires[0]` type `capability`, context `args` as JSON); the result's receipt is verified as for tasks. Item 4.4: `takeInboxWakes`, `pruneWakes`, the wake's answer (`doneResult`). |
+| ANetNode | `ReceivePipeline.swift` | Item 4.4: an Inbox's wake is answered and kept only as the Inbox's AID and counter; a call-only peer hands the phone no other capability call. |
 | ANetHiBridge | `NodeInboxTransport.swift` | `InboxTransport` over the node: one call per operation, drained until its answer arrives or the deadline; the call is forgotten once read. |
 | HiCore | `Inbox/InboxWire.swift` | Contract 1.1 types, pairing text and proof (HMAC-SHA256 over `anet-inbox-pair/1`, base64url), identifiers. |
 | HiCore | `Inbox/InboxPolicy.swift` | `judge` and what each surface may offer (`actions`). |
@@ -25,6 +28,7 @@ Inbox's own `contract/vectors/answer.json`) and sends nothing a surface may not 
 | HiCore | `Inbox/FakeInbox.swift` | An Inbox in memory for tests and scenes; also an `InboxTransport`. |
 | App | `Harness/InboxWiring.swift` | Attaches the client to the hub; notifications, categories and their actions. |
 | App | `Pages/InboxDrawers.swift` | Question row and drawer, task drawer with conversation and composer, Settings group. |
+| App | `Harness/LocalPairing.swift`, `Pages/LocalComputersGroup.swift` | Pairing with ANet Local (4.3); the paired computers in Settings (`LocalComputers`, 4.4). |
 
 Local identifiers: tasks `inbt_<key>_<task id>`, approvals `inba_<key>_<ask id>`, questions `inbq_<key>_<ask id>`, where `<key>` is
 8 hex characters of SHA-256 of the Inbox AID. An Inbox's node is in the node's peer book with role `allow` and the call-only mark: it is not
@@ -57,7 +61,8 @@ an agent for tasks and is not listed among peers, until it is paired for tasks (
 ## 5. Background and notifications
 
 Every wake of `HarnessRuntime` syncs when an Inbox is paired (`syncInbox`): a full wake up to 25 s of its budget, a foreground poll tick at
-most every 6 s (12 s each); the scene leaving (grace) and a continued run do not sync. A paired Inbox counts as paired for scheduling and
+most every 6 s (12 s each); the scene leaving (grace) and a continued run do not sync. An Inbox's wake asks for exactly this sync
+(section 7). A paired Inbox counts as paired for scheduling and
 makes the foreground poll active. Notifications follow `bg.remind` and are posted only while the app is not in front. Their text is generic
 (no agent, computer, task or request text). Identifiers are `chat.anet.hi.inbox.<ref>`; a decided or expired request withdraws its own.
 Categories: approval (Allow once, Deny), high-risk approval (Deny), question with free text (Reply, Skip), other question (Skip), task
@@ -82,20 +87,54 @@ phone to the Inbox's device group (kind `phone`, contract 1.1, `pull`) before it
 - An old code (no `ia`, `in`, `ic`) pairs with ANet Local only, as 0.3.1 does. The pairing lives in the Keychain (this device only).
   Info.plist: `NSBonjourServices` `_anet-gw._tcp`; the local network text names ANet Local.
 
-## 7. Next
+## 7. Push wake (4.4, phone side)
 
-- 4.4 Content-free push wake, on by default: the relay's push already reaches `PushWakeHost` and `runtime.wake(.notification)`, which syncs
-  the Inbox (tested in `InboxRuntimeTests`). Missing: the Inbox (or the relay on its behalf) sending the push when it queues a message for a
-  pull device, and the phone registering for it by default.
+ANet Inbox 0.3.0-dev (contract 1.1, "Waking a phone that fetches"; `internal/core/wake.go`) wakes a pull phone with one `message.send/1`
+call whose arguments are `{"kind":"wake","n":<n>}` (no id, text, thread or file), at most once per `phone_wake_every_s` (120 s by default)
+while the owner's `phone_wake` switch is on. The call lands in the phone's hub mailbox like any mail; the hub's push relay, where it is
+deployed, turns that mail into a content-free APNs wake (`PushWakeHost`, `runtime.wake(.notification)`).
+
+- Recognition (`InboxWake.read`): the capability `message.send/1` and `kind == "wake"`. Every other member is ignored, as the contract asks
+  of receivers, and never read as content; `n` is read only as a positive integer and is logged only in debug builds (category `inbox`).
+- The node (`ReceivePipeline`) admits a wake from a peer whose role accepts tasks (an adopted Inbox is in the book with role `allow`);
+  a stranger's wake is refused with `not_accepting` and never held, a denied peer's with `denied`. An admitted wake produces no task,
+  no node event, no stored message and no notification. It is answered at once with a completed call whose answer is `{}` and a signed
+  receipt (the Inbox does not read the answer, does not repeat the call, and logs a failure only); the answer and its interaction row
+  are removed once delivered, refused or given up, and after a day in any case (`pruneWakes`). Only the Inbox's AID and the last counter
+  stay in memory until the app takes them (`takeInboxWakes`). A call-only peer (an Inbox) hands the phone no other capability call: it is
+  refused with `capability_not_public`, so it can never become a task.
+- The runtime (`syncInbox`): a sync answers every wake taken before it. A wake that arrives while a background wake's sync runs (the
+  sync's own calls drain the mailbox) gets one more pass of that Inbox only (`sync(only:)`), within the same window and only when 6 s are
+  left (`inboxPassMinimum`). In the foreground a wake waits for the next tick after the 6 s spacing; in grace and in a continued run it
+  waits for the next sync. A wake is no mail: `DrainReport.inboxWakes` is subtracted before "mail found", so it neither posts the
+  "messages waiting" reminder nor resets the refresh backoff; reminders come only from what the sync applies.
+- The notification extension (`MailPeek`) never announces a wake as a task (`.other`). With reminders on, the relay sends its `alert`
+  push for any mail; for a mailbox that holds only a wake the extension can show the generic text and nothing more (an extension cannot
+  suppress an alert without Apple's filtering entitlement). With reminders off only the silent `wake` topic is registered.
+- Push wake is on by default (owner decisions 2026-12-04 and 2026-12-12): `HarnessSettings.pushWake` is true unless the owner set it, and
+  only the owner's own choice in the Background drawer is stored, so an earlier explicit choice is kept. `bg.push.d` says that the wake
+  carries no content and that Apple and the hub's operator see only that the phone was woken.
+- Settings lists the computers paired through ANet Local (`LocalComputersGroup`, after the ANet Inbox group, shown while one is paired):
+  name, host, paired date and the Inbox adopted with it while the phone still has that Inbox. Remove opens a confirmation in place; it
+  forgets the pairing (`unpair(notifyComputer: true)` tells the computer when it can be reached) and removes the adopted Inbox only when
+  the owner turns that on in the same confirmation (off by default). The client keeps one pairing per phone, so the list has one row at
+  most today.
+
+Open: deploying the push relay (owner's decision); the generic alert for a wake-only mailbox when reminders are on (above).
 
 ## 8. Tests and scenes
 
 HiCore `InboxTests.swift` (wire, pairing proof against the Go vector, all answer vectors, policy, mapping, the client against `FakeInbox`);
-ANetKit `CapabilityCallTests.swift` and `InboxTransportTests.swift` (two nodes over the in-process hub); app `InboxAppTests.swift`
-(runtime sync, notification categories), `LocalPairingTests.swift` (4.3: old and new codes, member true, false or missing, an older
+ANetKit `CapabilityCallTests.swift` and `InboxTransportTests.swift` (two nodes over the in-process hub), `InboxWakeTests.swift` (4.4: what
+reads as a wake, the answer and what is kept, other members, other calls of an Inbox, a stranger's wake), `NotifyTests.swift` (a wake is
+never announced as a task); app `InboxAppTests.swift` (runtime sync, notification categories; 4.4: a wake asks for the sync and nothing
+else, a late wake's pass in the same window, no pass without time, the foreground spacing, grace, the budget), `InboxWakeSettingsTests.swift`
+(4.4: push wake on by default with an earlier explicit choice kept; paired computers, their Inbox, removal with and without it, a failed
+removal), `LocalPairingTests.swift` (4.3: old and new codes, member true, false or missing, an older
 answer without `inbox`, no own AID, refused and unreachable adoption, adoption exactly once); `ANetLocalClientTests` `InboxOfferTests`
 (parsing, percent-encoded Chinese names, confirmation answers, credentials stored before 0.3.2); `scripts/mac.sh test local`. Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-form` (two questions, answers
-picked), `inbox-task`, `inbox-conversation`, `inbox-pair`, and for 4.3 `local-pair`, `local-pair-old`, `local-pair-notjoined`, `local-pair-hint` (no `-HiInboxFake` needed); `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
+picked), `inbox-task`, `inbox-conversation`, `inbox-pair`, and for 4.3 `local-pair`, `local-pair-old`, `local-pair-notjoined`, `local-pair-hint` (no `-HiInboxFake` needed), and for 4.4 `settings-computers`, `settings-computers-confirm`
+(with `-HiInboxFake -HiScrollTo settings-inbox`) and `bg-drawer`; `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
 sizes are checked with the simulator's own setting (`xcrun simctl ui <device> content_size accessibility-extra-large`): the app's
 `-HiDynamicType` reaches pages, not sheets.
 

@@ -14,6 +14,7 @@ import HiCore
 /// | `inbox-form` | a form of two questions: one choice with explanations, one multiple choice |
 /// | `inbox-pair` | the Pair drawer at the Inbox confirm step |
 /// | `local-pair` / `local-pair-old` / `local-pair-notjoined` / `local-pair-hint` | ANet Local's pairing code: the confirm step with the computer's Inbox, without it, the result when the Inbox did not join, and the invite step that follows "Pair the Inbox" |
+/// | `settings-computers` / `settings-computers-confirm` | Settings: the paired Inbox and the paired ANet Local computer that brought it; the second opens the computer's removal confirmation (add `-HiScrollTo settings-inbox`) |
 ///
 /// `-HiFocus 1` brings the keyboard up on the question drawer's answer field.
 @MainActor
@@ -36,6 +37,16 @@ enum InboxScenes {
                 V4NodeScenes.ensureFakeNode()
                 s.menu.destination = .tasks
                 s.menu.drawer = .pair
+            }
+        }
+        // Phase 4.4: the computer paired through ANet Local, with the Inbox it brought, beside the paired Inboxes.
+        for name in ["settings-computers", "settings-computers-confirm"] {
+            DebugScenes.register(name: name) { s in
+                V4NodeScenes.ensureFakeNode()
+                guard let hub = s.hub, let c = await seed(vault: s.store.vault, hub: hub) else { return }
+                LocalComputers.shared = LocalPairScenes.computers(inbox: c)
+                s.menu.destination = .settings
+                s.refreshToday()
             }
         }
     }
@@ -150,5 +161,25 @@ enum LocalPairScenes {
         if inbox { u += "&ia=\(aid)&in=\(n)&ic=1.1" }
         return u
     }
+
+    /// Settings' computer list for the scenes: the scene's computer, paired three days ago, with the Inbox the scene adopted.
+    static func computers(inbox c: InboxCenter) -> LocalComputers {
+        let name = LanguageStore.current.rawValue.hasPrefix("zh") ? "林的 MacBook Pro" : "Lin's MacBook Pro"
+        let row = LocalComputers.Row(id: "a1b2c3d4", name: name, host: "Lins-MacBook-Pro.local", pairedAt: Date().addingTimeInterval(-3 * 86_400),
+                                     inboxAID: c.peers.first?.aid)
+        let rows = LockedRows([row])
+        return LocalComputers(source: .init(load: { rows.get() }, unpair: { id in rows.remove(id) }),
+                              inboxes: { Dictionary(c.peers.map { ($0.aid, $0.name) }, uniquingKeysWith: { a, _ in a }) },
+                              removeInbox: { aid in await c.remove(aid) })
+    }
+}
+
+/// Rows a scene's computer list keeps in memory.
+nonisolated final class LockedRows: @unchecked Sendable {
+    private let lock = NSLock()
+    private var rows: [LocalComputers.Row]
+    init(_ rows: [LocalComputers.Row]) { self.rows = rows }
+    func get() -> [LocalComputers.Row] { lock.withLock { rows } }
+    func remove(_ id: String) { lock.withLock { rows.removeAll { $0.id == id } } }
 }
 #endif

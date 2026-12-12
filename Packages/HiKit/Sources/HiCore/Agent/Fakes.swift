@@ -13,6 +13,8 @@ public final class FakeNodeControl: ANetNodeControl, @unchecked Sendable {
     private var _handed: [String] = []
     private var _drains: [(reason: DrainReason, deadline: Deadline)] = []
     private var _pending: [InboundTask] = []
+    private var _queuedWakes: [(aid: String, n: UInt64)] = []
+    private var _wakes: [String: UInt64] = [:]
     private let continuation: AsyncStream<NodeStatus>.Continuation
     public let statusUpdates: AsyncStream<NodeStatus>
     /// Report returned by `drain` (counters are added to it from injected tasks).
@@ -39,6 +41,11 @@ public final class FakeNodeControl: ANetNodeControl, @unchecked Sendable {
         try await sink.accept(t)
         locked { if !_handed.contains(t.id) { _handed.append(t.id) } }
     }
+    /// Queue an ANet Inbox's wake: it arrives with the next `drain` (counted in `fetched` and `inboxWakes`).
+    public func queueInboxWake(from aid: String, n: UInt64) { locked { _queuedWakes.append((aid, n)) } }
+    /// An ANet Inbox's wake that arrives now, as through a drain outside the runtime (an Inbox call waiting for its answer).
+    public func receiveInboxWake(from aid: String, n: UInt64) { locked { _wakes[aid] = n } }
+    public func takeInboxWakes() async -> [String: UInt64] { locked { let w = _wakes; _wakes = [:]; return w } }
     public var responded: [(id: String, result: InboundResult)] { locked { _responded } }
     public var drainCalls: [(reason: DrainReason, deadline: Deadline)] { locked { _drains } }
 
@@ -72,6 +79,8 @@ public final class FakeNodeControl: ANetNodeControl, @unchecked Sendable {
             _drains.append((reason, deadline)); let p = _pending; _pending = []; return (_sink, p)
         }
         var report = locked { scriptedReport }
+        let wakes = locked { () -> [(aid: String, n: UInt64)] in let w = _queuedWakes; _queuedWakes = []; for x in w { _wakes[x.aid] = x.n }; return w }
+        report.fetched += wakes.count; report.inboxWakes += wakes.count; report.acked += wakes.count
         for t in pending {
             report.fetched += 1
             do {

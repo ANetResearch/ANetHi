@@ -19,6 +19,7 @@ enum PageFormat {
     static func monthLabel(_ d: Date) -> String { d.formatted(.dateTime.month(.wide).year().locale(.hi)) }
     static func time(_ d: Date) -> String { d.formatted(.dateTime.hour().minute().locale(.hi)) }
     static func dayShort(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).locale(.hi)) }
+    static func dayYear(_ d: Date) -> String { d.formatted(.dateTime.day().month(.abbreviated).year().locale(.hi)) }
 
     /// `0:42`
     static func clock(_ seconds: TimeInterval) -> String {

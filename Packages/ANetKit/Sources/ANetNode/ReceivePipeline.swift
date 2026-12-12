@@ -17,6 +17,8 @@ struct RxVerdict {
     var held = false
     var effects: [@Sendable (NodeStore) throws -> Void] = []
     var events: [NodeEvent] = []
+    /// An ANet Inbox's wake: who sent it and its counter (0 when it carries none that reads as one).
+    var wake: (aid: String, n: UInt64)?
 
     static func noToken(_ reason: String) -> RxVerdict { RxVerdict(cls: .dropped, token: .none, reason: reason) }
     static func transient(_ reason: String, ack: AckKey?) -> RxVerdict { RxVerdict(cls: .transient, reason: reason, ack: ack, opened: ack != nil) }
@@ -141,6 +143,34 @@ extension ANetNode {
             let role = peer?.role
             let text = doc.goal
             let requestCID = CID.dagCBOR(tdBytes), nonce = binding.nonce
+            // An ANet Inbox's wake (InboxWake.swift): never a task and never held. Nothing of the call is kept: it is answered at once with a
+            // completed call whose answer is `{}` (the Inbox does not read it), the answer is dropped once it has left (`pruneWakes`), and
+            // only the sender's AID and the counter wait in memory for the app (`takeInboxWakes`).
+            if let wake = InboxWake.read(doc) {
+                switch InboundPolicy.decide(role: role, policy: policy) {
+                case .refuse(let note): return refuse(note, "wake-refused-" + note)
+                case .hold: return refuse(NoteReason.notAccepting, "wake-stranger")
+                case .accept: break
+                }
+                if existing != nil { return accepted([]) }
+                let answer: [UInt8]
+                do {
+                    answer = try CapabilityCall.doneResult(capability: InboxWake.capability, observed: CapabilityCall.wakeAnswer, taskDoc: tdBytes, ix: ix,
+                                                           nonce: nonce, day: nowMS / Limits.dayMS, signer: ident.currentSigner())
+                } catch { return later("wake-answer") }
+                let mid = deterministicMID(CapabilityCall.wakeMIDLabel, ix)
+                var v = accepted([{ st in
+                    try st.db.exec("INSERT OR IGNORE INTO interaction(ix,peer_aid,role,state,request_cid,nonce,task_doc,text,hub_id,created_at,updated_at,handed_at,responded_kind,kind) VALUES(?,?,'provider','responded','','',X'','',?,?,?,?,'done',?)",
+                                   [.text(ix), .text(from), .int(hid), .u(nowMS), .u(nowMS), .u(nowMS), .text(CapabilityCall.wakeKind)])
+                    try st.enqueue(ix: ix, to: from, mid: mid, type: MessageType.result, body: answer, now: nowMS)
+                }])
+                v.wake = (from, wake.n ?? 0)
+                return v
+            }
+            // A peer that is in the book only to be called (an ANet Inbox) hands this phone no other capability call.
+            if InboxWake.capabilityCall(doc) != nil, store.kvGet(CapabilityCall.callPeerKey + from) != nil {
+                return refuse(NoteReason.capabilityNotPublic, "call-peer-capability")
+            }
             switch InboundPolicy.decide(role: role, policy: policy) {
             case .refuse(let note): return refuse(note, "refused-" + note)
             case .accept:

@@ -129,10 +129,10 @@ final class FakeHubHTTP: NotifyHTTP, @unchecked Sendable {
     let peerAID = "bafyreihq42j7esljj5drxgieudh2ar4gsspogpejmdxmg4nezfa3twdmke"
     let hubAID = "bafyreib2rxk3rybk3aobmv5cjuql3bw2b2xhl5hrdkqmp4oqkuvdd3rkzq"
 
-    func seal(_ type: String, to ek: EncKeyPair, from: String? = nil, outerExp: Bool = false) throws -> [UInt8] {
+    func seal(_ type: String, to ek: EncKeyPair, from: String? = nil, outerExp: Bool = false, body: [UInt8]? = nil) throws -> [UInt8] {
         var i = SealedInner()
         i.from = from ?? peerAID; i.to = phoneAID; i.type = type; i.ix = "ix1"; i.mid = [UInt8](repeating: 1, count: 16)
-        i.ts = Self.now; i.exp = Self.now + 60_000; i.body = Array("secret text".utf8)
+        i.ts = Self.now; i.exp = Self.now + 60_000; i.body = body ?? Array("secret text".utf8)
         let s = try Envelope.seal(inner: i, to: ek.pub, signer: { (try Ed25519.sign(seed: [UInt8](repeating: 8, count: 32), message: $0), 0) }, random: SystemRandom(),
                                   outerExp: outerExp ? i.exp : 0)
         return try Envelope.setAccess(s.envelope, .kind0)
@@ -158,6 +158,29 @@ final class FakeHubHTTP: NotifyHTTP, @unchecked Sendable {
         #expect(http.requests.allSatisfy { $0.url.path != "/relay/ack" })
         #expect(String(decoding: http.requests[0].body, as: UTF8.self) == #"{"limit":20}"#)
         #expect(http.requests[0].headers["X-ANet-Seq"] == "1" && http.requests[0].headers["X-ANet-AID"] == phoneAID)
+    }
+
+    /// A capability call's delegation body, as an ANet Inbox's node sends one (the signature is not checked by the extension).
+    func callBody(_ capability: String, args: String) throws -> [UInt8] {
+        let doc = TaskDoc(tasks: [TaskEntry(intent: TaskIntent(body: "invoke capability " + capability),
+                                            requires: [TaskRequire(id: capability, type: "capability", necessity: "must")],
+                                            contexts: [TaskContext(key: "args", value: args, format: "json")])])
+        let req = DelegateReq(taskDoc: try doc.marshal(), envelope: SigEnvelope(signerAID: peerAID, keyStateSeq: 0, sig: [UInt8](repeating: 7, count: 64)),
+                              interactionID: "ix1")
+        return try req.marshal()
+    }
+
+    @Test func anInboxWakeIsNeverAnnouncedAsATask() async throws {
+        // Phase 4.4: an Inbox's wake holds nothing to show; another call of the same Inbox is still a task to the extension.
+        let (peek, http, _) = try fixture()
+        let day = Limits.dayMS, nb = Self.now / day * day
+        let ek = try EncKeyPair.derive(ikm: [UInt8](repeating: 3, count: 32), notBefore: nb, notAfter: nb + day)
+        http.envelopes = [try seal(MessageType.delegate, to: ek, body: try callBody("message.send/1", args: #"{"kind":"wake","n":4}"#))]
+        let got = try await peek.peek(deadline: Date().addingTimeInterval(20))
+        #expect(got == [PeekedMessage(kind: .other, fromAID: peerAID)])
+        #expect(NotifyText.plan(got, peers: [peerAID: "Office computer"]) == .generic)
+        http.envelopes = [try seal(MessageType.delegate, to: ek, body: try callBody("message.send/1", args: #"{"kind":"text","text":"hi"}"#))]
+        #expect(try await peek.peek(deadline: Date().addingTimeInterval(20)) == [PeekedMessage(kind: .task, fromAID: peerAID)])
     }
 
     @Test func plainTextNeverLeavesTheEnvelope() async throws {

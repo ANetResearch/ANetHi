@@ -139,3 +139,84 @@ enum LocalPairing {
         !o.host.isEmpty && o.host != o.serviceName ? o.host : o.addresses.joined(separator: ", ")
     }
 }
+
+/// The computers this phone is paired with through ANet Local, as Settings lists them (phase 4.4): name, host, paired date and the ANet
+/// Inbox the phone adopted with the same code. The client keeps one pairing per phone, so the list has at most one row today.
+/// Removing a computer forgets the pairing on the phone (and tells the computer when it can be reached); it removes the adopted Inbox
+/// only when the owner chooses that in the same confirmation.
+@MainActor @Observable
+final class LocalComputers {
+    nonisolated struct Row: Identifiable, Equatable, Sendable {
+        var id: String
+        var name: String
+        var host: String
+        var pairedAt: Date
+        /// The Inbox the computer named when the pairing was confirmed (`PairedComputer.inbox`), if any.
+        var inboxAID: String?
+
+        init(id: String, name: String, host: String, pairedAt: Date, inboxAID: String? = nil) {
+            self.id = id; self.name = name; self.host = host; self.pairedAt = pairedAt; self.inboxAID = inboxAID
+        }
+
+        init(_ c: PairedComputer) {
+            let name = [c.computerName, c.serviceName, c.host, c.addresses.first ?? ""].first { !$0.isEmpty } ?? ""
+            let host = !c.host.isEmpty && c.host != name ? c.host : c.addresses.joined(separator: ", ")
+            self.init(id: c.gatewayID, name: name, host: host, pairedAt: c.pairedAt, inboxAID: c.inbox?.aid)
+        }
+    }
+
+    /// Where the rows come from and how one is removed.
+    nonisolated struct Source: Sendable {
+        var load: @Sendable () async -> [Row]
+        var unpair: @Sendable (_ id: String) async throws -> Void
+    }
+
+    private(set) var rows: [Row] = []
+    /// The row whose removal failed last (its pairing is kept).
+    private(set) var failed: String?
+    let source: Source
+    /// The Inboxes this phone has: AID -> name (`InboxCenter.peers`).
+    let inboxes: @MainActor () -> [String: String]
+    let removeInbox: @MainActor (String) async -> Void
+
+    init(source: Source, inboxes: @escaping @MainActor () -> [String: String], removeInbox: @escaping @MainActor (String) async -> Void) {
+        self.source = source; self.inboxes = inboxes; self.removeInbox = removeInbox
+    }
+
+    func reload() async { rows = await source.load() }
+
+    /// The Inbox adopted with this computer: the one it named, while this phone still has it.
+    func inbox(of r: Row) -> (aid: String, name: String)? {
+        guard let aid = r.inboxAID, let name = inboxes()[aid] else { return nil }
+        return (aid, name)
+    }
+
+    /// Removes the computer, and its adopted Inbox only when `alsoInbox`. False when the pairing could not be removed (nothing changed).
+    @discardableResult
+    func remove(_ r: Row, alsoInbox: Bool) async -> Bool {
+        let adopted = alsoInbox ? inbox(of: r) : nil
+        do { try await source.unpair(r.id) } catch { failed = r.id; return false }
+        failed = nil
+        rows.removeAll { $0.id == r.id }
+        if let adopted { await removeInbox(adopted.aid) }
+        return true
+    }
+
+    /// The pairing the client keeps, as rows.
+    nonisolated static func rows(_ client: ANetLocalClient) async -> [Row] {
+        guard let c = try? await client.pairedComputer() else { return [] }
+        return [Row(c)]
+    }
+
+    /// The app's list: the Keychain pairing of `LocalPairing.client` and the Inboxes of `InboxWiring.center`. Debug scenes replace it.
+    static var shared: LocalComputers = live()
+
+    static func live() -> LocalComputers {
+        let client = LocalPairing.client
+        let load: @Sendable () async -> [Row] = { await rows(client) }
+        let unpair: @Sendable (String) async throws -> Void = { _ in try await client.unpair(notifyComputer: true) }
+        return LocalComputers(source: Source(load: load, unpair: unpair),
+                              inboxes: { Dictionary((InboxWiring.center?.peers ?? []).map { ($0.aid, $0.name) }, uniquingKeysWith: { a, _ in a }) },
+                              removeInbox: { aid in await InboxWiring.center?.remove(aid) })
+    }
+}
