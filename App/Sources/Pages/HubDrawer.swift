@@ -24,12 +24,26 @@ struct HubDrawer: View {
                     .onChange(of: text) { _, _ in invalid = false }
                     .onSubmit { save() }
                 if invalid { ShFieldError(V4.node("node.hub.invalid")) }
+                if model.status.hubURL != nil {
+                    ShField(V4.node("node.hub.status")) {
+                        HStack(spacing: 6) {
+                            if model.isReady { ShDot(size: 6) }
+                            Text(model.stateSentence).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                        }
+                    }
+                    .padding(.top, 16)
+                    .accessibilityElement(children: .combine)
+                }
             }
             .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8)
             Spacer(minLength: 0)
             ShDrawerFooter {
                 ShButton(V4.node("node.hub.save"), variant: .default, loading: busy, fill: true) { save() }
                     .disabled(text.trimmingCharacters(in: .whitespaces).isEmpty)
+                if model.status.hubURL != nil {
+                    ShButton(V4.node("node.checkNow"), variant: .outline, loading: model.checking, fill: true) { Task { await model.checkNow() } }
+                        .disabled(busy)
+                }
             }
         }
         .onAppear {

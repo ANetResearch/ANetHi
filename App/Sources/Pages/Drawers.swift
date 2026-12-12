@@ -470,6 +470,7 @@ struct PairDrawer: View {
         case .refused("bad_proof"): V4.node("inbox.pair.code")
         case .refused("no_window"): V4.node("inbox.pair.closed")
         case .refused: V4.node("inbox.pair.refused")
+        case .unavailable("not_joined"): V4.node("inbox.pair.nojoin")
         case .timedOut, .unavailable: V4.node("inbox.pair.noreach")
         }
     }

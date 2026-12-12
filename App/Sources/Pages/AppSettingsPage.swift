@@ -446,9 +446,12 @@ struct AppSettingsPage: View {
                 ShItem(variant: .default, size: .xs, action: { session.menu.present(.hub) }) {
                     ShItemContent {
                         ShItemTitle(V4.node("node.hub.address"))
-                        ShItemDescription(node.hubHost ?? V4.node("node.state.none"))
+                        ShItemDescription(node.hubHost.map { "\($0) · \(node.stateSentence)" } ?? V4.node("node.state.none"), lines: 2)
                     }
-                    ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                    ShItemActions {
+                        if node.isReady { ShDot(size: 6) }
+                        Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                    }
                 }
                 ShSeparator()
                 SettingsSwitch(label: V4.node("node.policy.ask"), description: nil,

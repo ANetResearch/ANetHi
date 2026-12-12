@@ -88,6 +88,22 @@ private struct Rig {
         #expect(r.node.drainCalls.isEmpty)
     }
 
+    @Test func unpairedPhoneJoinsInTheForegroundOnly() async {
+        for state in [NodeState.notSetUp, .joining(.pinHub), .offline(since: Date()), .failed(code: "register")] {
+            let fg = Rig(paired: false, state: state); await fg.runtime.start()
+            let s = await fg.runtime.wake(reason: .foreground, deadline: .none)
+            #expect(s.skip == .unpaired)
+            #expect(fg.node.drainCalls.count == 1)                                  // the join; nothing scheduled
+            #expect(fg.scheduler.refreshes.isEmpty)
+            let bg = Rig(paired: false, state: state); await bg.runtime.start()
+            _ = await bg.runtime.wake(reason: .refresh, deadline: .after(30))
+            #expect(bg.node.drainCalls.isEmpty)
+        }
+        let ready = Rig(paired: false, state: .ready); await ready.runtime.start()
+        _ = await ready.runtime.wake(reason: .foreground, deadline: .none)
+        #expect(ready.node.drainCalls.isEmpty)                                       // registered: nothing to do until something is paired
+    }
+
     @Test func disabledDoesNothingAtAll() async {
         let r = Rig(enabled: false); await r.runtime.start()
         let s = await r.runtime.wake(reason: .refresh, deadline: .after(30))

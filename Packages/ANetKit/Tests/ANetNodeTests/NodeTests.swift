@@ -18,6 +18,16 @@ import Testing
         #expect(try p.keystore.get(.k0) == nil)
     }
 
+    @Test func joinIfNeededRegistersANodeThatNeverJoined() async throws {
+        let hub = try FakeHub()
+        let p = try await makePhone(hub, join: false)                    // hub pinned at configure, no identity, never drained
+        #expect(await p.node.joinIfNeeded(deadline: Date().addingTimeInterval(60)))
+        let s = await p.node.status()
+        #expect(s.state == .ready)
+        #expect(await hub.registered(try #require(s.aid)))
+        #expect(await p.node.joinIfNeeded(deadline: Date().addingTimeInterval(60)))   // registered: no second join
+    }
+
     @Test func closedHubWaitsForAdmissionThenJoins() async throws {
         let hub = try FakeHub(closed: true)
         let p = try await makePhone(hub, join: false)

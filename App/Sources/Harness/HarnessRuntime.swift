@@ -137,7 +137,15 @@ actor HarnessRuntime {
         if paired != settings.pairedCache { settings.pairedCache = paired }
         let active = await node.peers().contains { $0.pairing == .active && ($0.role == .owner || $0.role == .trust) }
         if active != settings.activeCache { settings.activeCache = active }
-        guard paired else { s.skip = .unpaired; residency.phase = .suspended; publish(); return s }
+        guard paired else {
+            // Nothing is paired yet, but the node is on with its hub (owner decision 2026-12-04): in the foreground it joins, so that the
+            // first pairing finds it registered. The mailbox is not read and nothing is scheduled.
+            if case .full = mode, Self.isForeground(mode), !budget.shouldStop, Self.needsJoinUnpaired((await node.status()).state) {
+                _ = try? await node.ownCard()
+                _ = await node.drain(reason: Self.drainReason(for: mode), deadline: budget.workDeadline)
+            }
+            s.skip = .unpaired; residency.phase = .suspended; publish(); return s
+        }
 
         residency.phase = Self.phase(for: mode); publish()
         defer { if !Self.isForeground(mode) { residency.phase = .suspended; publish() } }
@@ -293,6 +301,12 @@ actor HarnessRuntime {
 
     static func needsJoin(_ s: NodeState) -> Bool {
         switch s { case .notSetUp, .joining, .awaitingAdmission: true; default: false }
+    }
+
+    /// An unpaired phone joins in the foreground until it is registered: any state but ready (offline and failed included, so that the
+    /// next time the app is opened tries again).
+    static func needsJoinUnpaired(_ s: NodeState) -> Bool {
+        if case .ready = s { false } else { true }
     }
 
     static func isForeground(_ m: WakeMode) -> Bool {

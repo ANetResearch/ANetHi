@@ -160,6 +160,20 @@ public actor ANetNode {
         }
     }
 
+    /// Whether this node is registered with the hub it has pinned.
+    var isRegistered: Bool { hubAID != nil && store.kvText("registered_hub") == hubAID }
+
+    /// Joins the hub now when this node has not joined yet (identity, registration, key set): for an action that needs the node on the
+    /// hub before anything is paired that would wake it, such as pairing with an ANet Inbox. One drain at most; true once registered.
+    public func joinIfNeeded(deadline: Date) async -> Bool {
+        if isRegistered { return true }
+        guard hubURL != nil else { return false }
+        // A node that never created its identity has no signing key, which the drain reads as a locked phone: create it first.
+        do { _ = try ensureIdentity() } catch { return false }
+        _ = await drain(reason: .manual, deadline: deadline)
+        return isRegistered
+    }
+
     public func ownCard() async throws -> NodeCard {
         guard let url = hubURL else { throw NodeError.notConfigured }
         let aid = try ensureIdentity()

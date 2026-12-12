@@ -12,8 +12,16 @@ public final class NodeInboxTransport: InboxTransport, @unchecked Sendable {
 
     public init(node: ANetNode, pause: Duration = .milliseconds(700)) { self.node = node; self.pause = pause }
 
+    /// The longest a join may take ahead of a call (proof of work, registration, key set).
+    static let joinBudget: TimeInterval = 30
+
+    /// This phone's AID once its node is on the hub. An Inbox answers only a registered node, and nothing wakes the node of a phone
+    /// that has nothing paired yet, so a phone that has not joined joins here, before its first call.
     public func ownAID() async throws -> String {
-        do { return try await node.ownCard().aid } catch { throw InboxCallError.unavailable("not_joined") }
+        let aid: String
+        do { aid = try await node.ownCard().aid } catch { throw InboxCallError.unavailable("not_joined") }
+        guard await node.joinIfNeeded(deadline: Date().addingTimeInterval(Self.joinBudget)) else { throw InboxCallError.unavailable("not_joined") }
+        return aid
     }
 
     public func ensurePeer(aid: String, name: String) async throws {

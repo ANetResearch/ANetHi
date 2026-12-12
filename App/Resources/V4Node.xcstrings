@@ -1106,6 +1106,23 @@
         }
       }
     },
+    "inbox.pair.nojoin" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This phone has not joined the hub yet. Check its connection under Settings › Hub address, then try again."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台手机尚未加入 Hub。请在 设置 › Hub 地址 中查看连接状态后重试。"
+          }
+        }
+      }
+    },
     "inbox.pair.noreach" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -2564,6 +2581,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "保存地址"
+          }
+        }
+      }
+    },
+    "node.hub.status" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Connection"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "连接状态"
           }
         }
       }
