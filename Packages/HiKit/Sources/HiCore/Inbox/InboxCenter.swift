@@ -28,6 +28,9 @@ public final class InboxCenter: InboxDeciding {
     public private(set) var revision = 0
     /// Days whose stream must be projected again (the app wires `NoteStore.refresh(days:)` and the hub's reload here).
     @ObservationIgnored public var onChange: (([Date]) -> Void)?
+    /// Told when the first Inbox is paired or adopted and when the last one is removed (the app's push registration follows it).
+    @ObservationIgnored public var onPairedChange: ((Bool) -> Void)?
+    @ObservationIgnored private var wasPaired: Bool?
 
     public init(client: InboxANetClient, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client; self.clock = clock
@@ -43,6 +46,9 @@ public final class InboxCenter: InboxDeciding {
         let now = clock()
         questions = store.openRequests().filter { !$0.isApproval && $0.expiresAt > now }
         revision &+= 1
+        let paired = !peers.isEmpty
+        if let was = wasPaired, was != paired { onPairedChange?(paired) }
+        wasPaired = paired
     }
 
     /// The client reports a change (any thread): reload on the main actor and pass the days on.

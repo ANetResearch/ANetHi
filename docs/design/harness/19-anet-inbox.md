@@ -108,9 +108,15 @@ deployed, turns that mail into a content-free APNs wake (`PushWakeHost`, `runtim
   left (`inboxPassMinimum`). In the foreground a wake waits for the next tick after the 6 s spacing; in grace and in a continued run it
   waits for the next sync. A wake is no mail: `DrainReport.inboxWakes` is subtracted before "mail found", so it neither posts the
   "messages waiting" reminder nor resets the refresh backoff; reminders come only from what the sync applies.
-- The notification extension (`MailPeek`) never announces a wake as a task (`.other`). With reminders on, the relay sends its `alert`
-  push for any mail; for a mailbox that holds only a wake the extension can show the generic text and nothing more (an extension cannot
-  suppress an alert without Apple's filtering entitlement). With reminders off only the silent `wake` topic is registered.
+- Registration (owner decision 2026-12-12): while at least one ANet Inbox is paired the phone registers with the push relay for silent
+  wakes only (`PushCenter.topics`: `wake`, never `alert`), so the relay never shows a generic banner for Inbox traffic (an extension
+  cannot suppress an alert without Apple's filtering entitlement), and the extension holds no key copy. After the wake's sync the app
+  posts its own Inbox notice under the existing rules (`bg.remind`, not in front, content-free text). Without an Inbox the registration
+  is as before (`wake`, plus `alert` with reminders on). `InboxCenter.onPairedChange` (the first Inbox paired or adopted, the last one
+  removed) and the reminder switch re-register; `InboxWiring.pushFollows` also checks once when the client is attached. The Background
+  drawer says, with an Inbox paired, that reminders come from the app after it fetches and may arrive later than a direct alert, because
+  iOS limits silent wakes (`bg.remind.inbox`; the relay sends silent wakes at most every 15 minutes per device, design 18).
+- The notification extension (`MailPeek`) never announces a wake as a task (`.other`), for a phone that still receives alerts.
 - Push wake is on by default (owner decisions 2026-12-04 and 2026-12-12): `HarnessSettings.pushWake` is true unless the owner set it, and
   only the owner's own choice in the Background drawer is stored, so an earlier explicit choice is kept. `bg.push.d` says that the wake
   carries no content and that Apple and the hub's operator see only that the phone was woken.
@@ -120,7 +126,7 @@ deployed, turns that mail into a content-free APNs wake (`PushWakeHost`, `runtim
   the owner turns that on in the same confirmation (off by default). The client keeps one pairing per phone, so the list has one row at
   most today.
 
-Open: deploying the push relay (owner's decision); the generic alert for a wake-only mailbox when reminders are on (above).
+Not yet exercised against a running relay or a real Inbox; the tests use the registrar's scripted HTTP and fakes.
 
 ## 8. Tests and scenes
 
@@ -130,11 +136,12 @@ reads as a wake, the answer and what is kept, other members, other calls of an I
 never announced as a task); app `InboxAppTests.swift` (runtime sync, notification categories; 4.4: a wake asks for the sync and nothing
 else, a late wake's pass in the same window, no pass without time, the foreground spacing, grace, the budget), `InboxWakeSettingsTests.swift`
 (4.4: push wake on by default with an earlier explicit choice kept; paired computers, their Inbox, removal with and without it, a failed
-removal), `LocalPairingTests.swift` (4.3: old and new codes, member true, false or missing, an older
+removal), `PushCenterTests.swift` `PushInboxTopicsTests` (the topics for every combination of Inbox, reminders and push wake; re-registration
+at the first pairing, the last removal and the reminder switch), `InboxAppTests` (no generic notice beside the Inbox's own), `LocalPairingTests.swift` (4.3: old and new codes, member true, false or missing, an older
 answer without `inbox`, no own AID, refused and unreachable adoption, adoption exactly once); `ANetLocalClientTests` `InboxOfferTests`
 (parsing, percent-encoded Chinese names, confirmation answers, credentials stored before 0.3.2); `scripts/mac.sh test local`. Scenes with `-HiInboxFake`: `inbox-tray`, `inbox-question`, `inbox-form` (two questions, answers
 picked), `inbox-task`, `inbox-conversation`, `inbox-pair`, and for 4.3 `local-pair`, `local-pair-old`, `local-pair-notjoined`, `local-pair-hint` (no `-HiInboxFake` needed), and for 4.4 `settings-computers`, `settings-computers-confirm`
-(with `-HiInboxFake -HiScrollTo settings-inbox`) and `bg-drawer`; `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
+(with `-HiInboxFake -HiScrollTo settings-inbox`), `bg-drawer` and `bg-drawer-inbox` (with `-HiInboxFake`); `-HiFocus 1` brings the keyboard up in the question and task drawers. Large text
 sizes are checked with the simulator's own setting (`xcrun simctl ui <device> content_size accessibility-extra-large`): the app's
 `-HiDynamicType` reaches pages, not sheets.
 

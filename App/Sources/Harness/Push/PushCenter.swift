@@ -14,6 +14,9 @@ private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "p
 /// Wanted = the node switch is on AND "Wake this phone when messages arrive" is on. Topics = `wake` (silent, content-free), plus `alert`
 /// when "Remind me about waiting messages" is on: the relay then sends one visible push that the extension turns into words and that also
 /// carries `content-available`, so turning reminders on never costs the phone the wakes that keep its tasks going (design 18 section 10.2).
+/// While an ANet Inbox is paired the topic is `wake` alone (owner decision 2026-12-12): the relay would otherwise show a generic banner
+/// for every Inbox wake beside the app's own Inbox notice, which the app posts after the wake's sync (`bg.remind`, not in front). The
+/// registration follows the first Inbox paired and the last one removed (`inboxPairingChanged`).
 @MainActor
 final class PushCenter {
     static let shared = PushCenter()
@@ -40,6 +43,8 @@ final class PushCenter {
         default: false
         }
     }
+    /// Whether an ANet Inbox is paired. Replaced by tests.
+    var inboxPaired: @MainActor () -> Bool = { InboxWiring.center?.isPaired ?? HarnessHost.shared.inboxPaired }
     var nodeAccess: @MainActor () -> (access: (any PushNodeAccess)?, node: (any ANetNodeControl)?) = {
         let p = HarnessHost.shared.parts; return (p?.push, p?.node)
     }
@@ -60,7 +65,10 @@ final class PushCenter {
     var laStartHex: String? { defaults.string(forKey: Key.laStart) }
 
     var isWanted: Bool { settings.enabled && settings.pushWake }
-    var topics: [String] { settings.remind ? ["wake", "alert"] : ["wake"] }
+    var topics: [String] { Self.topics(remind: settings.remind, inboxPaired: inboxPaired()) }
+
+    /// `wake` always; `alert` for reminders only while no ANet Inbox is paired.
+    static func topics(remind: Bool, inboxPaired: Bool) -> [String] { remind && !inboxPaired ? ["wake", "alert"] : ["wake"] }
     /// Live Activities ask for update tokens only when someone is going to use them.
     var wantsLiveActivityTokens: Bool { isWanted }
 
@@ -127,6 +135,15 @@ final class PushCenter {
         guard isWanted else { return }
         reconcileLater(background: background)
     }
+
+    /// The first ANet Inbox was paired or adopted, or the last one removed: the topics change, so the registration follows.
+    func inboxPairingChanged() {
+        guard isWanted else { return }
+        reconcileLater()
+    }
+
+    /// Waits for the pass in flight (tests).
+    func settled() async { while let t = running { await t.value } }
 
     func becameActive() {
         guard isWanted else { return }
@@ -216,11 +233,12 @@ final class PushCenter {
         guard isWanted else { lastOutcome = await reg.apply(nil); return }
         guard let token = tokenHex else { requestTokenOnce(); lastOutcome = .deferred("no_token"); return }
         guard let ctx = await context() else { lastOutcome = .deferred("not_ready"); return }
+        let topics = self.topics
         let desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
         lastOutcome = await reg.apply(desired, force: force, attempts: background ? PushRegistrar.backgroundAttempts : PushRegistrar.backoff.count + 1)
-        // The extension gets the node's keys only while a worded reminder can actually be shown: reminders on AND notifications allowed
-        // in iOS Settings. Turning either off removes the copy at the next pass (launch, foreground, wake).
-        if settings.remind, await notificationsAllowed() {
+        // The extension gets the node's keys only while a worded reminder can actually be shown: the `alert` topic (reminders on and no
+        // ANet Inbox paired) AND notifications allowed in iOS Settings. Losing either removes the copy at the next pass.
+        if topics.contains("alert"), await notificationsAllowed() {
             let m = mirror ?? NotifyMirror.live()
             lastMirror = m.sync(NotifySnapshot(aid: ctx.aid, hubURL: ctx.hubURL.absoluteString, hubAID: ctx.hubAID, keyStateSeq: ctx.keyStateSeq, peers: ctx.peers))
         } else {

@@ -181,3 +181,67 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         #expect(b["la_start_token"] as? String == String(repeating: "11", count: 32))
     }
 }
+
+/// Owner decision 2026-12-12 (4.4): while an ANet Inbox is paired the phone takes silent wakes only, so the relay never shows a generic
+/// banner for Inbox traffic; the app posts its own Inbox notice after the wake's sync. Without an Inbox nothing changes.
+@Suite @MainActor struct PushInboxTopicsTests {
+    @Test func theTopicsForEveryCombination() async throws {
+        for wake in [false, true] {
+            for remind in [false, true] {
+                for inbox in [false, true] {
+                    let r = CenterRig(wake: wake, remind: remind)
+                    r.center.inboxPaired = { inbox }
+                    await r.center.reconcile()
+                    let label = "wake \(wake) remind \(remind) inbox \(inbox)"
+                    guard wake else { #expect(r.http.requests.isEmpty, "\(label)"); continue }
+                    let alert = remind && !inbox
+                    #expect(try json(r.http.requests.first)["topics"] as? [String] == (alert ? ["wake", "alert"] : ["wake"]), "\(label)")
+                    // The extension holds the node's keys only while the relay sends it something to word.
+                    #expect(r.keychain.items.isEmpty == !alert, "\(label)")
+                }
+            }
+        }
+    }
+
+    @Test func theFirstInboxAndTheLastRemovalReRegister() async throws {
+        let r = CenterRig(remind: true)
+        let vault = try Vault(directory: FileManager.default.temporaryDirectory.appendingPathComponent("push-inbox-\(UUID())"))
+        let fake = FakeInbox(name: "ink-mac")
+        let inbox = InboxCenter(client: InboxANetClient(store: try InboxVault(vault: vault), transport: fake))
+        r.center.inboxPaired = { inbox.isPaired }
+        InboxWiring.pushFollows(inbox, push: r.center)
+        await r.center.settled()
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake", "alert"])
+        #expect(!r.keychain.items.isEmpty)
+        let before = r.http.requests.count
+        _ = try await inbox.pair(await fake.pairText)                     // the first Inbox: silent wakes only
+        await r.center.settled()
+        #expect(r.http.requests.count == before + 1)
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake"])
+        #expect(r.keychain.items.isEmpty && !FileManager.default.fileExists(atPath: r.snapshot.path))
+        inbox.reload()                                                    // no change of pairing: nothing is sent
+        await r.center.settled()
+        #expect(r.http.requests.count == before + 1)
+        await inbox.remove(fake.aid)                                      // the last one removed: reminders use the relay again
+        await r.center.settled()
+        #expect(r.http.requests.count == before + 2)
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake", "alert"])
+    }
+
+    @Test func theReminderSwitchReRegistersUnderTheSameRule() async throws {
+        let r = CenterRig(remind: false)
+        r.center.inboxPaired = { true }
+        await r.center.reconcile()
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake"])
+        r.settings.remind = true
+        r.center.settingsChanged()
+        await r.center.settled()
+        // Same topics with an Inbox paired: the forced pass registers again, still without `alert`, and gives the extension no keys.
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake"])
+        #expect(r.keychain.items.isEmpty)
+        r.center.inboxPaired = { false }
+        r.center.settingsChanged()
+        await r.center.settled()
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake", "alert"])
+    }
+}

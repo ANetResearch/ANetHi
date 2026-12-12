@@ -14,6 +14,7 @@ import HiCore
 /// | `inbox-form` | a form of two questions: one choice with explanations, one multiple choice |
 /// | `inbox-pair` | the Pair drawer at the Inbox confirm step |
 /// | `local-pair` / `local-pair-old` / `local-pair-notjoined` / `local-pair-hint` | ANet Local's pairing code: the confirm step with the computer's Inbox, without it, the result when the Inbox did not join, and the invite step that follows "Pair the Inbox" |
+/// | `bg-drawer-inbox` | the Background drawer with an Inbox paired: reminders come from the app (silent wakes only) |
 /// | `settings-computers` / `settings-computers-confirm` | Settings: the paired Inbox and the paired ANet Local computer that brought it; the second opens the computer's removal confirmation (add `-HiScrollTo settings-inbox`) |
 ///
 /// `-HiFocus 1` brings the keyboard up on the question drawer's answer field.
@@ -38,6 +39,14 @@ enum InboxScenes {
                 s.menu.destination = .tasks
                 s.menu.drawer = .pair
             }
+        }
+        // Phase 4.4: with an Inbox paired the Background drawer says that reminders come from the app.
+        DebugScenes.register(name: "bg-drawer-inbox") { s in
+            V4NodeScenes.attach(.ready)
+            s.debugPaired = true
+            guard let hub = s.hub, await seed(vault: s.store.vault, hub: hub) != nil else { return }
+            s.menu.destination = .agents
+            s.menu.drawer = .bg
         }
         // Phase 4.4: the computer paired through ANet Local, with the Inbox it brought, beside the paired Inboxes.
         for name in ["settings-computers", "settings-computers-confirm"] {

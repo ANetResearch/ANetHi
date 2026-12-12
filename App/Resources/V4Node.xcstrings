@@ -392,6 +392,23 @@
         }
       }
     },
+    "bg.remind.inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "With an ANet Inbox paired, ANet Hi shows reminders itself after it has fetched the messages. They may arrive later than a direct alert, because iOS limits how often it wakes an app in the background."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已配对 ANet Inbox 时，提醒由 ANet Hi 在取回消息后自行显示。由于 iOS 会限制在后台唤醒 App 的频率，提醒可能晚于直接推送的通知。"
+          }
+        }
+      }
+    },
     "bg.run.caption" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -49,6 +49,14 @@ enum InboxWiring {
         Task { await client.configure(texts: texts, onChange: { days in c.clientChanged(days) }) }
         InboxNotifier.registerCategories()
         hub.reload()
+        pushFollows(c, push: PushCenter.shared)
+    }
+
+    /// The push registration follows the Inboxes (4.4, owner decision 2026-12-12): silent wakes only while one is paired. Checked once
+    /// now (a registration made before the client was attached), then at the first pairing and the last removal.
+    static func pushFollows(_ c: InboxCenter, push: PushCenter) {
+        c.onPairedChange = { [weak push] _ in push?.inboxPairingChanged() }
+        push.inboxPairingChanged()
     }
 
     #if DEBUG

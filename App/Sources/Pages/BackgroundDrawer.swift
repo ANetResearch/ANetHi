@@ -17,6 +17,7 @@ struct BackgroundDrawer: View {
         let off = systemOff || !model.residency.backgroundRefreshAvailable
         VStack(spacing: 0) {
             ShDrawerHeader { ShDrawerTitle(V4.node("bg.title")) }
+            ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     para(V4.node("bg.body"), foreground: true)
@@ -30,6 +31,8 @@ struct BackgroundDrawer: View {
                     ShSwitch(isOn: Binding(get: { pushWake }, set: { setPushWake($0) }), label: V4.node("bg.push"))
                     para(V4.node("bg.push.d"))
                     ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
+                    // With an ANet Inbox paired the phone takes silent wakes only (`PushCenter.topics`): the reminder is the app's own.
+                    if InboxWiring.center?.isPaired == true { para(V4.node("bg.remind.inbox")).id("bg-remind-inbox") }
                     if off || lowPower {
                         if lowPower { para(V4.node("bg.lowpower")) }
                         ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
@@ -46,6 +49,14 @@ struct BackgroundDrawer: View {
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }
             .scrollIndicators(.hidden)
+            #if DEBUG
+            .task {
+                guard DebugScenes.launch.scene == "bg-drawer-inbox" else { return }
+                try? await Task.sleep(for: .milliseconds(600))
+                proxy.scrollTo("bg-remind-inbox", anchor: .center)
+            }
+            #endif
+            }
         }
         .onAppear {
             systemOff = BackgroundEnvironment.refreshStatusOff

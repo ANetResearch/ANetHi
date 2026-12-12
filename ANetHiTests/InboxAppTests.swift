@@ -177,6 +177,19 @@ private nonisolated let inboxB = "bafyreidm3c7aqp2tq5x4lwn6hy2gk7m4zr5ub3vj6sefa
         #expect(inbox.calls[0].deadline.timeIntervalSince(started) <= 8)
     }
 
+    @Test func withAnInboxTheReminderIsTheInboxNoticeAlone() async {
+        // Silent wakes only while an Inbox is paired (`PushCenter.topics`): the wake's sync posts the Inbox's own notice, and the runtime
+        // adds no generic one, whether iOS or the relay woke the phone.
+        for reason in [WakeReason.refresh, .notification] {
+            let inbox = SpyInbox(applied: 1)
+            let r = rig(inbox: inbox, remind: true)
+            r.node.queueInboxWake(from: inboxA, n: 1)
+            let s = await r.rt.wake(reason: reason, deadline: .after(30))
+            #expect(s.inbox?.notified == 1 && s.notified)
+            #expect(r.notifier.waiting.isEmpty && r.notifier.approvals == 0)
+        }
+    }
+
     @Test func withoutAPairedInboxNothingIsSynced() async {
         let inbox = SpyInbox(paired: false)
         let (rt, _) = runtime(inbox: inbox, nodePaired: true)
