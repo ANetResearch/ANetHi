@@ -64,7 +64,9 @@ build() {
 hub_up() {
   mkdir -p "$RIG/hub-data" "$RIG/logs"
   if curl -fsS "$HUB_URL/healthz" >/dev/null 2>&1; then echo "hub already up"; return; fi
-  nohup "$BIN/anet-hub" --addr "127.0.0.1:$HUB_PORT" --data "$RIG/hub-data" --public-url "$HUB_URL" \
+  # ANET_RIG_HUB_ARGS: extra hub flags, e.g. --mailbox-events unix:///<path> for the anet-push event sink (hub 0.4.0).
+  # shellcheck disable=SC2086
+  nohup "$BIN/anet-hub" --addr "127.0.0.1:$HUB_PORT" --data "$RIG/hub-data" --public-url "$HUB_URL" ${ANET_RIG_HUB_ARGS:-} \
     >"$RIG/logs/hub.log" 2>&1 </dev/null &
   echo $! >"$RIG/hub.pid"
   for _ in $(seq 50); do curl -fsS "$HUB_URL/healthz" >/dev/null 2>&1 && return; sleep 0.2; done

@@ -1,9 +1,11 @@
 //go:build e2e
 
 // End to end: a real anet-hub and two real anet nodes (scripts/anet-rig.sh), the real anet-push
-// binary reading the hub's hub.db, and a fake APNs. Node B is the "phone": it registers with the
-// relay, goes to sleep (its daemon is stopped, so its mailbox fills), node A sends it a task, and
-// the fake APNs must receive a wake push with no content.
+// binary, and a fake APNs. Node B is the "phone": it registers with the relay, goes to sleep (its
+// daemon is stopped, so its mailbox fills), node A sends it a task, and the fake APNs must receive
+// a wake push with no content. TestWakeReachesAPNsWithoutContent reads the hub's hub.db (the
+// watcher); TestWakeThroughEventSink takes the hub 0.4.0 mailbox event sink (connectivity v2
+// 3.1.9) alone, then with the watcher as reconciliation.
 //
 // Run through server/push/scripts/e2e.sh, which starts the rig and builds the binary.
 package e2e
@@ -40,6 +42,7 @@ var (
 	script = os.Getenv("ANET_RIG_SCRIPT")
 	binary = os.Getenv("ANET_PUSH_BIN")
 	hubURL = os.Getenv("ANET_RIG_HUB_URL")
+	events = os.Getenv("ANET_RIG_EVENTS")
 )
 
 type apnsHit struct {
@@ -265,6 +268,160 @@ func TestWakeReachesAPNsWithoutContent(t *testing.T) {
 			h.H.Get("Apns-Priority"), h.H.Get("Apns-Collapse-Id"), h.Body)
 	}
 	t.Logf("anet-push log:\n%s", out)
+}
+
+// relay is one anet-push process of a test, with its fake APNs.
+type relay struct {
+	base string
+	fake *fakeAPNs
+	logs *safeBuf
+	cmd  *exec.Cmd
+	once sync.Once
+}
+
+// stop ends this relay (our own child, by its process handle) and waits for it.
+func (r *relay) stop() {
+	r.once.Do(func() {
+		r.cmd.Process.Signal(os.Interrupt)
+		done := make(chan struct{})
+		go func() { r.cmd.Wait(); close(done) }()
+		select {
+		case <-done:
+		case <-time.After(5 * time.Second):
+			r.cmd.Process.Kill()
+			<-done
+		}
+	})
+}
+
+// startRelay runs anet-push serve with the fake APNs and the given extra flags.
+func startRelay(t *testing.T, extra ...string) *relay {
+	t.Helper()
+	fake := startAPNs(t)
+	dir := t.TempDir()
+	caPath := filepath.Join(dir, "ca.pem")
+	os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fake.srv.Certificate().Raw}), 0o600)
+	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	keyPath := filepath.Join(dir, "AuthKey_E2EKEY1234.p8")
+	os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
+	addr := freePort(t)
+	logs := &safeBuf{}
+	args := append([]string{"serve",
+		"-listen", addr, "-data-dir", filepath.Join(dir, "data"), "-hub-url", hubURL, "-service", service,
+		"-apns-key-file", keyPath, "-apns-key-id", "E2EKEY1234", "-apns-team-id", "E2ETEAM123",
+		"-apns-sandbox-host", fake.srv.URL, "-apns-production-host", fake.srv.URL, "-apns-ca-file", caPath,
+		"-wake-interval", "2s", "-alert-interval", "2s"}, extra...)
+	cmd := exec.Command(binary, args...)
+	cmd.Stdout, cmd.Stderr = logs, logs
+	if err := cmd.Start(); err != nil {
+		t.Fatal(err)
+	}
+	r := &relay{base: "http://" + addr, fake: fake, logs: logs, cmd: cmd}
+	t.Cleanup(func() {
+		r.stop()
+		if t.Failed() {
+			t.Logf("anet-push log:\n%s", logs.String())
+		}
+	})
+	waitUntil(t, 10*time.Second, "anet-push healthy", func() bool {
+		resp, err := http.Get(r.base + "/push/healthz")
+		if err != nil {
+			return false
+		}
+		defer resp.Body.Close()
+		return resp.StatusCode == 200
+	})
+	return r
+}
+
+func (r *relay) health(t *testing.T) map[string]any {
+	t.Helper()
+	resp, err := http.Get(r.base + "/push/healthz")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return out
+}
+
+func (r *relay) register(t *testing.T, c *identity.Controller, token string) {
+	t.Helper()
+	raw, _ := json.Marshal(map[string]any{"aid": c.AID(), "apns_token": token, "env": "sandbox", "topics": []string{"wake"}})
+	req, _ := http.NewRequest(http.MethodPost, r.base+"/push/v1/register", bytes.NewReader(raw))
+	auth.SignRequest(req, c, auth.ActionRegister, service, uint64(time.Now().UnixMilli()), raw)
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != 200 {
+		b, _ := io.ReadAll(resp.Body)
+		t.Fatalf("register: %d %s", resp.StatusCode, b)
+	}
+}
+
+func TestWakeThroughEventSink(t *testing.T) {
+	if rigDir == "" || script == "" || binary == "" || hubURL == "" || events == "" {
+		t.Skip("run through server/push/scripts/e2e.sh (hub 0.4.0 with --mailbox-events)")
+	}
+	phone := loadNode(t, "b")
+	token := strings.Repeat("7a", 32)
+	rig(t, "stop-node", "b")
+	t.Cleanup(func() { exec.Command("bash", script, "start-node", "b").Run() })
+
+	// 1. The event sink alone: no hub.db, no tap. The relay binds the socket the hub sends to.
+	r := startRelay(t, "-mailbox-events", "unix://"+events)
+	r.register(t, phone, token)
+	secret := "e2e-sink-" + fmt.Sprint(time.Now().UnixNano())
+	sent := time.Now()
+	rig(t, "send", "a", phone.AID(), secret)
+	waitUntil(t, 10*time.Second, "a wake through the event sink", func() bool { return len(r.fake.snapshot()) >= 1 })
+	hit := r.fake.snapshot()[0]
+	t.Logf("wake %v after the send command returned", hit.At.Sub(sent).Round(time.Millisecond))
+	if hit.Path != "/3/device/"+token || hit.H.Get("Apns-Push-Type") != "background" || hit.Body != `{"aps":{"content-available":1}}` {
+		t.Errorf("wake %s %v %s", hit.Path, hit.H, hit.Body)
+	}
+	for _, leak := range []string{phone.AID(), secret, token} {
+		if strings.Contains(hit.Body, leak) {
+			t.Errorf("the push carries %.10s...", leak)
+		}
+	}
+	h := r.health(t)
+	ev, _ := h["events"].(map[string]any)
+	if ev == nil || ev["taken"].(float64) < 1 || ev["refused"] != float64(0) || h["ok"] != true {
+		t.Errorf("healthz %v", h)
+	}
+	if out := r.logs.String(); strings.Contains(out, phone.AID()) || strings.Contains(out, token) {
+		t.Error("the relay's log names the AID or the token")
+	}
+	// A second relay may not take the socket from a live one.
+	if out, err := exec.Command(binary, "serve", "-apns-dry-run", "-listen", freePort(t), "-data-dir", t.TempDir(),
+		"-mailbox-events", "unix://"+events).CombinedOutput(); err == nil || !strings.Contains(string(out), "listens") {
+		t.Errorf("a second relay started on the live socket: %v %s", err, out)
+	}
+
+	// 2. The sink and the watcher together (reconciliation): one message, one wake, no
+	// trailing wake when the interval ends.
+	r.stop()
+	if _, err := os.Lstat(events); !os.IsNotExist(err) {
+		t.Errorf("the stopped relay left its socket: %v", err)
+	}
+	r2 := startRelay(t, "-mailbox-events", "unix://"+events,
+		"-hub-db", filepath.Join(rigDir, "hub-data", "hub.db"), "-watch-interval", "200ms")
+	r2.register(t, phone, token)
+	time.Sleep(500 * time.Millisecond) // the watcher's first step sets its cursor at the hub's end
+	rig(t, "send", "a", phone.AID(), secret+"-2")
+	waitUntil(t, 10*time.Second, "a wake with sink and watcher", func() bool { return len(r2.fake.snapshot()) >= 1 })
+	time.Sleep(3 * time.Second) // past the 2 s wake interval
+	if n := len(r2.fake.snapshot()); n != 1 {
+		t.Errorf("one message with sink and watcher produced %d wakes, want 1", n)
+	}
+	if ev, _ := r2.health(t)["events"].(map[string]any); ev == nil || ev["taken"].(float64) < 1 {
+		t.Errorf("the second relay took no event: %v", r2.health(t))
+	}
 }
 
 func waitUntil(t *testing.T, d time.Duration, what string, cond func() bool) {

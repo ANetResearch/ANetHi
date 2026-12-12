@@ -16,9 +16,14 @@ import (
 	_ "modernc.org/sqlite"
 )
 
-// SupportedUserVersion is the PRAGMA user_version of an anet-hub 0.3.x hub.db (ANetHub
-// aghub.SchemaVersion, CORE-V4). Any other value is refused.
-const SupportedUserVersion = 3
+// SupportedUserVersion is the newest PRAGMA user_version this build reads: 4, the hub.db of
+// anet-hub 0.4.0 (connectivity v2: new tables, relay_message unchanged). 3 (anet-hub 0.3.x) is
+// read as well, so the relay keeps working while a hub is upgraded under it. Any other value is
+// refused; the column check of Check applies to both.
+const SupportedUserVersion = 4
+
+// supportedUserVersions are the PRAGMA user_version values Check accepts.
+var supportedUserVersions = map[int]bool{3: true, 4: true}
 
 // Event is one queued message: its mailbox row id and the AID it is addressed to.
 type Event struct {
@@ -76,8 +81,8 @@ func (r *Reader) Check(ctx context.Context) error {
 	if err := r.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v); err != nil {
 		return err
 	}
-	if v != SupportedUserVersion {
-		return fmt.Errorf("%w: user_version %d, this build reads %d", ErrSchema, v, SupportedUserVersion)
+	if !supportedUserVersions[v] {
+		return fmt.Errorf("%w: user_version %d, this build reads 3 and 4", ErrSchema, v)
 	}
 	var seq int
 	if err := r.db.QueryRowContext(ctx, `SELECT COUNT(*) FROM sqlite_master WHERE name='sqlite_sequence'`).Scan(&seq); err != nil {
@@ -116,6 +121,13 @@ func (r *Reader) Check(ctx context.Context) error {
 		return fmt.Errorf("%w: relay_message primary key is %q, want id", ErrSchema, pk)
 	}
 	return nil
+}
+
+// UserVersion returns the PRAGMA user_version of the database.
+func (r *Reader) UserVersion(ctx context.Context) (int, error) {
+	var v int
+	err := r.db.QueryRowContext(ctx, `PRAGMA user_version`).Scan(&v)
+	return v, err
 }
 
 // MaxID implements Source. sqlite_sequence holds the largest id ever issued, so a mailbox that
