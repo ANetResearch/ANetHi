@@ -136,6 +136,51 @@ private struct IMEHost: View {
         #expect(r.tv.isFirstResponder, "must not resign while composing")
     }
 
+    /// The field's font follows the script of its text (doc 36 "type", open item of 2026-12-11): Latin text keeps Geist's quotes; a
+    /// committed Han character sets the whole text in the CJK variant (PingFang quotes and ellipsis); marked pinyin never switches it;
+    /// deleting the last Han character switches back. The first glyph, the caret, marked text and the field height do not move.
+    @Test func fontFollowsTheScriptWithoutMovingTheLine() async throws {
+        let r = try #require(await Rig.make())
+        r.model.focus = true; await Rig.settle(300)
+        func quoteFace() -> String? {
+            guard r.tv.textStorage.length > 0, let f = r.tv.textStorage.attribute(.font, at: 0, effectiveRange: nil) as? UIFont else { return nil }
+            let s = "\u{201C}"
+            let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: f]))
+            guard let run = (CTLineGetGlyphRuns(line) as! [CTRun]).first else { return nil }
+            return CTFontCopyPostScriptName((CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont) as String
+        }
+        func firstGlyph() -> CGRect {
+            let a = r.tv.beginningOfDocument
+            guard let b = r.tv.position(from: a, offset: 1), let range = r.tv.textRange(from: a, to: b) else { return .null }
+            return r.tv.firstRect(for: range)
+        }
+        func markedRect() -> CGRect { r.tv.markedTextRange.map { r.tv.firstRect(for: $0) } ?? .null }
+        func height() -> CGFloat { r.tv.sizeThatFits(CGSize(width: r.tv.bounds.width, height: .greatestFiniteMagnitude)).height }
+
+        r.tv.insertText("He said \u{201C}ok\u{201D}\u{2026} "); await Rig.settle(40)
+        #expect(quoteFace() == "Geist-Regular", "Latin text keeps Geist's quotes")
+        let glyph0 = firstGlyph(), caret0 = r.tv.caretRect(for: r.tv.beginningOfDocument), height0 = height()
+        r.tv.setMarkedText("ta", selectedRange: NSRange(location: 2, length: 0)); await Rig.settle(30)
+        let marked0 = markedRect()
+        #expect(quoteFace() == "Geist-Regular", "marked pinyin does not switch the font")
+        r.tv.insertText("\u{4ED6}"); await Rig.settle(40)          // the candidate replaces the marked text
+        #expect(r.tv.markedTextRange == nil && r.model.text.hasSuffix("\u{4ED6}"))
+        #expect(quoteFace() == "PingFangSC-Regular", "a committed Han character switches the field to the CJK variant")
+        #expect(firstGlyph() == glyph0 && r.tv.caretRect(for: r.tv.beginningOfDocument) == caret0 && height() == height0)
+        r.tv.setMarkedText("shuo", selectedRange: NSRange(location: 4, length: 0)); await Rig.settle(30)
+        let marked1 = markedRect()
+        #expect(marked1.minY == marked0.minY && marked1.height == marked0.height, "marked text sits on the same line box")
+        #expect(quoteFace() == "PingFangSC-Regular")
+        r.tv.insertText("\u{8BF4}"); await Rig.settle(40)
+        r.tv.deleteBackward(); await Rig.settle(30)
+        #expect(quoteFace() == "PingFangSC-Regular", "Han left: still the CJK variant")
+        r.tv.deleteBackward(); await Rig.settle(40)
+        #expect(r.model.text == "He said \u{201C}ok\u{201D}\u{2026} ")
+        #expect(quoteFace() == "Geist-Regular", "the last Han character deleted: back to the Latin variant")
+        #expect(firstGlyph() == glyph0 && height() == height0)
+        #expect(r.tv.isFirstResponder && r.model.focus)
+    }
+
     /// 编译期守卫：`ShTextarea` 的焦点参数是 `Binding<Bool>?`，不是 `FocusState<Bool>.Binding`。
     /// 若有人改回 FocusState，下面这行不再编译。
     @Test func focusParameterIsPlainBinding() {

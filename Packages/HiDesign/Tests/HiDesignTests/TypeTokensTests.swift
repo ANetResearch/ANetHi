@@ -155,3 +155,31 @@ import UIKit
     #expect(HiFont.gap(.display, above: .caption, size: .accessibility1) > 12)
 }
 
+/// The composer's two variants (`ShTextView.font`): the same face, size and metrics, so switching never moves the line; only the CJK
+/// one sets the Han punctuation from PingFang. At AX3 too (the composer's cap, 40 pt).
+@MainActor @Test func composerVariantsShareTheLineAndDifferInHanPunctuation() {
+    func face(_ font: UIFont, _ s: String, _ ch: Character) -> String? {
+        let line = CTLineCreateWithAttributedString(NSAttributedString(string: s, attributes: [.font: font]))
+        for run in CTLineGetGlyphRuns(line) as! [CTRun] {
+            let r = CTRunGetStringRange(run)
+            if (s as NSString).substring(with: NSRange(location: r.location, length: r.length)).contains(ch) {
+                return CTFontCopyPostScriptName((CTRunGetAttributes(run) as NSDictionary)[kCTFontAttributeName] as! CTFont) as String
+            }
+        }
+        return nil
+    }
+    let en = ShTextView.font(.latin), zh = ShTextView.font(.cjk)
+    #expect(en.fontName == zh.fontName && en.pointSize == zh.pointSize)
+    #expect(en.lineHeight == zh.lineHeight && en.ascender == zh.ascender && en.descender == zh.descender)
+    let a = ShTextView.attributes(.latin), b = ShTextView.attributes(.cjk)
+    #expect((a[.baselineOffset] as? CGFloat) == (b[.baselineOffset] as? CGFloat))
+    #expect((a[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight == (b[.paragraphStyle] as? NSParagraphStyle)?.minimumLineHeight)
+    let text = "他说\u{201C}好的\u{201D}\u{2026}"
+    for p: Character in ["\u{201C}", "\u{201D}", "\u{2026}"] {
+        #expect(face(zh, text, p) == "PingFangSC-Regular", "cjk \(p)")
+        #expect(face(en, text, p) == "Geist-Regular", "latin \(p)")
+    }
+    // The scaled size path keeps the coverage too.
+    let big = UIFont(descriptor: HiFont.ui(.body, script: .cjk).fontDescriptor, size: 40)
+    #expect(face(big, text, "\u{201C}") == "PingFangSC-Regular")
+}

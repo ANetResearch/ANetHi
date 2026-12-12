@@ -211,17 +211,25 @@ struct ShTextView: UIViewRepresentable {
     var tick = 0
 
     /// `body` with the PingFang cascade, field box 24 (doc 35: the composer keeps its box in both scripts so the pill never jumps
-    /// on the first Chinese character), capped at AX3 (40 pt).
-    static func font() -> UIFont {
-        UIFontMetrics(forTextStyle: HiType.body.uiTextStyle).scaledFont(for: HiFont.ui(.body), maximumPointSize: 40)
+    /// on the first Chinese character), capped at AX3 (40 pt). `script`: the variant for the text in the field. Once the text has Han
+    /// (`HiScript.of`), the CJK variant sets `HiFont.hanPunctuation` (curly quotes, ellipsis, em dash, middle dot) from PingFang, as
+    /// everywhere else in the app; otherwise the Latin variant keeps Geist's. Both are Geist at the same size with the same metrics,
+    /// so the line box, the baseline, the caret and marked text do not move when the field switches.
+    static func font(_ script: HiScript = .latin) -> UIFont {
+        let latin = UIFontMetrics(forTextStyle: HiType.body.uiTextStyle).scaledFont(for: HiFont.ui(.body), maximumPointSize: 40)
+        guard script == .cjk else { return latin }
+        // The CJK variant's descriptor (cascade and coverage) at the Latin font's scaled size: the same point size by construction.
+        return UIFont(descriptor: HiFont.ui(.body, script: .cjk).fontDescriptor, size: latin.pointSize)
     }
-    static func attributes() -> [NSAttributedString.Key: Any] {
-        let f = font()
+    static func attributes(_ script: HiScript = .latin) -> [NSAttributedString.Key: Any] {
+        let f = font(script)
+        let latin = script == .latin ? f : font(.latin)
         let ps = NSMutableParagraphStyle()
-        let target = lineHeight * f.pointSize / 17
+        let target = lineHeight * latin.pointSize / 17
         ps.minimumLineHeight = target; ps.maximumLineHeight = target
+        // Box and baseline from the Latin font in both variants: one line geometry whatever the script.
         return [.font: f, .foregroundColor: UIColor(Color.sh.foreground), .paragraphStyle: ps,
-                .baselineOffset: (target - f.lineHeight) / 2]
+                .baselineOffset: (target - latin.lineHeight) / 2]
     }
 
     func makeCoordinator() -> Coordinator { Coordinator(self) }
@@ -232,8 +240,8 @@ struct ShTextView: UIViewRepresentable {
         v.isScrollEnabled = false
         v.textContainerInset = UIEdgeInsets(top: Self.vInset, left: Self.hInset, bottom: Self.vInset, right: Self.hInset)
         v.textContainer.lineFragmentPadding = 5
-        v.typingAttributes = Self.attributes()
-        v.font = Self.font()
+        v.typingAttributes = Self.attributes(context.coordinator.script)
+        v.font = Self.font(context.coordinator.script)
         v.textColor = UIColor(Color.sh.foreground)
         v.tintColor = UIColor(Color.sh.foreground)
         v.returnKeyType = returnSends ? .send : .default
@@ -244,6 +252,7 @@ struct ShTextView: UIViewRepresentable {
             guard let v, let c, v.markedTextRange != nil else { return }
             v.unmarkText()
             c.publish(v)
+            c.restyle(v)
         }
         v.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
         return v
@@ -253,11 +262,15 @@ struct ShTextView: UIViewRepresentable {
         context.coordinator.parent = self
         v.accessibilityLabel = label
         v.returnKeyType = returnSends ? .send : .default
-        if v.markedTextRange == nil { v.typingAttributes = Self.attributes() }
-        if v.markedTextRange == nil, v.text != text {
-            v.attributedText = NSAttributedString(string: text, attributes: Self.attributes())
-        }
         let c = context.coordinator
+        if v.markedTextRange == nil, v.text != text {
+            c.script = HiScript.of(text)
+            v.attributedText = NSAttributedString(string: text, attributes: Self.attributes(c.script))
+        }
+        if v.markedTextRange == nil {
+            c.restyle(v)
+            v.typingAttributes = Self.attributes(c.script)
+        }
         if isFocused != c.lastFocus {                    // 只在绑定「变化」时驱动第一响应者，避免与用户点按竞争
             c.lastFocus = isFocused
             #if DEBUG
@@ -284,7 +297,28 @@ struct ShTextView: UIViewRepresentable {
     @MainActor final class Coordinator: NSObject, UITextViewDelegate {
         var parent: ShTextView
         var lastFocus = false
+        /// The font variant the text is set in (`ShTextView.font(_:)`).
+        var script: HiScript = .latin
         init(_ p: ShTextView) { parent = p }
+
+        /// Sets the whole text in the variant its script calls for, when that changed (a first Han character, the last one deleted).
+        /// Never while text is marked: a pinyin syllable being composed is left alone and the switch happens when it is committed.
+        /// Only the font changes (attributes, not characters): the selection, the caret and the line box stay as they are.
+        func restyle(_ tv: UITextView) {
+            guard tv.markedTextRange == nil else { return }
+            let s = HiScript.of(tv.text)
+            guard s != script else { return }
+            script = s
+            let a = ShTextView.attributes(s)
+            tv.typingAttributes = a
+            let storage = tv.textStorage
+            guard storage.length > 0 else { return }
+            let selection = tv.selectedRange
+            storage.beginEditing()
+            storage.addAttributes(a, range: NSRange(location: 0, length: storage.length))
+            storage.endEditing()
+            if tv.selectedRange != selection { tv.selectedRange = selection }
+        }
 
         /// 只在提交（无标记文本）时回写；组合态只通知 `isComposing`（规格 10.1 项 3）。
         func publish(_ tv: UITextView) {
@@ -296,7 +330,7 @@ struct ShTextView: UIViewRepresentable {
             #if DEBUG
             ImeLog.log("didChange marked=\(marked) len=\(tv.text.count)")
             #endif
-            if marked { parent.setComposing(true) } else { publish(tv) }
+            if marked { parent.setComposing(true) } else { publish(tv); restyle(tv) }
         }
         func textViewDidChangeSelection(_ tv: UITextView) {
             ShTextSelection.shared.set(selection: tv.selectedRange.length > 0)
@@ -312,6 +346,7 @@ struct ShTextView: UIViewRepresentable {
             ImeLog.log("didEndEditing marked=\(tv.markedTextRange != nil)")
             #endif
             publish(tv)    // 失焦时提交的组合文本不能丢
+            restyle(tv)
             lastFocus = false; parent.setFocus(false); ShTextSelection.shared.set(selection: false, editing: false)
         }
         func textView(_ tv: UITextView, shouldChangeTextIn range: NSRange, replacementText t: String) -> Bool {
