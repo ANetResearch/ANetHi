@@ -12,7 +12,7 @@ struct QuestionStage: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
+            HiTextStack(.caption, above: .display) {
                 if let d = notice.detail { HiText(V4.render(d), .caption).lineLimit(2) }
                 HiText(V4.render(notice.title), .display).stageBlock()
             }

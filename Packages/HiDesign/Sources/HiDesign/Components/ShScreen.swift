@@ -23,8 +23,10 @@ public struct ShEmpty: View {
                 Icon(icon, size: 24).foregroundStyle(Color.sh.foreground)
                     .frame(width: 40, height: 40)
                     .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
-                title.hiType(.body, strong: true).foregroundStyle(Color.sh.foreground)
-                message.hiType(.callout).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+                HiTextStack(.body, above: .callout, alignment: .center) {
+                    title.hiType(.body, strong: true).foregroundStyle(Color.sh.foreground)
+                    message.hiType(.callout).foregroundStyle(Color.sh.mutedForeground).multilineTextAlignment(.center)
+                }
             }
             .padding(32).frame(maxWidth: 320)
             .accessibilityElement(children: .combine)
@@ -35,7 +37,9 @@ public struct ShEmpty: View {
 public struct ShEmptyHeader<Content: View>: View {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { VStack(spacing: 8) { content }.multilineTextAlignment(.center) }
+    /// Media, title, description. The media keeps its 8 pt above the title (icon spacing); the description takes the type scale's
+    /// stack gap under the title (`ShEmptyDescription`).
+    public var body: some View { VStack(spacing: 0) { content }.multilineTextAlignment(.center) }
 }
 
 public enum ShEmptyMediaStyle { case icon(LucideIcon), plain(LucideIcon) }
@@ -44,14 +48,17 @@ public struct ShEmptyMedia: View {
     let style: ShEmptyMediaStyle
     public init(_ style: ShEmptyMediaStyle) { self.style = style }
     public var body: some View {
-        switch style {
-        case .icon(let i):
-            Icon(i, size: 24).foregroundStyle(Color.sh.foreground)
-                .frame(width: 40, height: 40)
-                .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
-                .padding(.bottom, 4)
-        case .plain(let i): Icon(i, size: 24).foregroundStyle(Color.sh.mutedForeground)
+        Group {
+            switch style {
+            case .icon(let i):
+                Icon(i, size: 24).foregroundStyle(Color.sh.foreground)
+                    .frame(width: 40, height: 40)
+                    .background(Color.sh.muted, in: RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous))
+                    .padding(.bottom, 4)
+            case .plain(let i): Icon(i, size: 24).foregroundStyle(Color.sh.mutedForeground)
+            }
         }
+        .padding(.bottom, 8)        // to the title (`ShEmptyHeader` stacks with no spacing of its own)
     }
 }
 
@@ -63,8 +70,12 @@ public struct ShEmptyTitle: View {
 
 public struct ShEmptyDescription: View {
     let text: String
+    @Environment(\.dynamicTypeSize) private var size
     public init(_ text: String) { self.text = text }
-    public var body: some View { HiText(text, .callout, ink: .muted).multilineTextAlignment(.center) }
+    /// Under `ShEmptyTitle` (`body` strong) at the stack gap of `body` over `callout`.
+    public var body: some View {
+        HiText(text, .callout, ink: .muted).multilineTextAlignment(.center).padding(.top, HiFont.gap(.body, above: .callout, size: size))
+    }
 }
 
 public struct ShEmptyContent<Content: View>: View {

@@ -55,7 +55,8 @@ public struct ShDrawerHandle: View {
 public struct ShDrawerHeader<Content: View>: View {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { VStack(alignment: .leading, spacing: 6) { content }.padding(16).frame(maxWidth: .infinity, alignment: .leading) }
+    /// Title (`title` strong) over description (`caption`): the type scale's stack gap.
+    public var body: some View { HiTextStack(.title, above: .caption) { content }.padding(16).frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 public struct ShDrawerFooter<Content: View>: View {

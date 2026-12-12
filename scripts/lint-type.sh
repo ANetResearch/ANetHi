@@ -14,6 +14,7 @@
 #                           ShSize  ShWeight  StageSize  hiMarginPlus
 #   decoration              .fontWeight(  .bold()  .italic()  .tracking(  .kerning(  .textCase(.uppercase)  .uppercased()  .lineSpacing(
 #   mono words              `meta` (Geist Mono) on localized copy: hiL( / nL( / L( / V4.xxx( followed by .hiType(.meta, or HiText(<copy>, .meta)
+#   stack gaps              a VStack with a numeric spacing under 16 between two texts: HiTextStack / HiFont.gap (see `gaps` below)
 # Exception: `// lint-type:allow <reason>` at the end of the line (the citation marker's fixed size, word-layout measuring code).
 #
 # Usage: scripts/lint-type.sh             # everything
@@ -61,6 +62,130 @@ scan() {
   done
 }
 
+# Stack gaps between text roles (doc 35 section 2.2): a VStack whose direct children set two texts one under the other takes its
+# spacing from the type scale (`HiTextStack`, `HiFont.gap`, `HiFont.paragraphGap`), not from a number. Reported: a `VStack(` /
+# `LazyVStack(` with a numeric `spacing:` under 16 and two adjacent text children (HiText, Text(...).hiType / .mdStyle, the Sh* text
+# parts, PageLabel, Markdown text, HiTextStack; an `if` counts when every branch is text). 16 and above is the spacing between
+# blocks, fields and sections (ShFieldSet 16, ShFieldGroup 20, page sections 24-36), and a stack of controls is not a text stack.
+GAPS_PY=$(cat <<'PY'
+import re, sys
+TEXT = re.compile(r'^(HiText|HiTextStack|PageLabel|ShFieldLabel|ShFieldDescription|ShFieldError|ShItemTitle|ShItemDescription|ShDrawerTitle|'
+                  r'ShDrawerDescription|ShEmptyTitle|ShEmptyDescription|ShLabel|MarkdownLineText|MarkdownTextBlocks|MarkdownBlocksView|'
+                  r'StageMarkdownText|StageResultText|HiFlowText)\(')
+STACK = re.compile(r'\b(?:Lazy)?VStack\(')
+NUMBER = re.compile(r'^\s*\d+(\.\d+)?\s*$')
+
+def clean(src):
+    """Comments and string contents blanked (newlines kept), so braces inside them do not count."""
+    out = []; i = 0; n = len(src); mode = 'code'; modes = []; interp = []
+    while i < n:
+        c = src[i]
+        if mode == 'code':
+            if src.startswith('//', i):
+                j = src.find('\n', i); j = n if j < 0 else j
+                out.append(' ' * (j - i)); i = j; continue
+            if src.startswith('/*', i):
+                j = src.find('*/', i + 2); j = n if j < 0 else j + 2
+                out.append(''.join('\n' if x == '\n' else ' ' for x in src[i:j])); i = j; continue
+            if src.startswith('"""', i): mode = 'ml'; out.append('"""'); i += 3; continue
+            if c == '"': mode = 'str'; out.append('"'); i += 1; continue
+            if interp:
+                if c == '(': interp[-1] += 1
+                elif c == ')':
+                    if interp[-1] == 0:
+                        interp.pop(); mode = modes.pop(); out.append(' '); i += 1; continue
+                    interp[-1] -= 1
+            out.append(c); i += 1; continue
+        end = '"""' if mode == 'ml' else '"'
+        if c == '\\' and i + 1 < n:
+            if src[i + 1] == '(':
+                modes.append(mode); interp.append(0); mode = 'code'; out.append('  '); i += 2; continue
+            out.append(('\n' if c == '\n' else ' ') + ('\n' if src[i + 1] == '\n' else ' ')); i += 2; continue
+        if src.startswith(end, i): out.append(end); i += len(end); mode = 'code'; continue
+        out.append('\n' if c == '\n' else ' '); i += 1
+    return ''.join(out)
+
+def close(s, i, a, b):
+    d = 0
+    for j in range(i, len(s)):
+        if s[j] == a: d += 1
+        elif s[j] == b:
+            d -= 1
+            if d == 0: return j
+    return -1
+
+def statements(body):
+    """Top-level statements of a closure body: split at newlines (unless a bracket is open or the line continues with '.', '}' or
+    'else') and at top-level ';'."""
+    out = []; cur = []; depth = 0
+    for line in body.split('\n'):
+        s = line.strip()
+        if cur and depth == 0 and s and not s.startswith(('.', '}', 'else')):
+            out.append('\n'.join(cur)); cur = []
+        seg = ''
+        for ch in line:
+            if ch in '({[': depth += 1
+            elif ch in ')}]': depth -= 1
+            if ch == ';' and depth == 0:
+                if seg.strip(): cur.append(seg.strip())
+                if cur: out.append('\n'.join(cur))
+                cur = []; seg = ''; continue
+            seg += ch
+        if seg.strip(): cur.append(seg.strip())
+    if cur: out.append('\n'.join(cur))
+    return [x for x in out if x]
+
+def kind(stmt):
+    s = stmt.strip()
+    if re.match(r'^(let|var)\s', s): return 'skip'
+    if re.match(r'^if\b', s):
+        branches = []; i = 0
+        while True:
+            b = s.find('{', i)
+            if b < 0: break
+            e = close(s, b, '{', '}')
+            if e < 0: return 'other'
+            inner = [k for k in (kind(x) for x in statements(s[b + 1:e])) if k != 'skip']
+            branches.append(bool(inner) and all(k == 'text' for k in inner))
+            i = e + 1
+            if not s[i:].lstrip().startswith('else'): break
+        return 'text' if branches and all(branches) else 'other'
+    if TEXT.match(s): return 'text'
+    if s.startswith('Text(') and re.search(r'\.(hiType|mdStyle)\(', s): return 'text'
+    return 'other'
+
+for path in sys.argv[1:]:
+    raw = open(path, encoding='utf-8').read(); src = clean(raw); rawlines = raw.split('\n')
+    for m in STACK.finditer(src):
+        p = m.end() - 1; q = close(src, p, '(', ')')
+        if q < 0: continue
+        sm = re.search(r'spacing:\s*([^,]+)', src[p + 1:q])
+        if not sm or not NUMBER.match(sm.group(1)) or not 0 < float(sm.group(1)) < 16: continue
+        k = q + 1
+        while k < len(src) and src[k] in ' \t': k += 1
+        if k >= len(src) or src[k] != '{': continue
+        e = close(src, k, '{', '}')
+        if e < 0: continue
+        line = src.count('\n', 0, m.start()) + 1
+        if 'lint-type:allow' in rawlines[line - 1]: continue
+        kids = [x for x in (kind(s) for s in statements(src[k + 1:e])) if x != 'skip']
+        if any(a == 'text' and b == 'text' for a, b in zip(kids, kids[1:])):
+            print(f'{path}:{line}: spacing {sm.group(1).strip()} between two texts')
+PY
+)
+gaps() {
+  local files=() d f hit
+  for d in "${DIRS[@]}"; do
+    [[ -d "$d" ]] || continue
+    while IFS= read -r f; do [[ "$f" =~ $EXCLUDE ]] || files+=("$f"); done < <(find "$d" -name '*.swift' | sort)
+  done
+  while IFS= read -r hit; do
+    [[ -z "$hit" ]] && continue
+    echo "lint-type: $hit  [stack gap between text roles: HiTextStack(upper, above: lower) / HiTextStack(paragraphs:) or HiFont.gap]"
+    violations=$((violations + 1))
+  done < <(python3 -c "$GAPS_PY" "${files[@]}")
+}
+
 if [[ "${1:-}" == "--self-test" ]]; then
   tmp=App/Sources/Home/__lint_type_selftest.swift
   cat > "$tmp" <<'SWIFT'
@@ -80,12 +205,13 @@ struct LintTypeSelfTest: View {
         Text("k").lineSpacing(9)
         Text(hiL("Record")).hiType(.meta)
         Text("l").font(Font(UIFont.systemFont(ofSize: 12)))
+        VStack(alignment: .leading, spacing: 4) { HiText("m", .callout); HiText("n", .caption) }
     }
 }
 SWIFT
   out=$("$0" 2>&1); rc=$?
   rm -f "$tmp"
-  need=("raw face" "raw UIKit / system font" "system text style" "retired ShSize" "retired note role" "retired Stage text" "strong flag" "no italic" "tracking belongs" "no all-caps" "line boxes" "not copy" "font built outside")
+  need=("raw face" "raw UIKit / system font" "system text style" "retired ShSize" "retired note role" "retired Stage text" "strong flag" "no italic" "tracking belongs" "no all-caps" "line boxes" "not copy" "font built outside" "stack gap")
   missing=()
   for n in "${need[@]}"; do grep -q "__lint_type_selftest.swift.*$n" <<<"$out" || missing+=("$n"); done
   if [[ $rc -ne 0 && ${#missing[@]} -eq 0 ]]; then echo "lint-type self-test: ok (${#need[@]} planted violations were caught)"; exit 0; fi
@@ -93,5 +219,6 @@ SWIFT
 fi
 
 scan
+gaps
 if [[ $violations -gt 0 ]]; then echo "lint-type: $violations violation(s)"; exit 1; fi
 echo "lint-type: ok"

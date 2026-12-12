@@ -19,12 +19,24 @@ public struct ShField<Control: View>: View {
     let label: String
     let description: String?
     let orientation: ShFieldOrientation
+    /// The control is a line of text (a read-only value): label, value and description are one stack of captions.
+    let textual: Bool
     let control: Control
     public init(_ label: String, description: String? = nil, orientation: ShFieldOrientation = .vertical, @ViewBuilder control: () -> Control) {
-        self.label = label; self.description = description; self.orientation = orientation; self.control = control()
+        self.label = label; self.description = description; self.orientation = orientation; self.textual = false; self.control = control()
+    }
+    fileprivate init(textual label: String, description: String?, control: Control) {
+        self.label = label; self.description = description; self.orientation = .vertical; self.textual = true; self.control = control
     }
     public var body: some View {
         switch orientation {
+        case .vertical where textual:
+            // Text under text: the type scale's stack gap (caption over caption), not the gap above a control.
+            HiTextStack(.caption, above: .caption) {
+                ShFieldLabel(label)
+                control
+                if let description { ShFieldDescription(description) }
+            }
         case .vertical:
             VStack(alignment: .leading, spacing: 8) {
                 ShFieldLabel(label)
@@ -33,7 +45,7 @@ public struct ShField<Control: View>: View {
             }
         case .horizontal:
             HStack(alignment: .center, spacing: 12) {
-                VStack(alignment: .leading, spacing: 2) {
+                HiTextStack(.caption, above: .caption) {
                     ShFieldLabel(label)
                     if let description { ShFieldDescription(description) }
                 }
@@ -42,6 +54,13 @@ public struct ShField<Control: View>: View {
             }
             .frame(minHeight: 44)
         }
+    }
+}
+
+public extension ShField where Control == HiText {
+    /// A read-only value (`caption`, foreground ink) under its label, and an optional description under it.
+    init(_ label: String, value: String, description: String? = nil) {
+        self.init(textual: label, description: description, control: HiText(value, .caption, ink: .primary))
     }
 }
 

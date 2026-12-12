@@ -380,7 +380,7 @@ struct GreetingStage: View {
     var showsIntentLine = true
     var body: some View {
         let _ = LanguageModel.shared.current
-        VStack(alignment: .leading, spacing: 12) {
+        HiTextStack(.display, above: .caption) {
             HiText(V4.render(sentence), .display).stageBlock()
             if sentence.key == "first.hi", showsIntentLine { HiText(V4.home("first.intent"), .caption) }
         }
@@ -871,9 +871,12 @@ struct NoticeStage: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
+        let role: HiType = notice.kind == .askOffline ? .title : .display
         VStack(alignment: .leading, spacing: 12) {
-            HiText(V4.render(notice.title), notice.kind == .askOffline ? .title : .display, ink: muted ? .muted : .primary).stageBlock()
-            if let d = notice.detail { HiText(V4.render(d), .caption).lineLimit(3) }
+            HiTextStack(role, above: .caption) {
+                HiText(V4.render(notice.title), role, ink: muted ? .muted : .primary).stageBlock()
+                if let d = notice.detail { HiText(V4.render(d), .caption).lineLimit(3) }
+            }
             if !notice.actions.isEmpty {
                 HStack(spacing: 12) {
                     ForEach(Array(notice.actions.enumerated()), id: \.offset) { i, a in

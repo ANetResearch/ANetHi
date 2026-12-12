@@ -87,7 +87,7 @@ public struct ShToastCard: View {
             case .info: Icon(.info, size: 16).foregroundStyle(Color.sh.mutedForeground)
             case .normal: EmptyView()
             }
-            VStack(alignment: .leading, spacing: 2) {
+            HiTextStack(.callout, above: .caption) {
                 Text(verbatim: t.title).hiType(.callout, script: .of(t.title)).foregroundStyle(Color.sh.foreground)
                 if let d = t.detail { HiText(d, .caption) }
             }

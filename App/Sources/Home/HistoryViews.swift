@@ -61,13 +61,18 @@ struct HistoryRow: View {
 
     var body: some View {
         ShButton(variant: .ghost, size: .sm, action: open) {
-            VStack(alignment: .leading, spacing: 4) {
-                if let said = item.said {
-                    Text(said).hiType(.callout, script: .of(said)).foregroundStyle(Color.sh.mutedForeground)
-                        .lineLimit(3).multilineTextAlignment(.leading)
-                }
-                if let hi = item.hi {      // Hi's words are model Markdown: inline density (doc 36 "markdown")
-                    MarkdownLineText(hi, style: MarkdownStyle.inline(.body), lineLimit: item.kind == .document ? 2 : 4)
+            // The owner's words (`callout`) over Hi's (`body`), the meta line (`caption`) under the last of them: stack gaps of the scale.
+            HiTextStack(item.hi == nil ? .callout : .body, above: .caption) {
+                if item.said != nil || item.hi != nil {
+                    HiTextStack(.callout, above: .body) {
+                        if let said = item.said {
+                            Text(said).hiType(.callout, script: .of(said)).foregroundStyle(Color.sh.mutedForeground)
+                                .lineLimit(3).multilineTextAlignment(.leading)
+                        }
+                        if let hi = item.hi {      // Hi's words are model Markdown: inline density (doc 36 "markdown")
+                            MarkdownLineText(hi, style: MarkdownStyle.inline(.body), lineLimit: item.kind == .document ? 2 : 4)
+                        }
+                    }
                 }
                 if let meta { metaLine(meta) }
             }

@@ -65,7 +65,8 @@ struct CommandRow: View {
     let caption: String
     let command: String
     var body: some View {
-        VStack(alignment: .leading, spacing: 6) {
+        // The caption over the command line (`meta`): the type scale's stack gap.
+        HiTextStack(.caption, above: .meta) {
             Text(caption).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
             HStack(alignment: .top, spacing: 8) {
                 Text(command).hiType(.meta).foregroundStyle(Color.sh.foreground)

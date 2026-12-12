@@ -90,7 +90,8 @@ public struct ShItemMedia: View {
 public struct ShItemContent<Content: View>: View {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { VStack(alignment: .leading, spacing: 2) { content }.frame(maxWidth: .infinity, alignment: .leading) }
+    /// Title (`callout`) over description (`caption`): the type scale's stack gap.
+    public var body: some View { HiTextStack(.callout, above: .caption) { content }.frame(maxWidth: .infinity, alignment: .leading) }
 }
 
 public struct ShItemTitle: View {

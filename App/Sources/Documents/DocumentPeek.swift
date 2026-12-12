@@ -20,30 +20,37 @@ struct DocumentPeek: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
+        let showsTitle = !title.isEmpty && !reading
+        let showsText = missing || (reading && rendered != nil) || !preview.isEmpty
         VStack(alignment: .leading, spacing: 12) {
-            if !title.isEmpty, !reading {      // reading inline: the document's own heading takes the place of the title
-                Text(verbatim: title)
-                    .hiType(.body, strong: true, script: .of(title))
-                    .foregroundStyle(Color.sh.foreground)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .textSelection(.enabled)
-                    .accessibilityAddTraits(.isHeader)
-                    .accessibilityIdentifier("doc.peek.title")
-            }
-            if missing {
-                HiText(V4.docs("missing"), .caption)
-            } else if reading, let rendered {
-                MarkdownBlocksView(doc: rendered.doc, inline: rendered.inline, bleed: 16)
-                    .environment(\.markdownMedia, MarkdownMediaContext(origin: origin, filesRoot: vault.filesDirectory))
-                    .transition(.opacity)
-                    .accessibilityIdentifier("doc.peek.reader")
-            } else if !preview.isEmpty {
-                Text(verbatim: preview)
-                    .hiType(.callout, script: .of(preview))
-                    .foregroundStyle(Color.sh.mutedForeground)
-                    .lineLimit(5)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityIdentifier("doc.peek.preview")
+            if showsTitle || showsText {
+                // The title (`body` strong) over the preview (`callout`) or the missing line (`caption`): the type scale's stack gap.
+                HiTextStack(.body, above: missing ? .caption : .callout) {
+                    if showsTitle {      // reading inline: the document's own heading takes the place of the title
+                        Text(verbatim: title)
+                            .hiType(.body, strong: true, script: .of(title))
+                            .foregroundStyle(Color.sh.foreground)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .textSelection(.enabled)
+                            .accessibilityAddTraits(.isHeader)
+                            .accessibilityIdentifier("doc.peek.title")
+                    }
+                    if missing {
+                        HiText(V4.docs("missing"), .caption)
+                    } else if reading, let rendered {
+                        MarkdownBlocksView(doc: rendered.doc, inline: rendered.inline, bleed: 16)
+                            .environment(\.markdownMedia, MarkdownMediaContext(origin: origin, filesRoot: vault.filesDirectory))
+                            .transition(.opacity)
+                            .accessibilityIdentifier("doc.peek.reader")
+                    } else if !preview.isEmpty {
+                        Text(verbatim: preview)
+                            .hiType(.callout, script: .of(preview))
+                            .foregroundStyle(Color.sh.mutedForeground)
+                            .lineLimit(5)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .accessibilityIdentifier("doc.peek.preview")
+                    }
+                }
             }
             HStack(spacing: 8) {
                 ShButton(V4.docs("open"), icon: .bookOpenText, variant: .default, size: .sm, loading: opening) { open() }

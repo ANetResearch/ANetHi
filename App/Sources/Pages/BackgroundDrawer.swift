@@ -34,11 +34,14 @@ struct BackgroundDrawer: View {
                         if lowPower { para(V4.node("bg.lowpower")) }
                         ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
                     }
-                    para(V4.node("bg.unlock"))
-                    para(V4.node("bg.shortcut"))
-                    para(V4.node("bg.giveup"))
-                    para(V4.node("bg.offline"))
-                    para(V4.node("bg.quiet"))
+                    // One explanation in five paragraphs: the caption paragraph gap, not the block spacing.
+                    HiTextStack(paragraphs: .caption) {
+                        para(V4.node("bg.unlock"))
+                        para(V4.node("bg.shortcut"))
+                        para(V4.node("bg.giveup"))
+                        para(V4.node("bg.offline"))
+                        para(V4.node("bg.quiet"))
+                    }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
             }

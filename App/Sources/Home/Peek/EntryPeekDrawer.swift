@@ -56,19 +56,23 @@ struct EntryPeekDrawer: View {
                 if let ocr, !ocr.isEmpty { HiText(ocr, .callout, ink: .muted).lineLimit(6).textSelection(.enabled) }
             }
         case .link(let title, let host, let summary):
-            VStack(alignment: .leading, spacing: 8) {
-                HiText(title, StageMeasure.peekRole(title, size: dts)).stageBlock()
-                HiText(host, .caption)
-                if let summary, !summary.isEmpty { HiText(MarkdownPlain.text(summary), .caption) }
+            let role = StageMeasure.peekRole(title, size: dts)
+            HiTextStack(role, above: .caption) {
+                HiText(title, role).stageBlock()
+                HiTextStack(.caption, above: .caption) {
+                    HiText(host, .caption)
+                    if let summary, !summary.isEmpty { HiText(MarkdownPlain.text(summary), .caption) }
+                }
             }
         case .ask(let askID):
             if let snap = AskSnapshot.read(askID, session: session) {
-                VStack(alignment: .leading, spacing: 12) {
+                // The question (`caption`) over the answer or the notice set at a Stage role: caption's gap over a larger role.
+                HiTextStack(.caption, above: .title) {
                     HiText(snap.question, .caption)
                     switch snap.occupant(session: session, stopped: false) {
                     case .answer(let a): AnswerStage(session: session, answer: a, size: StageMeasure.peekStageRole(a.text, size: dts))
                     case .notice(let n):
-                        VStack(alignment: .leading, spacing: 8) {
+                        HiTextStack(.title, above: .caption) {
                             HiText(V4.render(n.title), .title, ink: .muted).stageBlock()
                             if let d = n.detail { HiText(V4.render(d), .caption) }
                         }

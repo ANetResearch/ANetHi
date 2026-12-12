@@ -188,7 +188,7 @@ struct SentDrawerContent: View {
         if let snap = AskSnapshot.read(askID, session: session) {
             let local = snap.state == .local || snap.model.isEmpty
             VStack(alignment: .leading, spacing: 16) {
-                VStack(alignment: .leading, spacing: 4) {
+                HiTextStack(.title, above: .caption) {
                     HiText(V4.home("sent.title"), .title, strong: true).accessibilityAddTraits(.isHeader)
                     HiText(local ? V4.home("sent.local") : V4.home("sent.sub", snap.citations.count), .caption)
                 }

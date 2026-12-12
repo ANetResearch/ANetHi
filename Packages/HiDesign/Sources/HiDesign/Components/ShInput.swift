@@ -165,7 +165,7 @@ public struct ShSwitch: View {
     }
     public var body: some View {
         Toggle(isOn: isOn) {
-            VStack(alignment: .leading, spacing: 2) {
+            HiTextStack(.caption, above: .caption) {
                 ShFieldLabel(label)
                 if let description { ShFieldDescription(description) }
             }

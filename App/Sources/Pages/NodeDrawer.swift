@@ -26,12 +26,12 @@ struct NodeDrawer: View {
                         else { Text(V4.node("node.state.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
                     }
                     ShField(V4.node("node.hub")) { hubRow }
-                    ShField(V4.node("node.lastChecked")) { value(model.lastChecked.map { PageFormat.relative($0, now: session.now) } ?? V4.node("bg.never")) }
+                    ShField(V4.node("node.lastChecked"), value: model.lastChecked.map { PageFormat.relative($0, now: session.now) } ?? V4.node("bg.never"))
                     if let until = st.keysValidThrough {
-                        ShField(V4.node("node.keysValid")) { value(PageFormat.dayShort(until)) }
+                        ShField(V4.node("node.keysValid"), value: PageFormat.dayShort(until))
                     }
                     if st.inboundHeld > 0 {
-                        ShField(V4.node("node.held")) { value("\(st.inboundHeld)") }
+                        ShField(V4.node("node.held"), value: "\(st.inboundHeld)")
                     }
                     if !model.computers.isEmpty { computers }
                     if let card { cardSection(card) }
@@ -55,10 +55,6 @@ struct NodeDrawer: View {
                 if let p = unpairing { Task { await model.unpair(aid: p.aid); await session.hub?.refreshAgents() } }
                 unpairing = nil
             })
-    }
-
-    private func value(_ s: String) -> some View {
-        Text(s).hiType(.caption, script: .of(s)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
     }
 
     private var hubRow: some View {
@@ -91,8 +87,10 @@ struct NodeDrawer: View {
 
     private func cardSection(_ c: OwnCard) -> some View {
         VStack(alignment: .leading, spacing: 12) {
-            PageLabel(V4.node("node.card"))
-            Text(V4.node("node.card.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            HiTextStack(.caption, above: .caption) {
+                PageLabel(V4.node("node.card"))
+                Text(V4.node("node.card.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+            }
             QRCodeView(text: c.uri, side: 168)
             CommandRow(caption: V4.node("pair.cmd.trust"), command: c.trustCommand)
             CommandRow(caption: V4.node("pair.cmd.admit"), command: c.admitCommand)

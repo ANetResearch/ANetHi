@@ -20,8 +20,10 @@ public struct ShAlertDialogCard: View {
     public var body: some View {
         let shape = RoundedRectangle(cornerRadius: ShRadius.lg, style: .continuous)
         VStack(alignment: .leading, spacing: 8) {
-            HiText(title, .body, strong: true).accessibilityAddTraits(.isHeader)
-            HiText(description, .callout, ink: .muted)
+            HiTextStack(.body, above: .callout) {
+                HiText(title, .body, strong: true).accessibilityAddTraits(.isHeader)
+                HiText(description, .callout, ink: .muted)
+            }
             HStack(spacing: 8) {
                 Spacer(minLength: 0)
                 ShButton(cancel, variant: .outline, action: onCancel)

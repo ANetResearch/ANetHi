@@ -223,6 +223,12 @@ public enum HiFont {
     public static func paragraphGap(_ role: HiType, script: HiScript, size: DynamicTypeSize = .large) -> CGFloat {
         scaled(script == .cjk ? role.paragraphGap.zh : role.paragraphGap.en, role, at: size)
     }
+
+    /// Stack gap (doc 35 section 2.2) between a text of `upper` and a text of `lower` set under it, at a Dynamic Type size:
+    /// `HiType.gap(above:)` on the upper role's curve, held at that role's cap (where the text above stops growing).
+    public static func gap(_ upper: HiType, above lower: HiType, size: DynamicTypeSize = .large) -> CGFloat {
+        scaled(upper.gap(above: lower), upper, at: min(size, upper.cap))
+    }
 }
 
 // MARK: - SwiftUI
@@ -258,6 +264,39 @@ public extension View {
     nonisolated func hiType(_ role: HiType, strong: Bool = false, script: HiScript? = nil, field: Bool = false, mono: Bool = false) -> some View {
         modifier(HiTypeModifier(role: role, strong: strong, script: script, field: field, mono: mono))
             .dynamicTypeSize(...role.cap)
+    }
+}
+
+/// Texts set one under the other: a label over its description, a title over its meta line, paragraphs of one role. The spacing is
+/// the type scale's (doc 35 section 2.2) and follows Dynamic Type: `HiFont.gap(upper, above: lower)` for two roles, the role's
+/// paragraph gap for paragraphs. Every stack that separates text roles takes its spacing from here; the spacing between blocks,
+/// controls and sections stays the layout's (`scripts/lint-type.sh` reports a number between two texts).
+public struct HiTextStack<Content: View>: View {
+    private let upper: HiType
+    private let lower: HiType?
+    private let script: HiScript?
+    private let alignment: HorizontalAlignment
+    private let content: Content
+    @Environment(\.dynamicTypeSize) private var size
+    @Environment(\.locale) private var locale
+
+    /// `upper` over `lower`, for example a `callout` row title over its `caption` description.
+    public init(_ upper: HiType, above lower: HiType, alignment: HorizontalAlignment = .leading, @ViewBuilder content: () -> Content) {
+        self.upper = upper; self.lower = lower; self.script = nil; self.alignment = alignment; self.content = content()
+    }
+
+    /// Paragraphs of one role: its paragraph gap for `script` (nil = the UI language decides, as in `.hiType`).
+    public init(paragraphs role: HiType, script: HiScript? = nil, alignment: HorizontalAlignment = .leading, @ViewBuilder content: () -> Content) {
+        self.upper = role; self.lower = nil; self.script = script; self.alignment = alignment; self.content = content()
+    }
+
+    public var body: some View {
+        VStack(alignment: alignment, spacing: spacing) { content }
+    }
+
+    private var spacing: CGFloat {
+        if let lower { return HiFont.gap(upper, above: lower, size: size) }
+        return HiFont.paragraphGap(upper, script: script ?? HiScript.of(locale), size: min(size, upper.cap))
     }
 }
 

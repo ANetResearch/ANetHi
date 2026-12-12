@@ -52,7 +52,8 @@ public struct ShSheetContent<Content: View>: View {
 public struct ShSheetHeader<Content: View>: View {
     let content: Content
     public init(@ViewBuilder content: () -> Content) { self.content = content() }
-    public var body: some View { VStack(alignment: .leading, spacing: 6) { content }.padding(16) }
+    /// Title over description, as `ShDrawerHeader`: the type scale's stack gap.
+    public var body: some View { HiTextStack(.title, above: .caption) { content }.padding(16) }
 }
 public struct ShSheetFooter<Content: View>: View {
     let content: Content

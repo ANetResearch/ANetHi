@@ -349,13 +349,8 @@ struct PairDrawer: View {
                 VStack(alignment: .leading, spacing: 20) {
                     if let inv {
                         ShField(V4.node("node.address")) { AddressText(aid: inv.peerAID, copyLabel: V4.node("node.copy")) }
-                        ShField(V4.node("pair.hub")) {
-                            VStack(alignment: .leading, spacing: 4) {
-                                Text(inv.hubURL.host() ?? inv.hubURL.absoluteString).hiType(.caption).foregroundStyle(Color.sh.foreground)
-                                Text(inv.hubAID == nil ? V4.node("pair.unverified") : V4.node("pair.pinned"))
-                                    .hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                            }
-                        }
+                        ShField(V4.node("pair.hub"), value: inv.hubURL.host() ?? inv.hubURL.absoluteString,
+                                description: inv.hubAID == nil ? V4.node("pair.unverified") : V4.node("pair.pinned"))
                     }
                     Text(V4.node("pair.probe.note")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                     if failed { ShFieldError(V4.node(authDenied ? "pair.auth" : "pair.error")) }

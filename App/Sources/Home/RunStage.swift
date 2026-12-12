@@ -109,10 +109,13 @@ struct RunStage: View {
 
     @ViewBuilder private func asking(_ question: String) -> some View {
         HiText(run.task, .title, ink: .muted).stageBlock()
-        VStack(alignment: .leading, spacing: 8) {
+        // "Hi asks" (`caption`) over the question (`title`), the reply hint (`caption`) under it: stack gaps of the scale.
+        HiTextStack(.caption, above: .title) {
             HiText(V4.home("run.asks"), .caption)
-            StageMarkdownText(markdown: question, role: .title)
-            HiText(V4.home("run.reply.hint"), .caption)
+            HiTextStack(.title, above: .caption) {
+                StageMarkdownText(markdown: question, role: .title)
+                HiText(V4.home("run.reply.hint"), .caption)
+            }
         }
         ShButton(V4.home("run.stop"), variant: .outline, size: .sm) { session.stopRun(run.id) }
     }

@@ -32,7 +32,7 @@ public struct ShCardHeader: View {
     let description: String?
     public init(_ title: String, description: String? = nil) { self.title = title; self.description = description }
     public var body: some View {
-        VStack(alignment: .leading, spacing: 4) {
+        HiTextStack(.body, above: .caption) {
             Text(verbatim: title).hiType(.body, strong: true, script: .of(title)).foregroundStyle(Color.sh.cardForeground)
             if let description { HiText(description, .caption) }
         }
@@ -201,7 +201,7 @@ public struct ShAlert: View {
     public var body: some View {
         HStack(alignment: .top, spacing: 12) {
             Icon(icon, size: 16).padding(.top, 2)
-            VStack(alignment: .leading, spacing: 2) {
+            HiTextStack(.callout, above: .callout) {
                 Text(verbatim: title).hiType(.callout, script: .of(title))
                 if let message { Text(verbatim: message).hiType(.callout, script: .of(message)).foregroundStyle(destructive ? Color.sh.destructive.opacity(0.9) : Color.sh.mutedForeground) }
             }

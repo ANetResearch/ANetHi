@@ -140,3 +140,18 @@ import UIKit
 @Test func stackGapsOverCaptions() {
     #expect([HiType.display, .title, .body, .callout, .caption].map { $0.gap(above: .caption) } == [12, 8, 8, 2, 4])
 }
+
+/// Stack gaps at a Dynamic Type size (`HiFont.gap`, used by `HiTextStack`): the table at the default size, the upper role's curve above
+/// it, held at that role's cap.
+@Test func stackGapsScaleOnTheUpperRolesCurve() {
+    for upper in HiType.allCases {
+        for lower in HiType.allCases { #expect(HiFont.gap(upper, above: lower) == upper.gap(above: lower)) }
+    }
+    #expect(HiFont.gap(.callout, above: .caption) == 2 && HiFont.gap(.caption, above: .caption) == 4)
+    #expect(HiFont.gap(.caption, above: .callout) == 6 && HiFont.gap(.body, above: .callout) == 12)
+    let ax3 = HiFont.gap(.caption, above: .caption, size: .accessibility3)
+    #expect(abs(ax3 - 4 * HiFont.pointSize(.caption, at: .accessibility3) / 13) < 0.001 && ax3 > 4)
+    #expect(HiFont.gap(.display, above: .caption, size: .accessibility5) == HiFont.gap(.display, above: .caption, size: .accessibility1))
+    #expect(HiFont.gap(.display, above: .caption, size: .accessibility1) > 12)
+}
+

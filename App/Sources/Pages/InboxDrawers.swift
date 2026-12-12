@@ -193,8 +193,10 @@ struct InboxQuestionDrawer: View {
 
     private func question(_ i: Int, _ q: InboxQuestion) -> some View {
         VStack(alignment: .leading, spacing: 8) {
-            if let h = InboxMapping.nonEmptyText(q.header) { PageLabel(h) }
-            Text(q.text).hiType(.callout, script: .of(q.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+            HiTextStack(.caption, above: .callout) {
+                if let h = InboxMapping.nonEmptyText(q.header) { PageLabel(h) }
+                Text(q.text).hiType(.callout, script: .of(q.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+            }
             let opts = q.options ?? []
             if !opts.isEmpty {
                 let items: [(String, String, LucideIcon?)] = opts.map { ($0.label, $0.label, Self.mark(picked[i]?.contains($0.label) ?? false)) }
@@ -206,7 +208,7 @@ struct InboxQuestionDrawer: View {
                 // What each option means, below the group (as the Agents page explains its trust levels).
                 ForEach(opts.filter { InboxMapping.nonEmptyText($0.desc) != nil }, id: \.label) { o in
                     let d = InboxMapping.nonEmptyText(o.desc) ?? ""
-                    VStack(alignment: .leading, spacing: 2) {
+                    HiTextStack(.caption, above: .caption) {
                         Text(o.label).hiType(.caption, strong: true, script: .of(o.label)).foregroundStyle(Color.sh.foreground)
                         Text(d).hiType(.caption, script: .of(d)).foregroundStyle(Color.sh.mutedForeground)
                     }
@@ -420,17 +422,22 @@ struct InboxTaskDrawer: View {
         }
     }
 
+    /// The head line (`caption`) over the entry's words, at the stack gap of caption over their role: the agent's Markdown (`body`),
+    /// the owner's message (`callout`, with its delivery line under it), a step or a notice (`caption`).
     private func entry(_ e: InboxLogEntry, agent: String?) -> some View {
         let head = who(e, agent: agent) + " · " + PageFormat.time(e.at)
-        return VStack(alignment: .leading, spacing: 4) {
+        let words: HiType = switch e.kind { case .result, .agent: .body; case .owner: .callout; default: .caption }
+        return HiTextStack(.caption, above: words) {
             Text(head).hiType(.caption, strong: e.kind == .agent || e.kind == .owner, script: .of(head)).foregroundStyle(Color.sh.mutedForeground)
             switch e.kind {
             case .result, .agent:
                 MarkdownTextBlocks(text: e.text)
             case .owner:
-                Text(e.text).hiType(.callout, script: .of(e.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-                if e.confirmed == false {
-                    Text(V4.node("inbox.task.unconfirmed")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                HiTextStack(.callout, above: .caption) {
+                    Text(e.text).hiType(.callout, script: .of(e.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
+                    if e.confirmed == false {
+                        Text(V4.node("inbox.task.unconfirmed")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                    }
                 }
             default:
                 Text(e.text).hiType(.caption, script: .of(e.text)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)

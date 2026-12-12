@@ -27,7 +27,7 @@ struct AgentsPage: View {
                 VStack(alignment: .leading, spacing: 32) {
                     onThisPhone
                     VStack(alignment: .leading, spacing: 20) {
-                        VStack(alignment: .leading, spacing: 8) {
+                        HiTextStack(.caption, above: .caption) {
                             PageLabel(V4.pages("agents.computers.label"))
                             Text(V4.pages("computers.how")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                                 .fixedSize(horizontal: false, vertical: true)
@@ -82,11 +82,14 @@ struct AgentsPage: View {
                 }
             }
             .accessibilityElement(children: .combine)
-            Text(V4.pages(ready ? "local.how" : "local.needs.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
-            if recent.isEmpty {
-                if ready { Text(V4.pages("local.runs.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true) }
-            } else {
+            HiTextStack(paragraphs: .caption) {
+                Text(V4.pages(ready ? "local.how" : "local.needs.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+                if recent.isEmpty && ready {
+                    Text(V4.pages("local.runs.none")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            if !recent.isEmpty {
                 PageLabel(V4.pages("local.runs")).padding(.top, 4)
                 ShItemGroup(spacing: 4) {
                     ForEach(recent) { r in
@@ -195,7 +198,7 @@ struct AgentDrawer: View {
             ShDrawerHeader {
                 HStack(spacing: 12) {
                     ShAvatar(size: 32) { Icon(isLocal ? .smartphone : .bot, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-                    VStack(alignment: .leading, spacing: 2) {
+                    HiTextStack(.title, above: .caption) {
                         ShDrawerTitle(displayName)
                         ShDrawerDescription(headerStatus)
                     }
@@ -248,16 +251,18 @@ struct AgentDrawer: View {
             ShToggleGroup(
                 selection: Binding(get: { level }, set: { request($0) }),
                 items: Self.levelItems, variant: .outline, size: .default)
-            Text(V4.pages("trust.s\(level)")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
-            if level == 3, let until = t3Until {
-                Text(V4.pages("trust.t3.until", PageFormat.time(until))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+            HiTextStack(paragraphs: .caption) {
+                Text(V4.pages("trust.s\(level)")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
+                if level == 3, let until = t3Until {
+                    Text(V4.pages("trust.t3.until", PageFormat.time(until))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                }
+                if unavailable {
+                    Text(V4.pages("trust.t3.unavailable")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                }
+                Text(V4.pages("trust.never")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
+                    .fixedSize(horizontal: false, vertical: true)
             }
-            if unavailable {
-                Text(V4.pages("trust.t3.unavailable")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
-            }
-            Text(V4.pages("trust.never")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
-                .fixedSize(horizontal: false, vertical: true)
             if level >= 2 {
                 ShButton(V4.pages("trust.takeback"), variant: .ghost) { apply(1) }
             }

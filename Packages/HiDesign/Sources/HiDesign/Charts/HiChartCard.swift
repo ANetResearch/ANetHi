@@ -64,23 +64,26 @@ public struct HiChartCard<Chart: View, Table: View>: View {
 
     public var body: some View {
         VStack(alignment: .leading, spacing: 8) {
-            HStack(alignment: .center, spacing: 8) {
-                Text(verbatim: title).hiType(.body, strong: true, script: .of(title)).foregroundStyle(Color.sh.foreground)
-                    .fixedSize(horizontal: false, vertical: true)
-                    .accessibilityAddTraits(.isHeader)
-                Spacer(minLength: 0)
-                if table != nil, state == .ready {
-                    ShButton(variant: .ghost, size: .iconSm) {
-                        Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { showTable.toggle() }
-                    } label: {
-                        MorphIcon(showTable ? .chartNoAxesColumn : .table2, size: 16).foregroundStyle(Color.sh.mutedForeground)
+            // Title (`body` strong) over the subtitle (`caption`): the type scale's stack gap.
+            HiTextStack(.body, above: .caption) {
+                HStack(alignment: .center, spacing: 8) {
+                    Text(verbatim: title).hiType(.body, strong: true, script: .of(title)).foregroundStyle(Color.sh.foreground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityAddTraits(.isHeader)
+                    Spacer(minLength: 0)
+                    if table != nil, state == .ready {
+                        ShButton(variant: .ghost, size: .iconSm) {
+                            Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { showTable.toggle() }
+                        } label: {
+                            MorphIcon(showTable ? .chartNoAxesColumn : .table2, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                        }
+                        .accessibilityLabel(showTable ? chartLabel : tableLabel)
+                        .padding(.vertical, -6)                       // 命中区 44，布局行高不被撑开
                     }
-                    .accessibilityLabel(showTable ? chartLabel : tableLabel)
-                    .padding(.vertical, -6)                       // 命中区 44，布局行高不被撑开
                 }
+                if case .empty(let line) = state { HiText(line, .caption) }
+                else if let subtitle { HiText(subtitle, .caption) }
             }
-            if case .empty(let line) = state { HiText(line, .caption) }
-            else if let subtitle { HiText(subtitle, .caption) }
             Group {
                 switch state {
                 case .ready:
