@@ -159,21 +159,26 @@ Task drawer: opens at the top (title, what waits for the owner, steps, conversat
 The phone groups an Inbox's Claude Code work by session. A session is the agent's conversation on one computer and directory; each turn
 is a task (`task.session`, `task.turn`), so answers, texts, cancellation and notifications of a turn work as in contract 1.1.
 
-Queries (`inbox.query/1`) are sent only to an Inbox whose `hello` answer reports contract 1.2 or later or the feature `session`
-(`InboxWire.servesSessions`):
+The contract in effect is the lower of the phone's (1.2) and the one the Inbox reports as its own in the `hello` answer
+(`inbox.contract`). Queries (`inbox.query/1`) of 1.2 are sent only while it is 1.2 or later (`InboxWire.servesSessions`):
 
 | Operation | Arguments | When |
 |---|---|---|
 | `sessions` | `state:"recent"`, `limit:50` | After pairing (before `tasks` and `pending`) and on every refresh of the Tasks page. |
 | `session` | `id`, `before` (the lowest turn number held), `limit:20` | When a session is opened; older turns on request. |
 | `transcript` | `session`, `before` or `after` (never both), `limit` at most 100 | Newest page when the conversation opens; `before=<first>` when the owner scrolls to the top; `after=<last>` at the foreground tick. |
-| `entry` | `session`, `seq` | When a tool row is opened and the entry is not cached (or its tool still runs). |
+| `entry` | `session`, `seq` | When a tool row is opened and the entry is not cached (or its tool still runs). The answer is flat: the entry's members with `input` (a string), `diff`, `output` and `input_cut`, `diff_cut`, `output_cut`; each part that was shortened says so under it. |
 
 Storage (Vault, additive): `inbox_sessions`, `inbox_turns`, `inbox_transcript` (one row per entry), `inbox_transcript_state` (first, last,
 older pages available, fetch time, gone), `inbox_entries`. Sessions and turns are pruned 30 days after their last change, transcript
-entries and opened entries 30 days after they were fetched. A refusal `transcript_off` purges every cached transcript of that Inbox and
-marks its sessions as not shared; `transcript_gone` keeps what was fetched and marks it; `unknown_session` forgets the session's cache.
-Removing the Inbox removes all of it.
+entries and opened entries 30 days after they were fetched. A refusal `transcript_off` or `sessions_off` purges every cached transcript
+of that Inbox and marks its sessions as not shared (`sessions_off` also as not resumable); `transcript_gone` keeps what was fetched and
+marks it; `unknown_session` forgets the session's cache; `bad_op` (a feature not declared, or an older Inbox) and `unknown_request` (no
+such entry) leave the cache as it is. Removing the Inbox removes all of it.
+
+The stored messages that `tasks`, `pending` and `get` return carry no session members in their task object: session, turn, prompt and
+origin are read from the sync's deliveries and from `sessions` and `session`. After pairing, `sessions` runs before `tasks` and
+`pending`, so a request seeded from `pending` joins its session through the turn that `sessions` named.
 
 Fetch rules: transcripts and entries are fetched only in the foreground (`background: true` returns `skipped` before any call). A
 background wake (refresh, push, the Inbox's wake) syncs messages only. The foreground tick (every 6 s, section 5) fetches `after=<last>`
@@ -194,12 +199,19 @@ Screens:
   "Continue on <computer>" and sends `resume: true`. An ended session that is not resumable shows a note instead of the composer.
 - Conversation drawer: entries by role, newest at the bottom; earlier pages load at the top; tool rows are collapsed and open to the
   entry (input, diff, output when shared); subagent work is folded under its Task or Agent call; thinking never appears.
-- Approvals: a medium-risk request whose `scopes` include `session` offers "Allow for this session" in the app (never in a notification).
+- Approvals: a request whose `scopes` include `session` offers "Allow for this session" in the app (never in a notification). The Inbox
+  offers the scope only to a device that declared contract 1.2 with `session`, and only for medium risk or lower; the phone checks the
+  same bound before it sends the answer.
+- Each refusal has one formal line: `resume_off`, `session_busy`, `unknown_session`, `no_agent`, `sessions_off`, `transcript_off`,
+  `transcript_gone`, `unknown_request`, and `bad_op` ("Not supported by this computer's ANet Inbox."). Where the app explains how to
+  turn a switch on, it names the owner's command: `anet-inbox policy set transcripts compact`, `anet-inbox policy set resume true`.
 
-Resume: kind `text`, `reply_to` the latest turn's task id, `resume: true`. The phone writes nothing as sent until the acknowledgement.
-`ack.resumed: true` with the new turn's id in `ack.turn` (or `ack.task` when it starts with `t-`) makes the session work again with the
-text as its new turn's prompt. Refusals `resume_off`, `session_busy`, `unknown_session` (from the capability call or `ack.reason`) are
-shown in the composer. A text to a turn that is still open is ordinary input whatever the flag.
+Resume: kind `text`, `reply_to` the latest turn's task id (the Inbox resolves the session from it), `resume: true`; the call may wait
+30 s. The phone writes nothing as sent until the acknowledgement. `ack.resumed: true` makes the session work again; `ack.task` stays a
+state word (`accepted`) and the new turn's id is `ack.task_id`, which becomes the turn with the text as its prompt. When the turn did
+not start within the Inbox's 10 s wait, `task_id` is absent and the turn arrives with the next sync (its `started` status carries the
+session). Refusals `resume_off`, `session_busy`, `unknown_session`, `no_agent`, `sessions_off`, `bad_op` (from the capability call or
+`ack.reason`) are shown in the composer. A text to a turn that is still open is ordinary input whatever the flag.
 
 Tests: HiCore `InboxSessionTests.swift` (wire and lenient decoding, mapping, layout, scope `session`, pairing seeds sessions, a 1.1 Inbox
 is not asked, turn and session paging, transcript paging, entries, purge, gone, unreachable, pruning, fetch rules, resume and its
