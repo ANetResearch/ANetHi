@@ -2,7 +2,9 @@
 
 Status: phase 4 items 4.0 to 4.3 of the ANet task routing design and the phone side of 4.4 (the Inbox's wake, push wake on by default,
 paired computers in Settings) are implemented and tested against fakes; no real Inbox, node, hub, push relay or ANet Local has been
-contacted. Deploying the hub's push relay is the owner's decision and outside this note (section 7).
+contacted. Deploying the hub's push relay is the owner's decision and outside this note (section 7). The phone side of contract 1.2
+(Claude Code sessions, their turns, the compact transcript, resume, scope `session`) is implemented and tested against `FakeInbox`
+(section 9); the Inbox side is built separately.
 
 ## 1. What the phone is
 
@@ -24,10 +26,13 @@ Inbox's own `contract/vectors/answer.json`) and sends nothing a surface may not 
 | HiCore | `Inbox/InboxMapping.swift` | Messages to `TaskRecord` steps, `ApprovalRecord`s, questions, conversation lines (pure). |
 | HiCore | `Inbox/InboxVault.swift` | Additive tables `inbox_peers`, `inbox_requests`, `inbox_log`, `inbox_seen`; 30-day pruning. |
 | HiCore | `Inbox/InboxClient.swift` | `InboxANetClient` actor: pair, adopt, hello, sync, answer, say, cancel, refresh. |
+| HiCore | `Inbox/InboxSessionClient.swift` | Contract 1.2: `sessions`, `session`, `transcript`, `entry`, the watched conversation's poll, resume (section 9). |
+| HiCore | `Inbox/InboxTranscriptLayout.swift` | The compact transcript's rows: turn headers, subagent work folded under its Task or Agent call (pure). |
 | HiCore | `Inbox/InboxCenter.swift` | Main-actor face for the UI and `CommandHub` (`InboxDeciding`). |
 | HiCore | `Inbox/FakeInbox.swift` | An Inbox in memory for tests and scenes; also an `InboxTransport`. |
 | App | `Harness/InboxWiring.swift` | Attaches the client to the hub; notifications, categories and their actions. |
 | App | `Pages/InboxDrawers.swift` | Question row and drawer, task drawer with conversation and composer, Settings group. |
+| App | `Pages/InboxSessionDrawers.swift` | Session row, session drawer (turns, composer, "Continue on"), conversation drawer (section 9). |
 | App | `Harness/LocalPairing.swift`, `Pages/LocalComputersGroup.swift` | Pairing with ANet Local (4.3); the paired computers in Settings (`LocalComputers`, 4.4). |
 
 Local identifiers: tasks `inbt_<key>_<task id>`, approvals `inba_<key>_<ask id>`, questions `inbq_<key>_<ask id>`, where `<key>` is
@@ -38,7 +43,7 @@ an agent for tasks and is not listed among peers, until it is paired for tasks (
 
 - Pairing: the text `anet-inbox:1;aid=…;code=…;name=…;exp=…` (Pair drawer, pasted or scanned), then `inbox.pair/1`
   `{proof, devices:[{aid, kind:"phone", name, features, contract:"1.1"}]}`. The code never travels.
-- `hello`: `{op:"hello", contract:"1.1", features:["ask","result","status","task","question","multi","pull"], name}`.
+- `hello`: `{op:"hello", contract:"1.2", features:["ask","result","status","task","question","multi","pull","session","transcript","resume"], name}`.
 - After pairing, `tasks` (state `open`) and `pending` seed what was open before the phone joined.
 - `sync`: `{op:"sync", since:<cursor>}` until `more` is false; the cursor is stored only after the messages are applied, and messages are
   applied once by id (`inbox_seen`), so a lost answer costs nothing.
@@ -148,3 +153,56 @@ sizes are checked with the simulator's own setting (`xcrun simctl ui <device> co
 Question drawer: options use `ShToggleGroup` (single) and `ShToggleGroupMulti` (multiple), with a check mark in front of each selected answer;
 the free-text field of a one-question form and the actions stay in the footer, above the keyboard; the drawer opens at the large detent.
 Task drawer: opens at the top (title, what waits for the owner, steps, conversation); only the owner's own message scrolls it.
+
+## 9. Contract 1.2: sessions, turns, transcript, resume
+
+The phone groups an Inbox's Claude Code work by session. A session is the agent's conversation on one computer and directory; each turn
+is a task (`task.session`, `task.turn`), so answers, texts, cancellation and notifications of a turn work as in contract 1.1.
+
+Queries (`inbox.query/1`) are sent only to an Inbox whose `hello` answer reports contract 1.2 or later or the feature `session`
+(`InboxWire.servesSessions`):
+
+| Operation | Arguments | When |
+|---|---|---|
+| `sessions` | `state:"recent"`, `limit:50` | After pairing (before `tasks` and `pending`) and on every refresh of the Tasks page. |
+| `session` | `id`, `before` (the lowest turn number held), `limit:20` | When a session is opened; older turns on request. |
+| `transcript` | `session`, `before` or `after` (never both), `limit` at most 100 | Newest page when the conversation opens; `before=<first>` when the owner scrolls to the top; `after=<last>` at the foreground tick. |
+| `entry` | `session`, `seq` | When a tool row is opened and the entry is not cached (or its tool still runs). |
+
+Storage (Vault, additive): `inbox_sessions`, `inbox_turns`, `inbox_transcript` (one row per entry), `inbox_transcript_state` (first, last,
+older pages available, fetch time, gone), `inbox_entries`. Sessions and turns are pruned 30 days after their last change, transcript
+entries and opened entries 30 days after they were fetched. A refusal `transcript_off` purges every cached transcript of that Inbox and
+marks its sessions as not shared; `transcript_gone` keeps what was fetched and marks it; `unknown_session` forgets the session's cache.
+Removing the Inbox removes all of it.
+
+Fetch rules: transcripts and entries are fetched only in the foreground (`background: true` returns `skipped` before any call). A
+background wake (refresh, push, the Inbox's wake) syncs messages only. The foreground tick (every 6 s, section 5) fetches `after=<last>`
+for the conversation on screen (`watch`) while its session works, and once more after it stops working, so the last reply is shown. A failed fetch leaves the cache as it was and the session screen shows "<computer> not reachable since <time>" with the time
+of what is shown.
+
+Messages move sessions without a query: a turn's `started` status makes the session work, an `ask` makes it wait, its `close` (or the
+phone's own accepted answer) returns it to work, a `result` or `done` makes it idle (an ended session stays ended), a `step` status sets the
+tool line, a milestone the step line.
+
+Screens:
+
+- Tasks page: one row per session (title, computer and directory, state, the last reply or tool line, time); a turn's task row is not
+  listed separately. Working and waiting sessions are under Active; idle and ended sessions of the last 7 days under Done.
+- Session drawer: title, status line, "Show conversation" (or, when the Inbox does not share transcripts, one line stating that the owner
+  of that computer can turn sharing on in ANet Inbox), then the turns (prompt or system event, steps, lines, the tool line while working,
+  result), then what waits for the owner. The composer sends to the latest turn; for an idle or ended session that is `resumable` it reads
+  "Continue on <computer>" and sends `resume: true`. An ended session that is not resumable shows a note instead of the composer.
+- Conversation drawer: entries by role, newest at the bottom; earlier pages load at the top; tool rows are collapsed and open to the
+  entry (input, diff, output when shared); subagent work is folded under its Task or Agent call; thinking never appears.
+- Approvals: a medium-risk request whose `scopes` include `session` offers "Allow for this session" in the app (never in a notification).
+
+Resume: kind `text`, `reply_to` the latest turn's task id, `resume: true`. The phone writes nothing as sent until the acknowledgement.
+`ack.resumed: true` with the new turn's id in `ack.turn` (or `ack.task` when it starts with `t-`) makes the session work again with the
+text as its new turn's prompt. Refusals `resume_off`, `session_busy`, `unknown_session` (from the capability call or `ack.reason`) are
+shown in the composer. A text to a turn that is still open is ordinary input whatever the flag.
+
+Tests: HiCore `InboxSessionTests.swift` (wire and lenient decoding, mapping, layout, scope `session`, pairing seeds sessions, a 1.1 Inbox
+is not asked, turn and session paging, transcript paging, entries, purge, gone, unreachable, pruning, fetch rules, resume and its
+refusals, removal); app `InboxSessionAppTests.swift` (the runtime's background wakes make no transcript call, the foreground tick does;
+the screens' words). Scenes with `-HiInboxFake`: `inbox-sessions`, `inbox-session`, `inbox-session-resume`, `inbox-session-off`,
+`inbox-transcript`, `inbox-transcript-edit`.
