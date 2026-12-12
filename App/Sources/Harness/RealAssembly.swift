@@ -34,7 +34,7 @@ nonisolated enum RealAssembly {
                                       unverified: V4.node("task.unverified"), resultTitle: V4.pages("task.result"))
         let (client, control) = try await ANetHiBridge.makeNode(vault: vault, texts: texts, deviceName: deviceName)
         return HarnessParts(node: control, engine: HarnessHost.shared.kernelEngine, outbound: client, push: NodePushAccess(control: control),
-                            inbox: control.inboxTransport())
+                            inbox: control.inboxTransport(), channel: control.foregroundChannel())
     }
 
     static var deviceName: String { "iPhone" }
@@ -145,3 +145,6 @@ nonisolated final class LazyKernelEngine: HarnessEngine, @unchecked Sendable {
         return await k.deliverAnswer(askKey: "ask:" + row.toolCallID, text: text) == .delivered
     }
 }
+
+/// The node's foreground channels are the loop's `ForegroundChannel` as they are.
+extension NodeForegroundChannel: ForegroundChannel {}

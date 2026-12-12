@@ -586,3 +586,28 @@ scripts/anet-rig.sh start-node b; sleep 4; scripts/anet-rig.sh mailbox $B   # 0 
 scripts/anet-rig.sh mac-tunnel-up    # Mac's 127.0.0.1:18088 -> this hub
 scripts/anet-rig.sh down
 ```
+
+## Addendum: connectivity v2, phase K1 (2026-12-12)
+
+Specification: `anet-research/notes/connectivity-v2.md` rev 5, sections 3.1, 3.2, 3.3.4, 4.2 and 7.3; byte reference ANetCore v0.17.1.
+Hub: ANetHub main with H1 (push and watch channels). This section supersedes the `X-ANet-Wire: 3` statements above for ANetKit.
+
+| Item | ANetKit as built | Where |
+|---|---|---|
+| Wire | `X-ANet-Wire: 4` on every request (`Limits.wireVersion`); `/hub/identity` must answer `"wire": 4`. Answers of the routes the phone uses are byte-identical to wire 3 (7.4). The app therefore needs a 0.4.0 hub: a 0.3.x hub answers wire 4 with 400 `wire_too_new` | `HubClient.perform`, `HubJoin.pinHub`, `MailPeek` |
+| Grants | `Grant.check` (port of `CheckGrant`, step names as the detail prefix) on every accepted message that carries key 14, with the sender's verified key set. Key 5 type-checked and placement-judged, then ignored; key 7 decoded and validated (`PeerCred`), kept, unused until K2; key 8 entries (contact class only) kept as failover targets. An invalid grant never refuses the message; it is counted (`grant-invalid`) | `ANetWire/Grant.swift`, `PeerCred.swift`, `ANetNode/PeerGrants.swift` |
+| Gate | `GrantGate` per peer (unknown, yes, no) with the rev 3 rules. The phone writes no grants (kind 0 only), so the gate has no outbound effect yet | `ANetWire/GrantGate.swift`, table `peer_grant` |
+| Newest PeerCred | by the inner message time of the carrying envelope, ties by `exp`; an older one is ignored | `PeerCredOrder`, `NodeStore.applyGrant` |
+| `anet.peercred/1` | verified like any message, acknowledged with a processed token, body ignored | `ReceivePipeline` |
+| Failover | after 502 `home_unreachable` to a peer whose newest grant lists standbys, the next attempt (at least 30 s later) names the next standby in `X-ANet-Home` (also inside the session MAC), then the home again, each as a new outbox version | `SendPipeline.sendRow`, `outbox.home_rr` |
+| Push | `PushClient` on `URLSessionWebSocketTask`, one ephemeral session per connection; `hello.hub` must equal the AID pinned at join, else close 4400, `push-hello-mismatch`, nothing signed; `sub` over `PreimageV2(push, aid, pinnedHubAID, ts, GET, /v4/push, nonce 00 authority)` with the authority of the dialled URL and `ts` from the hub's RC1 clock; strict frames (`WSFrame`); acks in batches of 100 or after 200 ms; `defer` and `redo`; large items fetched by poll with the announced id checked; one re-`sub` at once after `sub_err`; `push-clock-skew` when `hello.ts` is more than 5 minutes off; `bye` and 4503 back off (1-60 s, jitter 25 %); two failed upgrades (any non-101, 400 included) on every URL fall back to the `wait_ms` long poll, WebSocket again after 10 minutes | `ANetNode/PushChannel.swift`, `WebSocket.swift` |
+| Watch | `WatchClient`: one sent row per `/v4/watch` connection, dacks verified under the version's ack key before anything changes, `got`, 15-minute lifetime, `/relay/status` once after an open close and at once after 4503 or a failed upgrade | `ANetNode/WatchChannel.swift` |
+| App | `PollLoop` opens the foreground channel on `.active` and closes it with the loop before the background grace period; while the push channel is live a tick follows its doorbell (at the latest every 5 minutes) and the drain polls nothing; otherwise the D3 cadence applies. Background wakes are unchanged (`POST /relay/poll`, no `wait_ms`) | `App/Sources/Harness/PollLoop.swift`, `ANetHiBridge/ForegroundChannel.swift` |
+| Storage | `node.sqlite` schema 2: `peer_grant`, `outbox.home_rr` (migration from 1 in place) | `NodeStore` |
+
+Not in K1 as built: standby registration and draining (3.3.6; the routes are not on hub main), push URLs from the hub record
+(3.4.3; derived from the hub URL: `wss://<host>:8443/v4/push`, then `wss://<host>[:port]/v4/push`).
+
+Verification: `ANetWireTests/V4WireTests` (Appendix A and ANetCore v0.17.1 goldens in `Vectors/v017`, pinned by hash),
+`ANetNodeTests/PushTests` (FakePushHub with real `sub` verification), interop phase `push-v4` against a local hub built from ANetHub
+main (sub accepted, mail by push and acked on the channel, delivery by watch, `bad_authority` for another authority, long poll).

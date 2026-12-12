@@ -186,8 +186,9 @@ public actor PushClient {
     private var urlIndex = 0
     private var failures: [String: Int] = [:]
     private var longPollUntil: Date?
-    /// Connections that reached `sub_ok` (tests and diagnostics).
+    /// Connections that reached `sub_ok`, and the reason of the latest `sub_err` (tests and diagnostics).
     public private(set) var subscriptions = 0
+    public private(set) var lastRefusal: String?
 
     public init(node: ANetNode, dialer: WebSocketDialer, timing: PushTiming = PushTiming()) {
         self.node = node; self.dialer = dialer; self.timing = timing
@@ -431,6 +432,7 @@ public actor PushClient {
                     guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                 case .subErr(let a, let reason, let ra):
                     guard a == aid else { continue }
+                    lastRefusal = reason
                     await node.setPushLive(false)
                     let retry = ra.map { TimeInterval($0) }
                     if reason == "unknown_aid" { await node.pushLostRegistration(); return .ended(retryAfter: retry, liveFor: s.liveFor) }
