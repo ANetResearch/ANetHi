@@ -293,6 +293,7 @@ extension ANetNode {
         try store.db.transaction {
             try store.db.exec("DELETE FROM peer WHERE aid=?", [.text(aid)])
             try store.db.exec("DELETE FROM held WHERE from_aid=?", [.text(aid)])
+            try store.db.exec("DELETE FROM peer_grant WHERE aid=?", [.text(aid)])
             try store.kvDelete("hello_pending." + aid)
             try store.kvDelete(CapabilityCall.callPeerKey + aid)
         }

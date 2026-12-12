@@ -24,6 +24,13 @@ public actor FakeHub: HubTransport {
     var powChallenge: [UInt8]?
     public private(set) var log: [String] = []
     public private(set) var sendCount = 0
+    /// `X-ANet-Home` of every `/relay/send` (nil: none), and the number of polls with `wait_ms` (wire-4 long poll).
+    public private(set) var homeHeaders: [String?] = []
+    public private(set) var longPolls = 0
+    var rowObservers: [@Sendable (String) -> Void] = []
+    var dackObservers: [@Sendable () -> Void] = []
+    /// The push and watch simulation (`FakePushHub`) learns of new rows and stored dacks.
+    public func observe(rows: @escaping @Sendable (String) -> Void, dacks: @escaping @Sendable () -> Void) { rowObservers.append(rows); dackObservers.append(dacks) }
     public var datePolicy: (() -> Date)?
     /// Tests: the next successful /register is applied, then answered with a 503 (a lost response).
     public var loseNextRegisterResponse = false
@@ -68,14 +75,15 @@ public actor FakeHub: HubTransport {
 
     public func send(_ r: HubRequest, base: URL) async throws -> HubResponse {
         log.append("\(r.method) \(r.target)")
-        guard r.headers["X-ANet-Wire"] == "3" else { return fail(426, "wire_too_old") }
+        if r.path == "/relay/send" { homeHeaders.append(r.headers["X-ANet-Home"]) }
+        guard let wire = r.headers["X-ANet-Wire"], wire == "3" || wire == "4" else { return fail(426, "wire_too_old") }
         if var s = scripts[r.path], let i = s.firstIndex(where: { $0.remaining > 0 }) {
             s[i].remaining -= 1; scripts[r.path] = s
             return fail(s[i].status, s[i].reason, retryAfter: s[i].retryAfter)
         }
         switch (r.method, r.path) {
         case ("GET", "/hub/identity"):
-            return respond(200, ["aid": hubAID, "kel": B64URL.encode((try? KELCodec.marshal(hubKEL)) ?? []), "wire": 3, "dir_max_bits": 0])
+            return respond(200, ["aid": hubAID, "kel": B64URL.encode((try? KELCodec.marshal(hubKEL)) ?? []), "wire": Int(wire) ?? 3, "dir_max_bits": 0])
         case ("POST", "/register"):
             let out = register(r)
             if loseNextRegisterResponse, (200..<300).contains(out.status), (JSONCodec.object(r.body)?["check_only"] as? Bool) != true {
@@ -211,6 +219,7 @@ public actor FakeHub: HubTransport {
         let row = Row(id: nextID, rid: rid, digest: digest, envelope: r.body, acceptedAt: clock.nowMS()); nextID += 1
         rows[outer.to, default: []].append(row)
         ridToHandleRow[Hex.encode(rid)] = (outer.to, row.id)
+        for o in rowObservers { o(outer.to) }
         return respond(200, ["status": "queued", "rid": B64URL.encode(rid), "recipient_quiet": false])
     }
 
@@ -219,6 +228,7 @@ public actor FakeHub: HubTransport {
         if let err { return err }
         let j = JSONCodec.object(r.body) ?? [:]
         let after = (j["after_id"] as? NSNumber)?.int64Value ?? 0
+        if j["wait_ms"] != nil { longPolls += 1 }
         let limit = max(1, min(1000, (j["limit"] as? NSNumber)?.intValue ?? 100))
         let all = (rows[aid] ?? []).filter { $0.id > after }
         let page = Array(all.prefix(limit))
@@ -239,7 +249,36 @@ public actor FakeHub: HubTransport {
             if let n = rows[aid]?.firstIndex(where: { $0.id == id }) { rows[aid]?.remove(at: n); acked += 1 }
             if let h, let hb = B64URL.decodeStrict(h, count: 16), let d, let db = B64URL.decodeStrict(d, count: 80) { dacks[Hex.encode(hb)] = db; stored += 1 }
         }
+        if stored > 0 { for o in dackObservers { o() } }
         return respond(200, ["acked": acked, "stored": stored])
+    }
+
+    // MARK: push and watch simulation access (FakePushHub)
+
+    func pushRows(_ aid: String, after: Int64) -> [Row] { (rows[aid] ?? []).filter { $0.id > after } }
+
+    func pushAck(_ aid: String, _ items: [(id: Int64, handle: [UInt8]?, dack: [UInt8]?)]) -> (acked: Int, stored: Int) {
+        var acked = 0, stored = 0
+        for it in items {
+            if let n = rows[aid]?.firstIndex(where: { $0.id == it.id }) { rows[aid]?.remove(at: n); acked += 1 }
+            if let h = it.handle, let d = it.dack { dacks[Hex.encode(h)] = d; stored += 1 }
+        }
+        if stored > 0 { for o in dackObservers { o() } }
+        return (acked, stored)
+    }
+
+    /// The push `sub` check of a signed request (relayauth v2 with the push preimage): the agent's current key at `seq`.
+    func pushVerify(aid: String, seq: UInt64, preimage: [UInt8], sig: [UInt8]) -> Bool {
+        guard let k = agents[aid]?.kel, let states = try? KEL.replay(k), Int(seq) == states.count - 1, let key = states[Int(seq)].currentKey else { return false }
+        return Ed25519.verify(pub: key, message: preimage, sig: sig)
+    }
+
+    func noticeWire(_ aid: String) -> [UInt8]? { notice(for: aid).flatMap { B64URL.decodeStrict($0) } }
+
+    func statusOf(rid: [UInt8], handle: [UInt8]) -> (state: String, dack: [UInt8]?) {
+        if let d = dacks[Hex.encode(handle)] { return ("done", d) }
+        if let m = ridToHandleRow[Hex.encode(rid)], rows[m.to]?.contains(where: { $0.id == m.id }) == true { return ("queued", nil) }
+        return ("unknown", nil)
     }
 
     func status(_ r: HubRequest) -> HubResponse {

@@ -84,7 +84,7 @@ public struct MailPeek: Sendable {
         var answer: (status: Int, body: [UInt8])?
         for attempt in 0..<2 {
             let h = try RelayAuth.sign(action: RelayAction.poll, hubAID: snapshot.hubAID, ts: ts, method: "POST", pathAndQuery: "/relay/poll", body: body, signer: signer)
-            var headers = ["Content-Type": "application/json", "X-ANet-Wire": "3"]
+            var headers = ["Content-Type": "application/json", "X-ANet-Wire": String(Limits.wireVersion)]
             for (k, v) in h.fields { headers[k] = v }
             let r = try await http.post(url, headers: headers, body: body, timeout: max(1, min(timeout, deadline.timeIntervalSinceNow - 1)))
             answer = r

@@ -45,7 +45,7 @@ extension ANetNode {
         do { resp = try await hub.anonymous(method: "GET", path: "/hub/identity").ok() }
         catch let e as HubTransportError { throw NodeError.network("\(e)") }
         guard let j = resp.json, let aid = j["aid"] as? String, AID.isValid(aid), let ks = j["kel"] as? String, let kb = B64URL.decodeStrict(ks),
-              (j["wire"] as? NSNumber)?.intValue == 3 else { throw NodeError.hubPinMismatch("identity answer") }
+              (j["wire"] as? NSNumber)?.intValue == Limits.wireVersion else { throw NodeError.hubPinMismatch("identity answer") }
         let events: [SignedEvent]
         do { events = try Envelope.parseKEL(kb) } catch { throw NodeError.hubPinMismatch("hub KEL does not parse") }
         guard let states = try? KEL.replay(events), let tip = states.last, tip.aid == aid, tip.toad == 0 else { throw NodeError.hubPinMismatch("hub KEL") }

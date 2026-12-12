@@ -4,16 +4,19 @@ import ANetWire
 // The mailbox (Doc11 5.4-5.5, spec 2.6): head poll with a cursor that only steps inside one drain, persist-then-ack with the `handed` state,
 // batches of at most 1000, a first act that retries a failed ack.
 
-struct PollMsg { var id: Int64; var envelope: [UInt8]; var acceptedAt: UInt64 }
-struct PollPage { var msgs: [PollMsg]; var more: Bool }
+struct PollMsg: Sendable { var id: Int64; var envelope: [UInt8]; var acceptedAt: UInt64 }
+struct PollPage: Sendable { var msgs: [PollMsg]; var more: Bool }
 
 extension ANetNode {
-    func pollPage(after: Int64, limit: Int, deadline: Date) async throws -> PollPage {
+    /// `waitMS`: the wire-4 long poll (connectivity v2 3.1.8), only from the push channel's fallback; `timeout` overrides the 15 s
+    /// request bound (a large envelope announced on the push channel is fetched with the 15-minute bound of 3.1.5).
+    func pollPage(after: Int64, limit: Int, deadline: Date, waitMS: Int? = nil, timeout bound: TimeInterval = 15) async throws -> PollPage {
         guard let hub else { throw NodeError.notConfigured }
-        let timeout = min(15, deadline.timeIntervalSinceNow - 3)
+        let timeout = min(bound, deadline.timeIntervalSinceNow - 3)
         guard timeout >= 1 else { throw NodeError.notReady("deadline") }
         var body: [String: Any] = ["limit": limit]
         if after > 0 { body["after_id"] = after }
+        if let waitMS { body["wait_ms"] = waitMS }
         let r = try await hub.signedJSON(action: RelayAction.poll, path: "/relay/poll", json: JSONBody(body), signer: ident.currentSigner(), timeout: timeout, maxBytes: 56 << 20).ok()
         lastPollAt = Date()
         guard let j = r.json, let arr = j["messages"] as? [[String: Any]] else { throw HubError(status: r.status, reason: "bad_poll_answer", body: r.body) }
@@ -36,12 +39,14 @@ extension ANetNode {
     }
 
     /// Open and decide every `fetched` row not yet seen in this drain.
-    func processFetched(seen: inout Set<Int64>, report: inout DrainSummary, deadline: Date) {
+    /// `only`: decide just these rows (the push channel's new arrivals); a drain decides every `fetched` row.
+    func processFetched(seen: inout Set<Int64>, report: inout DrainSummary, deadline: Date, only: Set<Int64>? = nil) {
         let rows = (try? store.db.query("SELECT hub_id, envelope, accepted_at, t_attempts FROM inbox WHERE state='fetched' ORDER BY hub_id")) ?? []
         let map = ringMap()
         for r in rows {
             let hid = r.int(0)
             if seen.contains(hid) { continue }
+            if let only, !only.contains(hid) { continue }
             if deadline.timeIntervalSinceNow < 2 { report.finishedCleanly = false; break }
             seen.insert(hid)
             let v = processRow(hubID: hid, arrival: r.uint(2), envelope: r.blob(1), attempts: Int(r.int(3)), ringMap: map)
@@ -142,7 +147,13 @@ extension ANetNode {
             var after: Int64 = 0
             var polls = 0
             var seen = Set<Int64>()
-            while true {
+            if pushLive {
+                // The push channel delivers this mailbox (connectivity v2 7.3): decide what is stored locally, poll nothing.
+                processFetched(seen: &seen, report: &report, deadline: deadline)
+                await handoffPending(&report)
+                try await ackReady(&report, deadline: deadline)
+            }
+            while !pushLive {
                 if deadline.timeIntervalSinceNow < 4 { report.finishedCleanly = false; break }
                 polls += 1
                 if polls % 5 == 0 { after = 0 }

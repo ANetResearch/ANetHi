@@ -130,7 +130,7 @@ struct KELDecodeFailure: Error {}
 
 final class NodeStore: @unchecked Sendable {
     let db: SQLiteDB
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     /// Opens (creating the file when `create` is true). Never deletes or recreates a schema in response to an error (spec 1.5a item 2).
     init(url: URL, create: Bool = true) throws {
@@ -162,10 +162,23 @@ final class NodeStore: @unchecked Sendable {
         let v = try db.scalar("PRAGMA user_version")
         if v >= Int64(Self.schemaVersion) { return }
         try db.transaction {
-            for ddl in Self.ddl { try db.exec(ddl) }
+            if v < 1 { for ddl in Self.ddl { try db.exec(ddl) } }
+            if v < 2 { for ddl in Self.ddl2 { try db.exec(ddl) } }
             try db.exec("PRAGMA user_version=\(Self.schemaVersion)")
         }
     }
+
+    /// Schema 2 (connectivity v2, K1): per peer, the learned-capability gate (section 4.2.3), the newest PeerCred (4.2.4, kept, unused
+    /// until K2) and the home and standby hubs of the newest valid grant (key 3 and key 8, for failover sends, 3.3.4); per outbox row,
+    /// the position of the failover round robin.
+    static let ddl2: [String] = [
+        """
+        CREATE TABLE IF NOT EXISTS peer_grant(aid TEXT PRIMARY KEY, gate TEXT NOT NULL DEFAULT 'unknown', probe_confirmed_at INTEGER NOT NULL DEFAULT 0,
+          no_since INTEGER NOT NULL DEFAULT 0, home TEXT, mbox TEXT, grant_ts INTEGER NOT NULL DEFAULT 0, peercred BLOB, peercred_ts INTEGER, peercred_exp INTEGER,
+          updated_at INTEGER NOT NULL)
+        """,
+        "ALTER TABLE outbox ADD COLUMN home_rr INTEGER NOT NULL DEFAULT 0",
+    ]
 
     static let ddl: [String] = [
         "CREATE TABLE IF NOT EXISTS kv(k TEXT PRIMARY KEY, v BLOB)",
@@ -227,7 +240,7 @@ final class NodeStore: @unchecked Sendable {
 
     func wipeAll() throws {
         try db.transaction {
-            for t in ["kv", "kel", "peer", "inbox", "replay", "interaction", "message", "outbox", "outbox_ver", "held"] { try db.exec("DELETE FROM \(t)") }
+            for t in ["kv", "kel", "peer", "inbox", "replay", "interaction", "message", "outbox", "outbox_ver", "held", "peer_grant"] { try db.exec("DELETE FROM \(t)") }
         }
     }
 }

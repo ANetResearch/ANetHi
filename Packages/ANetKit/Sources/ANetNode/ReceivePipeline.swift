@@ -56,10 +56,13 @@ extension ANetNode {
         if env.count > 2 << 20 { return refuse(NoteReason.badRequest, "oversize") }
         // 4a: the keys each type must carry
         switch inner.type {
-        case MessageType.delegate, MessageType.message, MessageType.status, MessageType.result: break
+        case MessageType.delegate, MessageType.message, MessageType.status, MessageType.result:
+            guard inner.kel != nil, inner.notices.count == 1, inner.keys != nil, !inner.ix.isEmpty else { return refuse(NoteReason.badRequest, "keys-missing") }
+        case MessageType.peerCred:
+            // grant-only (connectivity v2 4.2.3): verified like any message, acknowledged, the body ignored
+            guard inner.kel != nil, inner.notices.count == 1 else { return refuse(NoteReason.badRequest, "keys-missing") }
         default: return refuse(NoteReason.badRequest, "unknown-type")
         }
-        guard inner.kel != nil, inner.notices.count == 1, inner.keys != nil, !inner.ix.isEmpty else { return refuse(NoteReason.badRequest, "keys-missing") }
         // 5: time window
         do { try Envelope.checkTime(inner, now: nowMS) }
         catch let w as WireError { return refuse(NoteReason.badRequest, w.reason) }
@@ -86,8 +89,8 @@ extension ANetNode {
         } catch { return refuse(NoteReason.badRequest, "sig") }
 
         // 8: attached key set (advisory), kept for known peers
-        var keysBytes: [UInt8]?; var keysSeq: UInt64 = 0
-        if let (signed, set) = try? Envelope.verifyInnerKeys(inner, kel: merged, now: nowMS) { keysBytes = (try? signed.marshal()); keysSeq = set.seq }
+        var keysBytes: [UInt8]?; var keysSeq: UInt64 = 0; var verifiedSet: EncKeySet?
+        if let (signed, set) = try? Envelope.verifyInnerKeys(inner, kel: merged, now: nowMS) { keysBytes = (try? signed.marshal()); keysSeq = set.seq; verifiedSet = set }
 
         let keysB = keysBytes, keysS = keysSeq
         // 8.5: replay
@@ -102,7 +105,8 @@ extension ANetNode {
         let mid = inner.mid, exp = inner.exp, ix = inner.ix, bodyBytes = inner.body, ts = inner.ts, type = inner.type
         let mergedBytes = (try? KELCodec.marshal(merged)) ?? []
         let known = peer != nil
-        let common: [@Sendable (NodeStore) throws -> Void] = [
+        let grantFx = grantEffect(inner, verifiedKeys: verifiedSet, known: known, now: nowMS)
+        var common: [@Sendable (NodeStore) throws -> Void] = [
             { st in try st.db.exec("INSERT OR IGNORE INTO replay(from_aid,mid,exp) VALUES(?,?,?)", [.text(from), .blob(mid), .u(exp)]) },
             { st in
                 guard known else { return }
@@ -110,6 +114,7 @@ extension ANetNode {
                 if let k = keysB { try st.db.exec("UPDATE peer SET keyset=?, keyset_seq=? WHERE aid=? AND keyset_seq<?", [.blob(k), .u(keysS), .text(from), .u(keysS)]) }
             },
         ]
+        if let g = grantFx { common.append(g) }
         func accepted(_ extra: [@Sendable (NodeStore) throws -> Void], events: [NodeEvent] = [], handoff: Bool = false, held: Bool = false) -> RxVerdict {
             var v = RxVerdict(cls: .accepted, token: .processed, reason: "accepted", ack: ack, opened: true, needsHandoff: handoff, held: held)
             v.effects = common + extra
@@ -126,6 +131,11 @@ extension ANetNode {
         let existing = store.interaction(ix)
 
         switch inner.type {
+        case MessageType.peerCred:
+            var v = RxVerdict(cls: .accepted, token: .processed, reason: "peercred", ack: ack, opened: true)
+            v.effects = common
+            return v
+
         case MessageType.delegate:
             guard let req = try? DelegateReq.unmarshal(bodyBytes) else { return refuse(NoteReason.badRequest, "bad-body") }
             guard req.interactionID == ix else { return refuse(NoteReason.badRequest, "ix-mismatch") }
