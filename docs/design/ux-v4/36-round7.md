@@ -383,16 +383,50 @@ Commit `p8/type` after the merges with `harness/resident-node` (Markdown stream 
   boxes, held equal to `HiType` by `TypeTokensTests.printScaleEqualsTheTypeScale`), mirrors the Markdown table (h1 title, h2 body,
   h3 to h6 callout, 500 only, code meta on 18, tables and sources caption) and switches to the Han boxes and 14 px paragraph gap
   under `lang="zh-Hans"`, which `page` sets when the report contains Han.
-- Stack-gap tokens (`HiType.gap(above:)`, paragraph gaps) exist as API and are used by the Stage answer and documents; other stacks
-  still use their own spacing values.
+- Stack-gap tokens: done 2026-12-12. `HiTextStack` (HiDesign, `Type.swift`) sets texts one under the other at
+  `HiFont.gap(upper, above: lower, size:)` (the `HiType.gap(above:)` table, scaled on the upper role's Dynamic Type curve and held
+  at its cap: caption over caption is 4 at the default size and about 10 at AX3) or, for paragraphs of one role, at the role's
+  paragraph gap. Components: `ShItemContent` (callout over caption, 2), `ShField` horizontal and `ShSwitch` (caption over caption,
+  4, was 2), a read-only `ShField(label, value:, description:)` (label, value and description at 4; the Node drawer's values and the
+  Pair drawer's hub, which had 8 under the label), `ShDrawerHeader` / `ShSheetHeader` (title over caption, 8, was 6), `ShCardHeader`
+  (8, was 4), `ShAlert` (callout over callout, 8, was 2), toasts (2), `ShAlertDialog` (body over callout, 12, was 8), the Empty
+  family (title over description 12, was 8; the media keeps its 8 above the title), `HiChartCard` (title over subtitle, 8). Pages
+  and drawers: Agents (section label over description 4, was 8; the local agent's and the trust level's paragraphs 6, was 12; agent
+  drawer header 8, was 2), Node drawer card section (4, was 12), Background drawer (the five closing paragraphs 6, was 20), Inbox
+  question (header over question 6, was 8; option over meaning 4, was 2) and task conversation (head over the words 4 or 6, was 4; a
+  message over its delivery line 2, was 4), the task drawers ("Result" / "Hi asks" over the text 6, was 8), Peek (link title, host,
+  summary 8 / 4, was 8; question over the answer 6, was 12), document Peek (title over preview 12, over the missing line 8, was 12),
+  What was sent (8, was 4), command rows (6). Home: greeting and notices (display over caption 12, as before; the offline notice,
+  title over caption, 8, was 12), the photo question (caption over display 6, was 4), the run's question (6 / 8, was 8), history
+  rows (callout over body 8, meta under body 8 and under callout 2, all were 4). Spacing between blocks, fields, sections and
+  controls (16 and above, a label over a control, a control over its description) is unchanged. Lint: `lint-type.sh` reports a
+  `VStack` / `LazyVStack` with a numeric spacing under 16 between two adjacent texts (self-test: 14 planted violations); on the tree
+  before this change it reports 25 stacks, now none. Test: `TypeTokensTests.stackGapsScaleOnTheUpperRolesCurve`. Shots (before
+  24dba2f and after, en and zh, default and AX3; history rows from `HistoryUITests`): `artifacts/r8/gaps/` (README).
 - At AX3 the three-segment speech picker truncated "English": done 2026-12-11. `ShToggleGroup` / `ShToggleGroupMulti` stack
   their segments in one column (full-height rows, a rule between them) when the labels do not fit side by side at full width
   (`ViewThatFits`); the row layout is unchanged wherever it fits. Shots: settings at AX3 (en, zh), AX1 and default.
 - Han text with curly quotes or an ellipsis: done 2026-12-11. `HiFont` builds a CJK variant (`script: .cjk`) whose Geist face
   leaves out `HiFont.hanPunctuation` (curly quotes, ellipsis, em dash, middle dot), so PingFang sets them in Chinese strings;
   `.hiType`, the Markdown table, the Stage flow text and its measure pass the string's script. Latin text keeps Geist's forms;
-  code stays Geist Mono. Test: `TypeTokensTests.hanPunctuationComesFromPingFangInChineseText`. The composer (one fixed font
-  for both scripts) still uses the Latin variant.
-- The kept-trace line can show a raw heading marker ("Kept: # Kangguan Technology: ...", scene run-report-done): the trace line is not
-  passed through `MarkdownPlain.line` (markdown stream).
-- Device check of the PingFang cascade and line boxes on a real phone (the simulator's PingFang metrics were used).
+  code stays Geist Mono. Test: `TypeTokensTests.hanPunctuationComesFromPingFangInChineseText`.
+- The composer used the Latin variant for both scripts: done 2026-12-12. `ShTextView` (`ShInputGroup.swift`) sets its whole text in
+  the CJK variant once the text has Han (`HiScript.of`) and back in the Latin one when the last Han character is deleted; it
+  switches only when no text is marked (a committed pinyin candidate, send, focus loss), never during composition, and changes
+  attributes, not characters, so the selection stays. Both variants are Geist at the same scaled size, and the 24 pt field box and
+  the baseline offset come from the Latin font in both: the pill, the caret and marked text do not move. Tests:
+  `ShTextareaIMETests.fontFollowsTheScriptWithoutMovingTheLine` (a real `UITextView`: Geist quotes, then PingFang after a committed
+  他; the first glyph, the caret, the marked-text rect and the field height unchanged; Geist again once 他 is deleted) and
+  `TypeTokensTests.composerVariantsShareTheLineAndDifferInHanPunctuation`. `KeyboardUITests` (`KB_LANG=zh` on the simulator "ANetHi
+  VOICE", which has the Pinyin keyboard): 11 of 11 pass before and after, testPinyinComposing,
+  testPlusWhileComposingKeepsTextAndOpensMenuAbove and testTapBlankWhileComposingCommitsAndDismisses included. Shots: `composer-han`
+  / `composer-latin` in `artifacts/r8/gaps/`.
+- The kept-trace line can show a raw heading marker ("Kept: # Kangguan Technology: ...", scene run-report-done): done 2026-12-06 in
+  3f7e39a (`TraceFormatter.sentence` passes a Markdown body through `MarkdownPlain.line`;
+  `TraceFormatterTests.aKeptReportIsNamedWithoutMarkup`), after the section 4 shots were taken; this entry was not updated then.
+  Checked 2026-12-12: the scene shows "Kept: Kangguan Technology: researc..." and "已记下：康冠科技调研报告 ..." (shots `run-report-done` in
+  `artifacts/r8/gaps/`), and the app path has its own test now: `TraceMaker.kept` (the kept-note receipt) on the scene's report
+  note, `HomeHistoryTests.keptReportOnTheTraceHasNoMarkup`.
+- Device check of the PingFang cascade and line boxes on a real phone (the simulator's PingFang metrics were used): still open
+  (owner). It now also covers the composer's switch to the CJK variant with the Pinyin keyboard and the stack gaps at the phone's
+  text size.
