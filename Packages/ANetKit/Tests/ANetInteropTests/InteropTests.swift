@@ -211,6 +211,9 @@ enum Phases {
         case "push-v4":
             try await PushInterop.run()
 
+        case "standby-setup", "standby-failover", "standby-recover":
+            try await StandbyInterop.run(phase)
+
         default:
             throw PhaseFailure("unknown phase \(phase)")
         }
