@@ -63,9 +63,7 @@ import Testing
     @Test func aSkippedAckRedeliversWithoutADuplicateTask() async throws {            // I4/I6 shape
         let p = try await Self.pair()
         _ = try await p.a.node.submit(taskID: "t3", to: p.bAID, text: "once only")
-        setenv("ANET_FAULTS", "skipAck", 1)
-        let r1 = await drain(p.b.node)
-        unsetenv("ANET_FAULTS")
+        let r1 = await NodeFaults.$testPoints.withValue(["skipAck"]) { await drain(p.b.node) }
         #expect(r1.tasksReceived == 1 && r1.acked == 0)
         #expect(await p.hub.mailboxCount(p.bAID) == 1)
         let r2 = await drain(p.b.node)

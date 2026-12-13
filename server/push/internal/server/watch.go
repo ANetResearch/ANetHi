@@ -30,7 +30,7 @@ func (s *Server) RunWatcher(ctx context.Context) {
 		return
 	}
 	cursor, ok := s.loadCursor(ctx)
-	var lastCheck time.Time
+	var lastCheck, prevStep, skipSince time.Time
 	refused := false
 	t := time.NewTicker(s.Cfg.WatchInterval)
 	defer t.Stop()
@@ -52,7 +52,10 @@ func (s *Server) RunWatcher(ctx context.Context) {
 			}
 			refused = false
 		}
-		if err := s.step(ctx, &cursor, &ok); err != nil {
+		// Rows the event sink reported since the previous step already woke their devices.
+		skipSince = prevStep
+		prevStep = now
+		if err := s.step(ctx, &cursor, &ok, skipSince); err != nil {
 			s.Log.Printf("watcher: %v", err)
 			s.health.setWatcher("error", err.Error(), now)
 		} else {
@@ -85,8 +88,12 @@ func (s *Server) saveCursor(ctx context.Context, n int64) {
 	s.health.mu.Unlock()
 }
 
-// step reads everything above the cursor once and notifies the AIDs it finds.
-func (s *Server) step(ctx context.Context, cursor *int64, have *bool) error {
+// step reads everything above the cursor once and notifies the AIDs it finds, except those the
+// hub's event sink reported at or after skipSince (zero: none skipped).
+func (s *Server) step(ctx context.Context, cursor *int64, have *bool, skipSince time.Time) error {
+	if !skipSince.IsZero() {
+		defer s.recent.prune(skipSince)
+	}
 	max, err := s.Source.MaxID(ctx)
 	if err != nil {
 		return err
@@ -117,6 +124,9 @@ func (s *Server) step(ctx context.Context, cursor *int64, have *bool) error {
 				continue
 			}
 			seen[e.AID] = true
+			if !skipSince.IsZero() && s.recent.since(e.AID, skipSince) {
+				continue
+			}
 			has, err := s.Store.HasAID(ctx, e.AID)
 			if err != nil {
 				return err

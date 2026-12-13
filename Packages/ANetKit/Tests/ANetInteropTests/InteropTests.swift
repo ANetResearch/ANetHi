@@ -208,6 +208,12 @@ enum Phases {
             let ks = try FileKeystore(directory: p.dir.appendingPathComponent("keys"))
             let kn = try ks.names(prefix: ""); try check(kn.isEmpty, "keys were regenerated")
 
+        case "push-v4":
+            try await PushInterop.run()
+
+        case "standby-setup", "standby-failover", "standby-recover":
+            try await StandbyInterop.run(phase)
+
         default:
             throw PhaseFailure("unknown phase \(phase)")
         }

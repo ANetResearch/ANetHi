@@ -1,14 +1,18 @@
-// Port of ANetCore relayauth/relayauth.go, relayauth/monoclock.go (v0.16.2). ANet Open Source License, (c) 2026 Agent Network Research.
+// Port of ANetCore relayauth/relayauth.go, relayauth/monoclock.go (v0.16.2) and relayauth/push.go (v0.17.1). ANet Open Source License, (c) 2026 Agent Network Research.
 import Foundation
 
 public enum RelayAction {
-    // the five actions this node signs
+    // the actions this node signs
     public static let register = "register", keys = "keys", session = "session", poll = "poll", ack = "ack"
-    /// Every valid action of the registry (the node never signs the others; the set lets tests prove retired names are refused).
+    /// Wire 4 (connectivity v2): the `sub` frame of the push channel, and the standby mailbox routes.
+    public static let push = "push", standby = "standby", standbyLeave = "standby_leave"
+    /// Every valid action of the registry 0.4.0 (the node never signs the others; the set lets tests prove retired names are refused).
     public static let all: Set<String> = [
         "poll", "ack", "register", "profile", "visibility", "deregister", "balance", "ledger", "redemptions", "keys",
         "session", "revoke", "review", "liab_proof",
         "fed_forward", "fed_bucket", "fed_status", "fed_cards", "fed_settle", "fed_reviews", "fed_clear",
+        "push", "peer_token", "standby", "standby_leave",
+        "fed_peer_admit", "fed_peer_ban", "fed_standby_bucket", "fed_roster", "fed_events",
     ]
     public static func isValid(_ a: String) -> Bool { all.contains(a) }
 }
@@ -73,4 +77,68 @@ public final class MonoClock: @unchecked Sendable {
     }
 
     public func snapshot() -> [String: Int64] { lock.lock(); defer { lock.unlock() }; return last }
+}
+
+/// The push channel's signature (connectivity v2 section 3.1.3, ANetCore relayauth/push.go). An identity signs one `sub` frame per
+/// connection over `PreimageV2(push, aid, pinnedHubAID, ts, "GET", "/v4/push", nonce || 0x00 || authority)`. The nonce binds the
+/// signature to one connection; the pinned hub AID and the dialled authority bind it to the hub the node meant to reach (SR-1).
+public enum PushSub {
+    public static let path = "/v4/push"
+    public static let nonceLen = 32
+    public static let maxAuthorityLen = 255
+    public static let subprotocol = "anet.push.v4"
+
+    /// The authority of a dialled URL as the preimage and the `sub` frame carry it: the lowercase host, then `:port` unless the port
+    /// is 443. `wss`/`https` imply 443; `ws`/`http` imply 80 (a hub under test or behind a local proxy, as anet-hub's own
+    /// `authorityOf` takes them). An IPv6 host keeps its brackets. No user info.
+    public static func authority(of url: URL) -> String? {
+        guard let c = URLComponents(url: url, resolvingAgainstBaseURL: false), c.user == nil, c.password == nil,
+              let scheme = c.scheme?.lowercased(), var host = c.host?.lowercased(), !host.isEmpty else { return nil }
+        let port: Int
+        if let p = c.port { port = p }
+        else {
+            switch scheme { case "https", "wss": port = 443; case "http", "ws": port = 80; default: return nil }
+        }
+        if host.hasPrefix("[") && host.hasSuffix("]") { host = String(host.dropFirst().dropLast()) }
+        if host.contains(":") { host = "[" + host + "]" }
+        let a = port == 443 ? host : host + ":\(port)"
+        return validAuthority(a) ? a : nil
+    }
+
+    /// Go `relayauth.ValidAuthority`: at most 255 bytes; a lowercase DNS name, a canonical IPv4 address or a bracketed canonical
+    /// IPv6 address; then optionally `:` and a port 1-65535 without leading zeros, other than 443.
+    public static func validAuthority(_ s: String) -> Bool {
+        guard !s.isEmpty, s.utf8.count <= maxAuthorityLen else { return false }
+        var host = s, port: String? = nil
+        if s.hasPrefix("[") {
+            guard let end = s.firstIndex(of: "]") else { return false }
+            host = String(s[...end])
+            let rest = String(s[s.index(after: end)...])
+            if !rest.isEmpty {
+                guard rest.hasPrefix(":"), rest.count > 1 else { return false }
+                port = String(rest.dropFirst())
+            }
+            guard HostRules.canonicalIPv6(String(host.dropFirst().dropLast())) else { return false }
+        } else {
+            if let i = s.firstIndex(of: ":") {
+                host = String(s[..<i]); port = String(s[s.index(after: i)...])
+                if port?.isEmpty == true { return false }
+            }
+            if HostRules.parseIPv4(host) == nil && !HostRules.validDNSName(host) { return false }
+        }
+        guard let p = port else { return true }
+        return p != "443" && HostRules.validPort(p)
+    }
+
+    /// `nonce || 0x00 || authority`; nil for a nonce that is not 32 bytes or an authority `validAuthority` refuses.
+    public static func body(nonce: [UInt8], authority: String) -> [UInt8]? {
+        guard nonce.count == nonceLen, validAuthority(authority) else { return nil }
+        return nonce + [0] + Array(authority.utf8)
+    }
+
+    /// The bytes an identity signs in a `sub` frame.
+    public static func preimage(aid: String, pinnedHubAID: String, ts: UInt64, nonce: [UInt8], authority: String) -> [UInt8]? {
+        guard let b = body(nonce: nonce, authority: authority) else { return nil }
+        return RelayAuth.preimageV2(action: RelayAction.push, aid: aid, hubAID: pinnedHubAID, ts: ts, method: "GET", pathAndQuery: path, body: b)
+    }
 }

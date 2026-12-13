@@ -15,6 +15,8 @@ nonisolated struct HarnessParts: @unchecked Sendable {
     var push: (any PushNodeAccess)? = nil
     /// Capability calls to ANet Inboxes (phase 4.1); nil for the fakes.
     var inbox: (any InboxTransport)? = nil
+    /// The hub's push and watch channels for the foreground (connectivity v2 phase K1); nil for the fakes.
+    var channel: (any ForegroundChannel)? = nil
 }
 
 /// Owns the one runtime of the process and everything that must exist before the UI does (spec 4.1a item 7):

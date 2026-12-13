@@ -4,6 +4,9 @@ import Foundation
 public enum MessageType {
     public static let delegate = "anet.delegate/1", message = "anet.message/1", status = "anet.status/1", result = "anet.result/1"
     public static let cardGet = "anet.card.get/1", card = "anet.card/1"
+    /// The grant-only message of a peer key rotation (connectivity v2 section 4.2.3, SR-18): an empty body; the receiver processes
+    /// the grant, acknowledges the message and ignores the body.
+    public static let peerCred = "anet.peercred/1"
 }
 
 /// The sender's interaction key announcement (inner key 15). This node never announces one.

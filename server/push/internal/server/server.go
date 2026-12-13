@@ -22,6 +22,7 @@ import (
 
 	"github.com/ANetResearch/ANetHi/server/push/internal/apns"
 	"github.com/ANetResearch/ANetHi/server/push/internal/auth"
+	"github.com/ANetResearch/ANetHi/server/push/internal/events"
 	"github.com/ANetResearch/ANetHi/server/push/internal/hubdb"
 	"github.com/ANetResearch/ANetHi/server/push/internal/store"
 )
@@ -101,6 +102,10 @@ type Server struct {
 	disp    *dispatcher
 	limiter *limiter
 	health  health
+	// recent holds, per AID, when the hub's event sink last reported mail for it, so that the
+	// watcher (reconciliation, when the sink runs) does not wake a device a second time for the
+	// same rows.
+	recent recentEvents
 }
 
 // New returns a server; call Handler, AdminHandler and RunWatcher.
@@ -342,6 +347,8 @@ type health struct {
 	sent        atomic.Int64
 	dead        atomic.Int64
 	dropped     atomic.Int64
+	// events is the hub's event sink while it is read (datagrams taken and refused).
+	events *events.Listener
 }
 
 func (h *health) setWatcher(state, note string, now time.Time) {
@@ -362,6 +369,9 @@ func (s *Server) hHealth(w http.ResponseWriter, r *http.Request) {
 	}
 	if h.watcherNote != "" {
 		out["watcher_note"] = h.watcherNote
+	}
+	if h.events != nil {
+		out["events"] = map[string]int64{"taken": h.events.Received(), "refused": h.events.Refused()}
 	}
 	if !h.lastTick.IsZero() {
 		out["watcher_age_s"] = int(s.Now().Sub(h.lastTick).Seconds())

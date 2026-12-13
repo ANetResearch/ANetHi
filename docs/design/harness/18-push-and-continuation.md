@@ -180,7 +180,7 @@ Ack deletes the row (`relay.go:587`); ids are never reused. The hub database is 
 
 The watcher (`internal/server/watch.go`, `internal/hubdb`):
 - Opens `hub.db` with `mode=ro` and `query_only`, not `immutable` (immutable would ignore the WAL and show a stale mailbox).
-- Refuses to run unless `PRAGMA user_version` is exactly 3 and `relay_message` has `id INTEGER` primary key, `to_aid TEXT`, `created_at INTEGER`, `exp INTEGER` and is AUTOINCREMENT. At start an unknown schema exits with status 3; while running it is re-checked every minute and the watcher stops and reports `schema-refused` on `/push/healthz` (HTTP 503).
+- Refuses to run unless `PRAGMA user_version` is 3 or 4 (hub 0.4.0, connectivity v2 7.3; the relay checks the same `relay_message` shape for both) and `relay_message` has `id INTEGER` primary key, `to_aid TEXT`, `created_at INTEGER`, `exp INTEGER` and is AUTOINCREMENT. At start an unknown schema exits with status 3; while running it is re-checked every minute and the watcher stops and reports `schema-refused` on `/push/healthz` (HTTP 503).
 - Every second (configurable): `SELECT seq FROM sqlite_sequence WHERE name='relay_message'` (the largest id ever issued, O(1)); if it grew, `SELECT id, to_aid FROM relay_message WHERE id>? AND (exp IS NULL OR exp>?) ORDER BY id LIMIT 500`. Rows for AIDs with a registered device trigger `Notify`.
 - The cursor is saved in `push.db` after every page, so a restart catches up with mail that arrived while the relay was down. A first start begins at the hub's current end: mail already waiting gets no wake. If the hub's id goes backwards (restore from an older backup), the cursor follows it.
 - A row acked before the watcher looked is not reported. That is correct: an acking client is awake.
@@ -214,6 +214,26 @@ A small, upstreamable change: after the commit in `RelayEnqueue` (`relay.go:311`
 | Third-party hubs | works for any hub whose `hub.db` we can read, i.e. ours only | a standard that other hubs could implement |
 
 Recommendation: ship v1 now; propose v2; when v2 lands keep the watcher as the reconciliation that fills any gap.
+
+Status (2026-12-12, connectivity v2 phase K1): v2 landed in ANetHub (H1, `--mailbox-events unix:///path`). The hub sends one datagram
+of exactly `{"aid":"<AID>"}` per enqueue, non-blocking, and never creates the socket: the listener owns it. anet-push takes it with
+`-mailbox-events unix:///run/anet-push-events/events.sock` (socket mode `-mailbox-events-mode`, default 0660). The socket has a
+directory and a group of its own: `/run/anet-push-events`, group `anet-events`, setgid (`deploy/anet-push.tmpfiles`), so the hub
+unit gets `SupplementaryGroups=anet-events` and never `anet-push`, whose group opens the unauthenticated `admin.sock` in
+`/run/anet-push` (security review F2); `-mailbox-events-group anet-events` makes the relay check the socket's group at start, and a
+socket directory shared with `-admin-socket`, not owned by the relay's user or writable by anyone else is refused. Behaviour as
+built (`internal/events`, `internal/server/events.go`):
+
+- A datagram that is not exactly that form, or names an AID without a registered device, is counted and ignored
+  (`/push/healthz` `events.taken` and `events.refused`); nothing in it reaches a log line.
+- A socket file at the path is replaced only when it is the relay user's own and refuses connections (left by a crash). A socket
+  another process holds, of another type, not writable by the relay or owned by another user, and any regular file, is refused
+  (security review F1); an exclusive lock on `<path>.lock` keeps a second relay from starting, and on exit the relay removes the
+  socket only if it is still the file it bound.
+- The watcher stays as reconciliation (default interval 15 s while the sink is set): it skips an AID the sink woke since the start of
+  its previous step, so a datagram that arrived is not answered twice, and a row whose datagram was lost is still found.
+- Verified by running: `server/push/e2e` `TestWakeThroughEventSink` against a hub built from ANetHub main with the sink, two anet
+  nodes and a fake APNs (never Apple's servers): a wake about 100 ms after the send, exactly one wake with sink and watcher together.
 
 ## 6. The relay (`server/push/`)
 

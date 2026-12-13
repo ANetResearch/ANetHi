@@ -17,6 +17,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"os/user"
 	"path/filepath"
 	"strconv"
 	"strings"
@@ -25,6 +26,7 @@ import (
 
 	"github.com/ANetResearch/ANetHi/server/push/internal/apns"
 	"github.com/ANetResearch/ANetHi/server/push/internal/auth"
+	"github.com/ANetResearch/ANetHi/server/push/internal/events"
 	"github.com/ANetResearch/ANetHi/server/push/internal/hubdb"
 	"github.com/ANetResearch/ANetHi/server/push/internal/server"
 	"github.com/ANetResearch/ANetHi/server/push/internal/store"
@@ -120,9 +122,37 @@ func serve(args []string) error {
 	dry := fs.Bool("apns-dry-run", false, "run without a key: pushes are logged (hashed), not sent")
 	wakeEvery := fs.Duration("wake-interval", 15*time.Minute, "least time between silent wakes to one device")
 	alertEvery := fs.Duration("alert-interval", 60*time.Second, "least time between alert wakes to one device")
-	watchEvery := fs.Duration("watch-interval", time.Second, "how often the hub mailbox is read")
+	watchEvery := fs.Duration("watch-interval", time.Second, "how often the hub mailbox is read (15s by default when -mailbox-events is set: the watcher then reconciles)")
+	eventsURL := fs.String("mailbox-events", "", "the hub's mailbox event sink to listen on, unix:///<path> (the value of anet-hub --mailbox-events); empty: off")
+	eventsMode := fs.String("mailbox-events-mode", "0660", "file mode of the event socket (octal); the hub's user needs write permission")
+	eventsGroup := fs.String("mailbox-events-group", "", "the group the event socket must have (the sink's own group, given to the hub; set by the directory's setgid bit, deploy/anet-push.tmpfiles); empty: not checked")
 	if err := parse(fs, args); err != nil {
 		return err
+	}
+	watchSet := false
+	fs.Visit(func(f *flag.Flag) { watchSet = watchSet || f.Name == "watch-interval" })
+	if _, ok := os.LookupEnv("ANET_PUSH_WATCH_INTERVAL"); ok {
+		watchSet = true
+	}
+	var eventsPath string
+	var eventsFileMode os.FileMode
+	if *eventsURL != "" {
+		p, err := events.ParseURL(*eventsURL)
+		if err != nil {
+			return err
+		}
+		m, err := strconv.ParseUint(*eventsMode, 8, 32)
+		if err != nil || m&^0o777 != 0 || m&0o200 == 0 {
+			return errors.New("-mailbox-events-mode is an octal file mode with owner write, such as 0660")
+		}
+		eventsPath, eventsFileMode = p, os.FileMode(m)
+		// The hub may write the event socket; it must not reach the admin socket (review F2).
+		if *adminSock != "" && filepath.Dir(filepath.Clean(*adminSock)) == filepath.Dir(p) {
+			return errors.New("-mailbox-events needs a directory of its own, apart from -admin-socket")
+		}
+		if !watchSet {
+			*watchEvery = 15 * time.Second
+		}
 	}
 	if err := loopback(*listen); err != nil {
 		return err
@@ -167,7 +197,11 @@ func serve(args []string) error {
 	case *tapSock != "":
 		src = tap.NewClient(*tapSock)
 	default:
-		log.Print("no -hub-db or -tap-socket: the relay accepts registrations but sends no wakes")
+		if eventsPath == "" {
+			log.Print("no -mailbox-events, -hub-db or -tap-socket: the relay accepts registrations but sends no wakes")
+		} else {
+			log.Print("no -hub-db or -tap-socket: wakes come from the event sink only, without reconciliation")
+		}
 	}
 
 	v := &auth.Verifier{Service: *service, KELs: &auth.HubKELs{BaseURL: *hubURL}}
@@ -181,6 +215,29 @@ func serve(args []string) error {
 		return fmt.Errorf("hub mailbox: %w", err) // ErrSchema exits 3: do not run on a schema we do not know
 	}
 	go srv.RunWatcher(ctx)
+	if eventsPath != "" {
+		l, err := events.Listen(eventsPath, eventsFileMode)
+		if err != nil {
+			return fmt.Errorf("mailbox event socket: %w", err)
+		}
+		if *eventsGroup != "" {
+			g, err := user.LookupGroup(*eventsGroup)
+			if err != nil {
+				l.Close()
+				return fmt.Errorf("-mailbox-events-group: %w", err)
+			}
+			if gid, err := l.Gid(); err != nil || strconv.Itoa(gid) != g.Gid {
+				l.Close()
+				return fmt.Errorf("the mailbox event socket's group is not %s: create its directory with that group and the setgid bit (deploy/anet-push.tmpfiles)", *eventsGroup)
+			}
+		}
+		go func() {
+			if err := srv.RunEvents(ctx, l); err != nil {
+				log.Printf("mailbox event socket stopped: %v", err)
+			}
+		}()
+		log.Printf("listening for the hub's mailbox events on %s", eventsPath)
+	}
 	go func() {
 		for t := time.NewTicker(time.Minute); ; {
 			select {
@@ -316,7 +373,11 @@ func check(args []string) error {
 	if err := r.Check(context.Background()); err != nil {
 		return err
 	}
-	fmt.Printf("hub.db schema ok: user_version %d, relay_message as expected\n", hubdb.SupportedUserVersion)
+	v, err := r.UserVersion(context.Background())
+	if err != nil {
+		return err
+	}
+	fmt.Printf("hub.db schema ok: user_version %d, relay_message as expected\n", v)
 	return nil
 }
 

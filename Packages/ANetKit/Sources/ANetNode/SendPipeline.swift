@@ -120,14 +120,18 @@ extension ANetNode {
             let timeout = min(15, deadline.timeIntervalSinceNow - 3)
             guard timeout >= 1 else { report.finishedCleanly = false; return }
             let access = try Access.kind0.encode()
-            let resp = try await hub.sendEnvelope(row.envelope, access: access, signer: ident.currentSigner(), timeout: timeout)
+            let homeHint = failoverHint(row.id, to: row.to)
+            let resp = try await hub.sendEnvelope(row.envelope, access: access, signer: ident.currentSigner(), timeout: timeout, home: homeHint)
             let code = JSONCodec.reason(resp.body)
             let t = now
             if (200..<300).contains(resp.status) {
                 let rid = (resp.json?["rid"] as? String).flatMap { B64URL.decodeStrict($0, count: 16) }
+                // `via_hub` of the answer names the hub that queued the envelope when it is not the one asked (connectivity v2 2.2.3):
+                // status and watch requests for this version name it. A hub named in X-ANet-Home that queued locally sends none.
+                let via = (resp.json?["via_hub"] as? String).flatMap { AID.isValid($0) && $0 != hubAID ? $0 : nil }
                 try store.db.transaction {
                     try store.db.exec("UPDATE outbox SET state='sent', rid=?, attempts=attempts+1, last_error=NULL WHERE id=?", [.opt(rid), .int(row.id)])
-                    try store.db.exec("UPDATE outbox_ver SET rid=? WHERE id=(SELECT MAX(id) FROM outbox_ver WHERE outbox_id=?)", [.opt(rid), .int(row.id)])
+                    try store.db.exec("UPDATE outbox_ver SET rid=?, via_hub=? WHERE id=(SELECT MAX(id) FROM outbox_ver WHERE outbox_id=?)", [.opt(rid), .opt(via), .int(row.id)])
                 }
                 if let (tid, hello) = taskEvent(for: row), !hello { emit(.delivery(taskID: tid, .handedToHub)) }
                 return
@@ -170,6 +174,21 @@ extension ANetNode {
                 failRow(row, code.isEmpty ? "bad_request" : code, report: &report); return
             case (426, _):
                 failRow(row, "wire_too_old", report: &report); return
+            case (502, "home_unreachable") where !store.failoverHomes(row.to).isEmpty:
+                // Connectivity v2 3.3.4 item 3: the next attempt names the recipient's next standby hub (then the home again), as a new
+                // version with its own rid, after at least 30 s. The same bytes: the recipient processes the envelope once (SI-10).
+                let next = try store.db.transaction { () -> String? in
+                    try store.db.exec("UPDATE outbox SET state='retry', attempts=attempts+1, home_rr=home_rr+1, next_at=?, last_error=? WHERE id=?",
+                                      [.u(t + max(30_000, Self.backoff(row.attempts + 1))), .text(code), .int(row.id)])
+                    let hint = failoverHint(row.id, to: row.to)
+                    if let key = (try store.db.query("SELECT ack_key FROM outbox WHERE id=?", [.int(row.id)])).first?.blob(0) {
+                        try store.db.exec("INSERT INTO outbox_ver(outbox_id, ack_key) VALUES(?,?)", [.int(row.id), .blob(key)])
+                    }
+                    return hint
+                }
+                _ = next
+                report.errors.append("send:home_unreachable")
+                return
             default:
                 // 5xx, 502 home_unreachable and anything unknown: same bytes after a backoff
                 try store.db.exec("UPDATE outbox SET state='retry', attempts=attempts+1, next_at=?, last_error=? WHERE id=?",
@@ -179,30 +198,61 @@ extension ANetNode {
         }
     }
 
+    /// The `X-ANet-Home` of the next attempt of an outbox row: round robin over the recipient's home (no header) and the standby hubs
+    /// of its newest grant, advanced by each `home_unreachable` (connectivity v2 3.3.4).
+    func failoverHint(_ id: Int64, to: String) -> String? {
+        let homes = store.failoverHomes(to)
+        guard !homes.isEmpty, let rr = (try? store.db.query("SELECT home_rr FROM outbox WHERE id=?", [.int(id)]))?.first?.int(0), rr > 0 else { return nil }
+        let k = Int(rr % Int64(homes.count + 1))
+        return k == 0 ? nil : homes[k - 1]
+    }
+
     // MARK: delivery confirmation (/relay/status)
 
     func checkDeliveries(deadline: Date, report: inout DrainSummary) async {
         guard let hub else { return }
-        let rows = (try? store.db.query("""
-            SELECT v.id, v.ack_key, v.rid, o.id, o.ix, o.kind, o.to_aid, o.created_at FROM outbox_ver v JOIN outbox o ON o.id=v.outbox_id
+        let all = (try? store.db.query("""
+            SELECT v.id, v.ack_key, v.rid, o.id, o.ix, o.kind, o.to_aid, o.created_at, v.via_hub FROM outbox_ver v JOIN outbox o ON o.id=v.outbox_id
             WHERE o.state='sent' AND v.rid IS NOT NULL ORDER BY v.id LIMIT 64
             """)) ?? []
+        // One request per hub that queued the versions: every item of a request names the same via_hub, or none (DLV-W-16)
+        var groups: [String?: [Row]] = [:], order: [String?] = []
+        for r in all { let v = r.optText(8); if groups[v] == nil { order.append(v) }; groups[v, default: []].append(r) }
+        for via in order { await checkDeliveries(groups[via] ?? [], via: via, hub: hub, deadline: deadline, report: &report) }
+    }
+
+    private func checkDeliveries(_ rows: [Row], via: String?, hub: HubClient, deadline: Date, report: inout DrainSummary) async {
         guard !rows.isEmpty, deadline.timeIntervalSinceNow > 4 else { return }
         let items: [[String: Any]] = rows.compactMap { r in
             guard let key = AckKey(r.blob(1)) else { return nil }
-            return ["rid": B64URL.encode(r.blob(2)), "handle": B64URL.encode(key.handle)]
+            var m: [String: Any] = ["rid": B64URL.encode(r.blob(2)), "handle": B64URL.encode(key.handle)]
+            if let via { m["via_hub"] = via }
+            return m
         }
         guard items.count == rows.count else { return }
         do {
             let resp = try await hub.anonymous(method: "POST", path: "/relay/status", json: JSONBody(["items": items]), timeout: min(10, deadline.timeIntervalSinceNow - 3)).ok()
             guard let out = resp.json?["items"] as? [[String: Any]], out.count == rows.count else { return }
             for (r, o) in zip(rows, out) {
-                guard (o["state"] as? String) == "done", let ds = o["dack"] as? String, let dack = B64URL.decodeStrict(ds), let key = AckKey(r.blob(1)),
-                      let verdict = DAck.verify(keys: [key], dack: dack) else { continue }
-                let obId = r.int(3), ix = r.text(4), type = r.text(5), to = r.text(6)
+                guard (o["state"] as? String) == "done", let ds = o["dack"] as? String, let dack = B64URL.decodeStrict(ds) else { continue }
+                try applyDack(outboxID: r.int(3), ackKey: r.blob(1), dack: dack)
+            }
+        } catch {
+            report.errors.append("status:\(error)")
+        }
+    }
+
+    /// A dack for one version of an outbox row (from `/relay/status` or a watch `status` frame): verified under that version's ack key,
+    /// then the row and its interaction are settled. Returns false when the dack does not verify (it is then ignored). Idempotent.
+    @discardableResult
+    func applyDack(outboxID obId: Int64, ackKey: [UInt8], dack: [UInt8]) throws -> Bool {
+        guard let key = AckKey(ackKey), let verdict = DAck.verify(keys: [key], dack: dack) else { return false }
+        guard let o = (try store.db.query("SELECT ix, kind, to_aid, state FROM outbox WHERE id=?", [.int(obId)])).first, o.text(3) == "sent" else { return true }
+        let ix = o.text(0), type = o.text(1), to = o.text(2)
+        do {
                 let reason = verdict.noteOK ? verdict.note.reason : ""
                 try store.db.exec("UPDATE outbox SET state=?, last_error=? WHERE id=?", [.text(verdict.outcome == .processed ? "delivered" : "refused"), .opt(reason.isEmpty ? nil : reason), .int(obId)])
-                guard type == MessageType.delegate, let i = store.interaction(ix), i.role == "requester" else { continue }
+                guard type == MessageType.delegate, let i = store.interaction(ix), i.role == "requester" else { return true }
                 if i.kind == "hello" {
                     let p: NodePairing = verdict.outcome == .processed ? .active : (reason == NoteReason.denied ? .refused : .awaitingTrust)
                     _ = try? store.db.exec("UPDATE peer SET pairing=? WHERE aid=?", [.text(p.rawValue), .text(to)])
@@ -217,9 +267,7 @@ extension ANetNode {
                         emit(.delivery(taskID: tid, .refused(reason: reason.isEmpty ? "refused" : reason)))
                     }
                 }
-            }
-        } catch {
-            report.errors.append("status:\(error)")
         }
+        return true
     }
 }

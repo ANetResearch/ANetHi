@@ -1,0 +1,6 @@
+# /etc/tmpfiles.d/anet-push.conf: the directory of the hub's mailbox event socket (anet-hub 0.4.0
+# --mailbox-events). Its own directory and its own group, apart from /run/anet-push (admin.sock):
+# the hub's user joins group anet-events only, so it can write the event socket and nothing else of
+# the relay. The setgid bit gives the socket the group anet-events when anet-push binds it (the
+# relay itself never calls chown); anet-push --mailbox-events-group anet-events checks that it did.
+d /run/anet-push-events 2750 anet-push anet-events -

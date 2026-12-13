@@ -1,7 +1,8 @@
 import Foundation
 import ANetWire
 
-// The hub as the node sees it (Doc11 s2-s4, spec 2.5): two ephemeral URLSessions (signed / anonymous), strict JSON, `X-ANet-Wire: 3`,
+// The hub as the node sees it (Doc11 s2-s4, spec 2.5): two ephemeral URLSessions (signed / anonymous), strict JSON, `X-ANet-Wire: 4`
+// (connectivity v2 section 7.4; the answers of the routes this node uses are byte-identical to wire 3),
 // no redirects, a per-hub monotone clock, one retry on `ts_stale`.
 
 public enum HubSide: Sendable { case signed, anonymous }
@@ -175,7 +176,7 @@ public actor HubClient {
 
     func perform(_ r: HubRequest) async throws -> HubResponse {
         var r = r
-        r.headers["X-ANet-Wire"] = "3"
+        r.headers["X-ANet-Wire"] = String(Limits.wireVersion)
         let resp = try await transport.send(r, base: base)
         if let d = resp.headers["date"], let t = Self.parseHTTPDate(d) {
             dateOffsetMS = Int64(t * 1000) - Int64(clock.nowMS())
@@ -204,14 +205,7 @@ public actor HubClient {
         guard let hubAID else { throw NodeError.notReady("hub AID not pinned") }
         var attempt = 0
         while true {
-            let now = Int64(clock.nowMS())
-            var ts = mono.next(target: target, now: now)
-            if ts > now + RelayAuth.maxSkewMillis - RelayAuth.floorClampMillis {
-                // A floor far ahead of the clock can only come from a clock that was wrong (the hub accepts nothing beyond 5 minutes): start over.
-                mono = MonoClock(last: [target: now - 1])
-                ts = mono.next(target: target, now: now)
-            }
-            persistFloor(target, ts)
+            let ts = nextSigningTS()
             var req = HubRequest(method: method, path: path, query: query, body: body, side: .signed, timeout: timeout, maxResponseBytes: maxBytes)
             let h = try RelayAuth.sign(action: action, hubAID: hubAID, ts: UInt64(ts), method: method, pathAndQuery: req.target, body: body, signer: signer)
             for (k, v) in h.fields { req.headers[k] = v }
@@ -229,6 +223,23 @@ public actor HubClient {
             return resp
         }
     }
+
+    /// The next signing time at this hub: strictly above every time this node has signed for the hub (signed requests and push
+    /// `sub` frames share the hub's per-signer floor, RC1), persisted before it is used.
+    public func nextSigningTS() -> Int64 {
+        let now = Int64(clock.nowMS())
+        var ts = mono.next(target: target, now: now)
+        if ts > now + RelayAuth.maxSkewMillis - RelayAuth.floorClampMillis {
+            // A floor far ahead of the clock can only come from a clock that was wrong (the hub accepts nothing beyond 5 minutes): start over.
+            mono = MonoClock(last: [target: now - 1])
+            ts = mono.next(target: target, now: now)
+        }
+        persistFloor(target, ts)
+        return ts
+    }
+
+    /// The pinned hub AID, for the push channel's `hello` check.
+    public var pinnedHubAID: String? { hubAID }
 
     public func signedJSON(action: String, path: String, json: JSONBody, signer: Signer, timeout: TimeInterval = 15, maxBytes: Int = 8 << 20) async throws -> HubResponse {
         try await signed(action: action, path: path, body: json.bytes, signer: signer, timeout: timeout, maxBytes: maxBytes)
@@ -253,13 +264,16 @@ public actor HubClient {
     }
 
     /// POST /relay/send, access kind 0 on the signed connection.
-    public func sendEnvelope(_ envelope: [UInt8], access: [UInt8], signer: Signer, timeout: TimeInterval) async throws -> HubResponse {
+    /// `home`: the recipient's hub to name in `X-ANet-Home` (a standby hub of the recipient's grant key 8 after `home_unreachable`,
+    /// connectivity v2 section 3.3.4); nil sends without the header, as before.
+    public func sendEnvelope(_ envelope: [UInt8], access: [UInt8], signer: Signer, timeout: TimeInterval, home: String? = nil) async throws -> HubResponse {
         let s = try await ensureSession(signer: signer, timeout: timeout)
         let ts = clock.nowMS()
         let path = "/relay/send"
-        let mac = try SessionMAC.compute(k: s.key, sid: s.sid, ts: ts, method: "POST", pathAndQuery: path, home: "", body: envelope)
-        let headers = ["Content-Type": "application/vnd.anet.envelope+cbor", "X-ANet-Access": B64URL.encode(access), "X-ANet-Session": SessionMAC.encodeSessionID(s.sid),
+        let mac = try SessionMAC.compute(k: s.key, sid: s.sid, ts: ts, method: "POST", pathAndQuery: path, home: home ?? "", body: envelope)
+        var headers = ["Content-Type": "application/vnd.anet.envelope+cbor", "X-ANet-Access": B64URL.encode(access), "X-ANet-Session": SessionMAC.encodeSessionID(s.sid),
                        "X-ANet-TS": String(ts), "X-ANet-MAC": SessionMAC.encodeMAC(mac)]
+        if let home { headers["X-ANet-Home"] = home }
         return try await perform(HubRequest(method: "POST", path: path, headers: headers, body: envelope, side: .signed, timeout: timeout))
     }
 }

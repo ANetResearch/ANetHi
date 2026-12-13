@@ -323,6 +323,43 @@ private struct Rig {
         #expect(PollSchedule.interval(active: true) >= PollSchedule.minimum)
     }
 
+    final class FakeChannel: ForegroundChannel, @unchecked Sendable {
+        let doorbell: AsyncStream<Void>
+        let bell: AsyncStream<Void>.Continuation
+        private let lock = NSLock()
+        private var _opened = 0, _closed = 0
+        var opened: Int { lock.withLock { _opened } }
+        var closed: Int { lock.withLock { _closed } }
+        let isLive = true
+        init() { (doorbell, bell) = AsyncStream<Void>.makeStream(bufferingPolicy: .bufferingNewest(1)) }
+        func open() async { lock.withLock { _opened += 1 } }
+        private var _marked = 0
+        var marked: Int { lock.withLock { _marked } }
+        func markClosing() { lock.withLock { _marked += 1 } }
+        func close() async { lock.withLock { _closed += 1 } }
+    }
+
+    static func eventually(_ cond: () async -> Bool) async -> Bool {
+        for _ in 0..<250 { if await cond() { return true }; try? await Task.sleep(for: .milliseconds(20)) }
+        return await cond()
+    }
+
+    @Test func aLiveForegroundChannelDrivesTheLoop() async {
+        let r = Rig(); await r.runtime.start()
+        let ch = FakeChannel()
+        let loop = PollLoop(runtime: r.runtime, isActive: { true }, sleep: { _ in }, channel: ch)
+        await loop.start()
+        #expect(await Self.eventually { await loop.ticks == 1 })
+        #expect(ch.opened == 1)
+        try? await Task.sleep(for: .milliseconds(200))
+        #expect(await loop.ticks == 1)                                   // live: no timer tick, it waits for the doorbell
+        ch.bell.yield()
+        #expect(await Self.eventually { await loop.ticks == 2 })
+        await loop.stop()
+        #expect(ch.marked == 1)                                          // synchronous, before the close completes
+        #expect(await Self.eventually { ch.closed == 1 })
+    }
+
     // MARK: Router, bridge
 
     @Test func redeliveredTaskIsOneRunAndOneResponse() async {

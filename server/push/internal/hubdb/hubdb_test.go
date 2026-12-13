@@ -153,7 +153,7 @@ func TestOpenDoesNotCreate(t *testing.T) {
 
 func TestRefusesUnknownSchemas(t *testing.T) {
 	ctx := context.Background()
-	for _, v := range []int{0, 2, 4, 9} {
+	for _, v := range []int{0, 2, 5, 9} {
 		h := newHub(t, v)
 		err := open(t, h.path).Check(ctx)
 		if !errors.Is(err, ErrSchema) || !strings.Contains(err.Error(), "user_version") {
@@ -161,25 +161,49 @@ func TestRefusesUnknownSchemas(t *testing.T) {
 		}
 	}
 	// right version, wrong shape: a column renamed, a type changed, a table that is not AUTOINCREMENT
-	for name, ddl := range map[string]string{
-		"renamed":  strings.ReplaceAll(hubSchema, "to_aid", "recipient"),
-		"retyped":  strings.Replace(hubSchema, "created_at INTEGER", "created_at TEXT", 1),
-		"no auto":  strings.Replace(hubSchema, "INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER PRIMARY KEY", 1),
-		"no table": `CREATE TABLE other(x)`,
-	} {
-		path := filepath.Join(t.TempDir(), "hub.db")
-		db, _ := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
-		db.SetMaxOpenConns(1)
-		for _, q := range []string{ddl, `PRAGMA user_version = 3`} {
-			if _, err := db.Exec(q); err != nil {
-				t.Fatalf("%s: %v", name, err)
+	for _, version := range []string{"3", "4"} {
+		for name, ddl := range map[string]string{
+			"renamed":  strings.ReplaceAll(hubSchema, "to_aid", "recipient"),
+			"retyped":  strings.Replace(hubSchema, "created_at INTEGER", "created_at TEXT", 1),
+			"no auto":  strings.Replace(hubSchema, "INTEGER PRIMARY KEY AUTOINCREMENT", "INTEGER PRIMARY KEY", 1),
+			"no table": `CREATE TABLE other(x)`,
+		} {
+			path := filepath.Join(t.TempDir(), "hub.db")
+			db, _ := sql.Open("sqlite", "file:"+path+"?_pragma=journal_mode(WAL)")
+			db.SetMaxOpenConns(1)
+			for _, q := range []string{ddl, `PRAGMA user_version = ` + version} {
+				if _, err := db.Exec(q); err != nil {
+					t.Fatalf("%s: %v", name, err)
+				}
 			}
+			err := open(t, path).Check(ctx)
+			if err == nil || (name != "no table" && !errors.Is(err, ErrSchema)) {
+				t.Errorf("v%s %s: %v", version, name, err)
+			}
+			db.Close()
 		}
-		err := open(t, path).Check(ctx)
-		if err == nil || (name != "no table" && !errors.Is(err, ErrSchema)) {
-			t.Errorf("%s: %v", name, err)
+	}
+}
+
+// anet-hub 0.4.0 (connectivity v2) writes user_version 4 with relay_message unchanged; 0.3.x
+// writes 3. Both are read the same way, so the relay keeps waking phones across the upgrade.
+func TestReadsSchemasThreeAndFour(t *testing.T) {
+	ctx := context.Background()
+	for _, v := range []int{3, 4} {
+		h := newHub(t, v)
+		h.add("bafyreihnnooeomsi5widaw5oc2xiisivmuipzalyxxb7mybqwu4uj7ipay", nil)
+		r := open(t, h.path)
+		if err := r.Check(ctx); err != nil {
+			t.Fatalf("user_version %d refused: %v", v, err)
 		}
-		db.Close()
+		got, err := r.UserVersion(ctx)
+		if err != nil || got != v {
+			t.Fatalf("UserVersion = %d, %v; want %d", got, err, v)
+		}
+		evs, err := r.Since(ctx, 0, 10)
+		if err != nil || len(evs) != 1 {
+			t.Fatalf("user_version %d: Since = %v, %v", v, evs, err)
+		}
 	}
 }
 

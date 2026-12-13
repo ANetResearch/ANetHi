@@ -125,8 +125,15 @@ public enum HubURLPolicy {
 /// `afterDecided`, `afterHarnessCommit`, `afterHandedBeforeAck` end the process with `_exit(77)`; `skipAck` makes the node skip the
 /// ack request of a drain (the hub then redelivers). A Release binary has no such code path.
 public enum NodeFaults {
+    #if DEBUG
+    /// Fault points armed for the current task and the tasks it starts (a unit test arms one without touching other tests, which
+    /// run in parallel in the same process; `ANET_FAULTS` arms them for the whole process, for the crash tests of separate runs).
+    @TaskLocal public static var testPoints: Set<String> = []
+    #endif
+
     public static func armed(_ point: String) -> Bool {
         #if DEBUG
+        if testPoints.contains(point) { return true }
         guard let v = ProcessInfo.processInfo.environment["ANET_FAULTS"] else { return false }
         return v.split(separator: ",").contains { $0.trimmingCharacters(in: .whitespaces) == point }
         #else

@@ -24,10 +24,16 @@ final class RecordingTransport: HubTransport, @unchecked Sendable {
     let inner: HubTransport
     private let lock = NSLock()
     private var _paths: [String] = []
+    private var _homes: [String] = []
     var paths: [String] { lock.withLock { _paths } }
+    /// The `X-ANet-Home` of each `/relay/send` ("" for none).
+    var homes: [String] { lock.withLock { _homes } }
     init(_ inner: HubTransport) { self.inner = inner }
     func send(_ request: HubRequest, base: URL) async throws -> HubResponse {
-        lock.withLock { _paths.append(request.method + " " + request.path) }
+        lock.withLock {
+            _paths.append(request.method + " " + request.path)
+            if request.path == "/relay/send" { _homes.append(request.headers["X-ANet-Home"] ?? "") }
+        }
         return try await inner.send(request, base: base)
     }
 }
