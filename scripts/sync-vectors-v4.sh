@@ -10,9 +10,11 @@ mkdir -p "$DST"
 FILES=(
   golden/testdata/vec-push-1.json golden/testdata/vec-standby-1.json golden/testdata/vec-peercred-1.json
   golden/testdata/vec-peercred-2.json golden/testdata/vec-grant-key8-1.json golden/testdata/vec-grant-key8-2.json
-  golden/testdata/vec-grant-2.json golden/testdata/ws-frames-v4.json
+  golden/testdata/vec-grant-2.json golden/testdata/ws-frames-v4.json golden/testdata/vec-roster-1.json
+  golden/testdata/vec-hubrec-1.json
 )
-TAG="$(git -C "$SRC" describe --tags --exact-match 2>/dev/null || git -C "$SRC" describe --tags 2>/dev/null || echo unknown)"
+# The tag ANetHub's go.mod requires; set ANETCORE_TAG only for a deliberate bump.
+TAG="${ANETCORE_TAG:-v0.17.1}"
 {
   echo "ANetCore $TAG"
   for f in "${FILES[@]}"; do

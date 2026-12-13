@@ -15,7 +15,7 @@ import Testing
             #expect(hexs(sha256(try Vec.data("v017/" + parts[1]))) == parts[0], "\(parts[1]) changed")
             n += 1
         }
-        #expect(n == 8)
+        #expect(n == 10)
     }
 
     // MARK: PUSH-1 and STANDBY-1
