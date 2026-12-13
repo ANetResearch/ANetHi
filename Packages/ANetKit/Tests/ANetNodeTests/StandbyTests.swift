@@ -153,6 +153,96 @@ import Testing
         n.net.setDown("h1.test", false)
     }
 
+    // MARK: key epoch, roster changes, token keys (K1 delta review D1-D4)
+
+    @Test func aHigherKeyEpochDiscardsTheDirectoryAtStart() async throws {
+        let n = try await Self.net()
+        let st = n.a.node.store, h2 = n.h2.hubAID
+        #expect(st.kvGet("roster") != nil && st.kvGet("hubrec." + h2) != nil && st.kvGet("hubrec_sig." + h2) != nil)
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 0)                         // the same epoch: kept
+        #expect(st.kvGet("roster") != nil && st.counter("roster-epoch-reset") == 0)
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 1)                         // a build of a higher epoch
+        #expect(st.kvGet("fed_key") == nil && st.kvGet("roster") == nil && st.kvGet("roster_sig") == nil)
+        #expect(st.kvGet("hubrec." + h2) == nil && st.kvGet("hubrec_sig." + h2) == nil && st.kvGet("hubrec." + n.h1.hubAID) == nil)
+        #expect(st.kvInt("fed_epoch") == 1 && st.counter("roster-epoch-reset") == 1)
+        #expect(try !st.db.query("SELECT k FROM kv WHERE k LIKE 'hubtok.%'").isEmpty)       // token-key pins stay
+        #expect(await n.a.node.pushURLs(h2).map(\.absoluteString) == ["wss://h2.test:8443/v4/push", "wss://h2.test/v4/push"])
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 0)                         // a lower epoch later changes nothing
+        #expect(st.kvInt("fed_epoch") == 1)
+        // the next drain fetches the directory again under the compiled key, at the new epoch; the standby stays
+        _ = await drain(n.a.node)
+        #expect(st.kvGet("roster") != nil && st.kvGet("hubrec." + h2) != nil)
+        #expect(await n.a.node.rosterState().epoch == 1 && st.kvInt("fed_epoch") == 1)
+        #expect(await n.a.node.standbyHubs() == [h2])
+    }
+
+    @Test func aBuildWithoutAFederationKeyHoldsNoDirectoryAndLeavesItsStandby() async throws {
+        let n = try await Self.net()
+        // the same state opened by a build that compiles no federation key (the release build today)
+        let node = try await ANetNode(config: NodeConfig(directory: n.a.dir, keystore: n.a.keystore, transport: n.net, deviceName: "A"))
+        #expect(node.store.kvGet("fed_key") == nil && node.store.kvGet("roster") == nil && node.store.kvGet("hubrec." + n.h2.hubAID) == nil)
+        #expect(node.store.counter("roster-dropped-no-key") == 1)
+        let start = await n.h1.log.count
+        _ = await node.drain(reason: .foreground, deadline: Date().addingTimeInterval(60))
+        #expect(await node.standbyRows().isEmpty)
+        #expect(await n.h2.standbyLeaves == 1)
+        #expect(await !n.h1.log.dropFirst(start).contains { $0.contains("/v4/hubs") })
+        #expect(await node.pushURLs().map(\.absoluteString) == ["wss://h1.test:8443/v4/push", "wss://h1.test/v4/push"])
+    }
+
+    @Test func aStandbyTheRosterNoLongerListsIsLeftAtOnce() async throws {
+        let n = try await Self.net()
+        try await FakeHub.federate([(n.h1, "https://h1.test", "r1")], fedSeed: Self.fedSeed, seq: 2, now: SystemNodeClock().nowMS())
+        try n.a.node.store.kvSet("roster_due", 1)
+        _ = await drain(n.a.node)
+        #expect(await n.a.node.heldRosterSeq() == 2)
+        #expect(await n.a.node.standbyRows().isEmpty)                                    // no other candidate: none
+        #expect(await n.h2.standbyLeaves == 1)
+    }
+
+    @Test func noRegistrationWithoutAUsableRoster() async throws {
+        let n = try await Self.net()
+        let before = await n.h2.standbyRegistrations
+        try n.a.node.store.kvDelete("roster")
+        var r = try #require(n.a.node.store.standby(n.h2.hubAID)); r.nextRepost = 0
+        try n.a.node.store.saveStandby(r)
+        _ = await drain(n.a.node)
+        #expect(await n.h2.standbyRegistrations == before)                               // the due re-post is skipped
+        #expect(n.a.node.store.standby(n.h2.hubAID) != nil)                               // kept until a usable roster decides
+    }
+
+    @Test func aStandbysClockDoesNotSetTheClockSkewState() async throws {
+        let n = try await Self.net()
+        let skewed = SystemNodeClock().nowMS() + 10 * 60_000
+        #expect(await n.a.node.pushClockSkew(helloTS: skewed, standby: n.h2.hubAID))
+        #expect(n.a.node.store.counter("push-clock-skew") == 1)
+        if case .clockSkew = await n.a.node.status().state { Issue.record("a standby hub's clock set the clock-skew state") }
+        #expect(await n.a.node.pushClockSkew(helloTS: skewed))
+        if case .clockSkew = await n.a.node.status().state {} else { Issue.record("the home hub's clock must set it") }
+    }
+
+    @Test func recordPushURLsAreCheckedAgainstTheHeldRosterAtUse() async throws {
+        let n = try await Self.net()
+        let st = n.a.node.store
+        let raw = try #require(st.kvGet("roster"))
+        // a newer roster moved h2's api; the record verified earlier still lists wss://h2.test/v4/push
+        try st.kvSet("roster", Array(String(decoding: raw, as: UTF8.self).replacingOccurrences(of: "https://h2.test", with: "https://h2b.test").utf8))
+        #expect(await n.a.node.pushURLs(n.h2.hubAID).map(\.absoluteString) == ["wss://h2b.test:8443/v4/push", "wss://h2b.test/v4/push"])
+        #expect(await n.a.node.pushURLs().map(\.absoluteString) == ["wss://h1.test/v4/push"])
+    }
+
+    @Test func tokenKeysOfPastWeeksArePruned() async throws {
+        let n = try await Self.net()
+        let st = n.a.node.store, week = SystemNodeClock().nowMS() / HubRecord.tokenWeekMS
+        let held = try st.db.scalar("SELECT COUNT(*) FROM kv WHERE k LIKE 'hubtok.%'")
+        #expect(held == 2 && st.kvGet("hubtok.\(n.h2.hubAID).\(week)") != nil)
+        try st.kvSet("hubtok.\(n.h2.hubAID).\(week - 2)", [UInt8](repeating: 9, count: 32))
+        try st.kvSet("roster_due", 1)
+        _ = await drain(n.a.node)
+        #expect(st.kvGet("hubtok.\(n.h2.hubAID).\(week - 2)") == nil)
+        #expect(try st.db.scalar("SELECT COUNT(*) FROM kv WHERE k LIKE 'hubtok.%'") == held)
+    }
+
     @Test func pushAtTheStandbyHubCarriesItsMailbox() async throws {
         let n = try await Self.net()
         let pc = PushClient(node: n.a.node, dialer: n.net, timing: PushTests.fast, standby: n.h2.hubAID)

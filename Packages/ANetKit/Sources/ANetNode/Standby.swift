@@ -140,8 +140,27 @@ extension ANetNode {
     // MARK: hub directory (3.4.5)
 
     func rosterState() -> RosterKeyState {
-        guard let b = store.kvGet("roster"), let sig = store.kvGet("roster_sig"), let key = store.kvGet("fed_key"), let r = try? Roster.parse(b) else { return RosterKeyState() }
-        return RosterKeyState(current: key, held: r, heldSig: sig)
+        let epoch = store.kvInt("fed_epoch") ?? 0
+        guard let b = store.kvGet("roster"), let sig = store.kvGet("roster_sig"), let key = store.kvGet("fed_key"), let r = try? Roster.parse(b) else { return RosterKeyState(epoch: epoch) }
+        return RosterKeyState(current: key, held: r, heldSig: sig, epoch: epoch)
+    }
+
+    /// The key epoch rule at start (3.4.2 rule 7, `StartKeyState`): when the build's epoch is higher than the persisted one, the key
+    /// state, the held roster and the hub records are discarded and the node proceeds as one without state (compiled keys, then a
+    /// refresh); an equal or lower epoch keeps them. A build that compiles no federation key holds no directory at all, so state left
+    /// by a build with keys (a test build) is never used. Hub KELs and token keys stay: they only grow, and their pins do not depend
+    /// on the roster.
+    static func startKeyState(_ store: NodeStore, keys: [[UInt8]], epoch: UInt64) {
+        let persisted = RosterKeyState(epoch: store.kvInt("fed_epoch") ?? 0)
+        let higher = RosterKeyState.start(persisted, binaryEpoch: epoch) != persisted
+        guard higher || keys.isEmpty else { return }
+        let had = store.kvGet("fed_key") != nil || store.kvGet("roster") != nil
+        _ = try? store.db.transaction {
+            for k in ["fed_key", "roster", "roster_sig", "roster_at", "roster_next", "roster_sources", "roster_due"] { try store.kvDelete(k) }
+            try store.db.exec("DELETE FROM kv WHERE k LIKE 'hubrec.%' OR k LIKE 'hubrec\\_sig.%' ESCAPE '\\'")
+            if higher { try store.kvSet("fed_epoch", epoch) }
+        }
+        if had { store.bump(higher ? "roster-epoch-reset" : "roster-dropped-no-key") }
     }
 
     /// The roster this node holds, while it may be used (until its `expires` plus 7 days).
@@ -169,7 +188,7 @@ extension ANetNode {
     func tokenKey(_ hub: String, _ kid: UInt64) -> [UInt8]? { store.kvGet("hubtok.\(hub).\(kid)") }
 
     func directoryDue() -> Bool {
-        guard !federationKeys.isEmpty || store.kvGet("fed_key") != nil else { return false }
+        guard !federationKeys.isEmpty else { return false }
         if store.kvGet("roster_due") != nil { return true }
         let at = store.kvInt("roster_at") ?? 0
         if at == 0 { return true }
@@ -232,6 +251,7 @@ extension ANetNode {
                 try store.kvSet("fed_key", key)
                 try store.kvSet("roster", roster.raw)
                 try store.kvSet("roster_sig", next.heldSig)
+                try store.kvSet("fed_epoch", next.epoch)
                 for k in ((try? store.db.query("SELECT k FROM kv WHERE k LIKE 'hubrec.%'")) ?? []).map({ $0.text(0) }) {
                     let aid = String(k.dropFirst("hubrec.".count))
                     if roster.hub(aid) == nil { try store.kvDelete(k); try store.kvDelete("hubrec_sig." + aid) }
@@ -244,7 +264,18 @@ extension ANetNode {
                   let aid = (try? HubRecord.parse(rec))?.aid else { continue }
             acceptRecord(SignedDoc(bytes: rec, sig: rsig), kel: kel, aid: aid, roster: roster)
         }
+        pruneTokenKeys()
         return true
+    }
+
+    /// `TokenKeyLog.Prune`: token keys of weeks before the previous one are dropped (no record lists them any more and no hub redeems
+    /// tokens of them). The phone requests no tokens; the keys it holds serve only the immutability rule (`record-equivocation`).
+    func pruneTokenKeys() {
+        let week = now / HubRecord.tokenWeekMS
+        for k in ((try? store.db.query("SELECT k FROM kv WHERE k LIKE 'hubtok.%'")) ?? []).map({ $0.text(0) }) {
+            guard let kid = k.split(separator: ".").last.flatMap({ UInt64($0) }), kid + 1 < week else { continue }
+            try? store.kvDelete(k)
+        }
     }
 
     func acceptRecord(_ doc: SignedDoc, kel: [SignedEvent], aid: String, roster: Roster) {
@@ -301,8 +332,11 @@ extension ANetNode {
     func reconcileStandbys() -> [StandbyRow] {
         let rows = store.standbys()
         var leave: [StandbyRow] = []
+        // a build without a federation key keeps no standby (rows left by a build with keys are left)
+        if federationKeys.isEmpty { return rows }
         guard let roster = heldRoster(), let home = hubAID, roster.isMailboxHub(home) else {
-            // without a roster nothing is chosen; rows already held stay (their registration does not depend on this node's roster)
+            // without a usable roster nothing is chosen and nothing is registered again (keepStandby); rows already held stay until a
+            // usable roster decides
             return standbyMode() == .none ? rows : []
         }
         switch standbyMode() {
@@ -315,13 +349,18 @@ extension ANetNode {
         case .auto:
             leave = Array(rows.dropFirst())
             if let cur = rows.first {
+                // a standby the usable roster no longer lists as a mailbox hub is left at once, replaced when another candidate exists
+                if !(roster.hub(cur.hubAID)?.has(Roster.roleMailbox) ?? false) {
+                    leave.append(cur)
+                    if let h = chooseStandby(excluding: [cur.hubAID]) { try? store.saveStandby(StandbyRow(hubAID: h.aid, api: h.api, chosenAt: now)) }
+                    break
+                }
                 guard now >= cur.chosenAt + standbyTiming.reevaluateEvery else { break }
-                // re-evaluated weekly; changed only when the standby left the roster, closed its standby registrations, or has been down
-                // for more than 24 hours
-                let gone = roster.hub(cur.hubAID) == nil
+                // re-evaluated weekly; changed only when the standby closed its standby registrations or has been down for more than
+                // 24 hours
                 let closed = heldRecord(cur.hubAID).map { StrictJSON.same($0.standby, HubRecord.closed) } ?? false
                 let down = cur.downSince > 0 && now > cur.downSince + standbyTiming.downFor
-                if gone || closed || down, let h = chooseStandby(excluding: [cur.hubAID]) {
+                if closed || down, let h = chooseStandby(excluding: [cur.hubAID]) {
                     leave.append(cur)
                     try? store.saveStandby(StandbyRow(hubAID: h.aid, api: h.api, chosenAt: now))
                 } else {
@@ -358,7 +397,9 @@ extension ANetNode {
         var row = start
         let tipSeq = tip.event.seq
         if row.registered && row.kelPushed < tipSeq { await pushKELToStandby(&row, tipSeq: tipSeq) }
-        if !row.registered || now >= row.nextRepost || row.kelSeq < tipSeq {
+        // standby registration stops without a usable roster (3.4.2): no first registration and no re-post
+        let usable = heldRoster() != nil
+        if usable && (!row.registered || now >= row.nextRepost || row.kelSeq < tipSeq) {
             await registerStandby(&row, deadline: deadline)
         } else if row.keysSeq < ownKeySetSeq() {
             await publishKeysToStandby(&row)

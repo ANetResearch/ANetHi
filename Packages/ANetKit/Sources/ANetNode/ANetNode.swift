@@ -12,13 +12,16 @@ public struct NodeConfig: Sendable {
     /// The federation public keys a first roster may be signed by (connectivity v2 3.4.2; at most two). Empty until the owner hands
     /// the federation key over, as in the hub (`internal/fedkeys`): without one the node holds no roster and registers no standby.
     public var federationKeys: [[UInt8]]
+    /// The key epoch of `federationKeys` (3.4.2 rule 7): raised by one with every federation key transition; a higher epoch than the
+    /// persisted state's discards the key state, the held roster and the hub records at start.
+    public var federationEpoch: UInt64
     /// Roster hubs asked for `/v4/hubs` besides the mailbox hubs (3.4.5).
     public var rosterSeeds: [URL]
     public init(directory: URL, keystore: Keystore, transport: HubTransport = URLSessionHubTransport(), clock: NodeClock = SystemNodeClock(),
                 random: RandomSource = SystemRandom(), deviceName: String = "ANet Hi", federationKeys: [[UInt8]] = ANetNode.compiledFederationKeys,
-                rosterSeeds: [URL] = []) {
+                federationEpoch: UInt64 = ANetNode.compiledFederationEpoch, rosterSeeds: [URL] = []) {
         self.directory = directory; self.keystore = keystore; self.transport = transport; self.clock = clock; self.random = random; self.deviceName = deviceName
-        self.federationKeys = Array(federationKeys.filter { $0.count == 32 }.prefix(2)); self.rosterSeeds = rosterSeeds
+        self.federationKeys = Array(federationKeys.filter { $0.count == 32 }.prefix(2)); self.federationEpoch = federationEpoch; self.rosterSeeds = rosterSeeds
     }
 }
 
@@ -34,9 +37,13 @@ public actor ANetNode {
     let transport: HubTransport
     let deviceName: String
     let federationKeys: [[UInt8]]
+    let federationEpoch: UInt64
     let rosterSeeds: [URL]
     /// The federation keys compiled into this build (none yet, 3.4.2).
     public static let compiledFederationKeys: [[UInt8]] = []
+    /// The key epoch of the compiled keys (3.4.2 rule 7). Every build released after a federation key transition compiles only the new
+    /// key and raises this by one.
+    public static let compiledFederationEpoch: UInt64 = 0
     /// Clients of the standby hubs, pinned to their roster AIDs.
     var standbyClients: [String: HubClient] = [:]
     var standbyTiming = StandbyTiming()
@@ -75,7 +82,7 @@ public actor ANetNode {
         ident = NodeIdentity(keystore: config.keystore, store: store, random: config.random)
         ring = KeyRing(keystore: config.keystore, random: config.random)
         clock = config.clock; random = config.random; transport = config.transport; deviceName = config.deviceName
-        federationKeys = config.federationKeys; rosterSeeds = config.rosterSeeds
+        federationKeys = config.federationKeys; federationEpoch = config.federationEpoch; rosterSeeds = config.rosterSeeds
         (events, eventCont) = AsyncStream<NodeEvent>.makeStream(bufferingPolicy: .unbounded)
         (statusUpdates, statusCont) = AsyncStream<NodeSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         // restore the persisted hub configuration
@@ -88,6 +95,7 @@ public actor ANetNode {
             hub = Self.makeHub(url: url, transport: config.transport, clock: config.clock, random: config.random, store: store, hubAID: pinned)
             state = (pinned != nil && store.kvText("registered_hub") == pinned) ? .ready : .joining(.pinHub)
         }
+        Self.startKeyState(store, keys: config.federationKeys, epoch: config.federationEpoch)
     }
 
     static func makeHub(url: URL, transport: HubTransport, clock: NodeClock, random: RandomSource, store: NodeStore, hubAID: String?) -> HubClient {

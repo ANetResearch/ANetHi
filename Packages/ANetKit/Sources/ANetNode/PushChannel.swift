@@ -27,12 +27,22 @@ extension ANetNode {
     /// the home hub without a record, the kv override `push_urls` (space-separated, tests) or the URLs derived from the hub URL.
     func pushURLs(_ standby: String? = nil) -> [URL] {
         if let sb = standby {
-            if let rec = heldRecord(sb) { return rec.push.compactMap { URL(string: $0) } }
-            return Self.defaultPushURLs(hubURL: store.standby(sb).flatMap { URL(string: $0.api) })
+            if let urls = recordPushURLs(sb) { return urls }
+            let api = heldRoster()?.hub(sb)?.api ?? store.standby(sb)?.api
+            return Self.defaultPushURLs(hubURL: api.flatMap { URL(string: $0) })
         }
         if let o = store.kvText("push_urls") { return o.split(separator: " ").compactMap { URL(string: String($0)) } }
-        if let h = hubAID, let rec = heldRecord(h) { return rec.push.compactMap { URL(string: $0) } }
+        if let h = hubAID, let urls = recordPushURLs(h) { return urls }
         return Self.defaultPushURLs(hubURL: hubURL)
+    }
+
+    /// The push URLs of a hub's held record that the held roster allows now (SR-1, at use: a newer roster may have moved the hub's
+    /// api or relay since the record was verified); nil when none is left.
+    func recordPushURLs(_ aid: String) -> [URL]? {
+        guard let h = heldRoster()?.hub(aid), let rec = heldRecord(aid) else { return nil }
+        let allowed = HubRecord.allowedPushURLs(h)
+        let urls = rec.push.filter { u in allowed.contains { StrictJSON.same($0, u) } }.compactMap { URL(string: $0) }
+        return urls.isEmpty ? nil : urls
     }
 
     /// Without a hub record (a hub outside the roster): `https://h[:p]` gives `wss://h:8443/v4/push` (the hub's own listener) then
@@ -126,12 +136,13 @@ extension ANetNode {
 
     func setPushLive(_ v: Bool, standby: String? = nil) { pushGate.set(v, standby ?? "") }
 
-    /// `sub_err unauthorized` while `hello.ts` is more than 5 minutes from this clock: a clock error, not a key problem (3.1.3).
-    func pushClockSkew(helloTS: UInt64) -> Bool {
+    /// `sub_err unauthorized` while `hello.ts` is more than 5 minutes from this clock: a clock error, not a key problem (3.1.3). Only
+    /// the home hub's clock moves the node into the clock-skew state; a standby's is counted only.
+    func pushClockSkew(helloTS: UInt64, standby: String? = nil) -> Bool {
         let off = Int64(clamping: helloTS) - Int64(clamping: now)
         guard abs(off) > RelayAuth.maxSkewMillis else { return false }
         store.bump("push-clock-skew")
-        setState(.clockSkew(seconds: Int(off / 1000)))
+        if standby == nil { setState(.clockSkew(seconds: Int(off / 1000))) }
         return true
     }
 
@@ -563,7 +574,7 @@ public actor PushClient {
                         guard await sendSub(c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                         continue
                     }
-                    if reason == "unauthorized", let h = s.hello, await node.pushClockSkew(helloTS: h.ts) {
+                    if reason == "unauthorized", let h = s.hello, await node.pushClockSkew(helloTS: h.ts, standby: standby) {
                         return .ended(retryAfter: max(retry ?? 0, 60), liveFor: s.liveFor)    // a clock error: do not retry faster
                     }
                     if reason == "unauthorized", wasSubscribed, !s.subRetried {

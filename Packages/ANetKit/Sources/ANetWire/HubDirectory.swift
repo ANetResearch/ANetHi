@@ -132,13 +132,22 @@ public struct SignedDoc: Sendable, Equatable {
     public init(bytes: [UInt8], sig: [UInt8]) { self.bytes = bytes; self.sig = sig }
 }
 
-/// A party's federation key state (3.4.2): the current federation key and the roster it holds. Without state, `current` is nil and
-/// the first roster verifies under one of the configured (compiled) keys.
+/// A party's federation key state (3.4.2): the current federation key, the roster it holds, and the key epoch of the build that
+/// started it (rule 7). Without state, `current` is nil and the first roster verifies under one of the configured (compiled) keys.
 public struct RosterKeyState: Sendable, Equatable {
     public var current: [UInt8]?
     public var held: Roster?
     public var heldSig: [UInt8]
-    public init(current: [UInt8]? = nil, held: Roster? = nil, heldSig: [UInt8] = []) { self.current = current; self.held = held; self.heldSig = heldSig }
+    public var epoch: UInt64
+    public init(current: [UInt8]? = nil, held: Roster? = nil, heldSig: [UInt8] = [], epoch: UInt64 = 0) {
+        self.current = current; self.held = held; self.heldSig = heldSig; self.epoch = epoch
+    }
+
+    /// `StartKeyState` (rule 7): a build whose key epoch is higher than the persisted state's discards the key state and the held
+    /// roster and proceeds as a party without state at its own epoch; an equal or lower build epoch keeps the state as it is.
+    public static func start(_ persisted: RosterKeyState, binaryEpoch: UInt64) -> RosterKeyState {
+        binaryEpoch > persisted.epoch ? RosterKeyState(epoch: binaryEpoch) : persisted
+    }
 
     /// The held roster's `next_key` while it is pending at `now` (until the held roster's `expires` plus 7 days), else nil.
     public func pending(_ now: UInt64) -> [UInt8]? {
@@ -189,7 +198,7 @@ public struct RosterKeyState: Sendable, Equatable {
             key = compiled.first { Roster.verifySig(pub: $0, bytes: d.bytes, sig: d.sig) }
         }
         guard let key else { throw Self.sigError }
-        return RosterKeyState(current: key, held: r, heldSig: d.sig)
+        return RosterKeyState(current: key, held: r, heldSig: d.sig, epoch: epoch)
     }
 
     static let sigError = WireError("roster-signature", "fedroster: the roster signature does not verify under the federation key state")

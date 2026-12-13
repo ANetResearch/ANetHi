@@ -81,6 +81,20 @@ private let day: UInt64 = 86_400_000
         #expect(chained.current == f.p2 && chained.held?.seq == 3)
     }
 
+    @Test func keyEpochRule() throws {                                                   // 3.4.2 rule 7, StartKeyState
+        let f = Fed(), t0: UInt64 = 1_800_000_000_000
+        var s = try RosterKeyState(epoch: 1).accept(f.roster(seq: 1, issued: t0, signer: f.k1), compiled: [f.p1], now: t0)
+        s = try s.accept(f.roster(seq: 3, issued: t0 + 1, signer: f.k1), compiled: [f.p1], now: t0 + 1)
+        #expect(s.epoch == 1 && s.held?.seq == 3 && s.current == f.p1)                     // accepting keeps the state's epoch
+        #expect(RosterKeyState.start(s, binaryEpoch: 1) == s && RosterKeyState.start(s, binaryEpoch: 0) == s)   // equal or lower: kept
+        let reset = RosterKeyState.start(s, binaryEpoch: 2)
+        #expect(reset == RosterKeyState(epoch: 2) && reset.current == nil && reset.held == nil)
+        // a party without state again: the compiled key (here the new one) verifies its first roster, and the seq floor restarts
+        let again = try reset.accept(f.roster(seq: 2, issued: t0 + 2, signer: f.k2), compiled: [f.p2], now: t0 + 2)
+        #expect(again.current == f.p2 && again.held?.seq == 2 && again.epoch == 2)
+        #expect(throws: WireError.self) { try reset.accept(f.roster(seq: 4, issued: t0 + 2, signer: f.k1), compiled: [f.p2], now: t0 + 2) }
+    }
+
     @Test func rosterMemberRules() throws {
         let f = Fed(), t0: UInt64 = 1_800_000_000_000
         let aid = "bafyreicg3paeuo2nt4n575adgnovtr2y7aizti7643fxhk6zbmiaaa7q7y"
