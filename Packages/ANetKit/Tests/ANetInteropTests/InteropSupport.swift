@@ -92,7 +92,8 @@ struct InteropPhone {
         let ks = try FileKeystore(directory: keyDir)
         let clock = OffsetClock(offsetMS: clockOffsetMS ?? Int64(Env.get("ANET_CLOCK_OFFSET_MS") ?? "0") ?? 0)
         let t = RecordingTransport(URLSessionHubTransport(allowedHosts: [url.host ?? "127.0.0.1"]))
-        let node = try await ANetNode(config: NodeConfig(directory: nodeDir, keystore: ks, transport: t, clock: clock, deviceName: name))
+        // a local rig hub outside any roster: no federation key, no hub directory
+        let node = try await ANetNode(config: NodeConfig(directory: nodeDir, keystore: ks, transport: t, clock: clock, deviceName: name, federationKeys: []))
         let sink = FileSink(dir: dir)
         await node.setSink(sink)
         return InteropPhone(node: node, sink: sink, events: Events(node.events), dir: dir, transport: t, clock: clock)

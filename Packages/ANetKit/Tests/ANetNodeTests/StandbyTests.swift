@@ -159,27 +159,28 @@ import Testing
         let n = try await Self.net()
         let st = n.a.node.store, h2 = n.h2.hubAID
         #expect(st.kvGet("roster") != nil && st.kvGet("hubrec." + h2) != nil && st.kvGet("hubrec_sig." + h2) != nil)
-        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 0)                         // the same epoch: kept
+        let e = try #require(st.kvInt("fed_epoch"))                                       // the epoch the phone started with
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: e)                         // the same epoch: kept
         #expect(st.kvGet("roster") != nil && st.counter("roster-epoch-reset") == 0)
-        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 1)                         // a build of a higher epoch
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: e + 1)                     // a build of a higher epoch
         #expect(st.kvGet("fed_key") == nil && st.kvGet("roster") == nil && st.kvGet("roster_sig") == nil)
         #expect(st.kvGet("hubrec." + h2) == nil && st.kvGet("hubrec_sig." + h2) == nil && st.kvGet("hubrec." + n.h1.hubAID) == nil)
-        #expect(st.kvInt("fed_epoch") == 1 && st.counter("roster-epoch-reset") == 1)
+        #expect(st.kvInt("fed_epoch") == e + 1 && st.counter("roster-epoch-reset") == 1)
         #expect(try !st.db.query("SELECT k FROM kv WHERE k LIKE 'hubtok.%'").isEmpty)       // token-key pins stay
         #expect(await n.a.node.pushURLs(h2).map(\.absoluteString) == ["wss://h2.test:8443/v4/push", "wss://h2.test/v4/push"])
-        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: 0)                         // a lower epoch later changes nothing
-        #expect(st.kvInt("fed_epoch") == 1)
+        ANetNode.startKeyState(st, keys: [Self.fedPub], epoch: e)                         // a lower epoch later changes nothing
+        #expect(st.kvInt("fed_epoch") == e + 1)
         // the next drain fetches the directory again under the compiled key, at the new epoch; the standby stays
         _ = await drain(n.a.node)
         #expect(st.kvGet("roster") != nil && st.kvGet("hubrec." + h2) != nil)
-        #expect(await n.a.node.rosterState().epoch == 1 && st.kvInt("fed_epoch") == 1)
+        #expect(await n.a.node.rosterState().epoch == e + 1 && st.kvInt("fed_epoch") == e + 1)
         #expect(await n.a.node.standbyHubs() == [h2])
     }
 
     @Test func aBuildWithoutAFederationKeyHoldsNoDirectoryAndLeavesItsStandby() async throws {
         let n = try await Self.net()
         // the same state opened by a build that compiles no federation key (the release build today)
-        let node = try await ANetNode(config: NodeConfig(directory: n.a.dir, keystore: n.a.keystore, transport: n.net, deviceName: "A"))
+        let node = try await ANetNode(config: NodeConfig(directory: n.a.dir, keystore: n.a.keystore, transport: n.net, deviceName: "A", federationKeys: []))
         #expect(node.store.kvGet("fed_key") == nil && node.store.kvGet("roster") == nil && node.store.kvGet("hubrec." + n.h2.hubAID) == nil)
         #expect(node.store.counter("roster-dropped-no-key") == 1)
         let start = await n.h1.log.count

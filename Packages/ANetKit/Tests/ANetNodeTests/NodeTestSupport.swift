@@ -58,7 +58,9 @@ struct Phone {
 func makePhone(_ hub: FakeHub, name: String = "phone", clock: NodeClock = SystemNodeClock(), keystore: Keystore = MemoryKeystore(), dir: URL? = nil,
                random: RandomSource = SystemRandom(), join: Bool = true) async throws -> Phone {
     let d = dir ?? tempDir(name)
-    let node = try await ANetNode(config: NodeConfig(directory: d, keystore: keystore, transport: hub, clock: clock, random: random, deviceName: name))
+    // no federation key: these phones hold no roster and ask no hub directory (StandbyTests passes its test key)
+    let node = try await ANetNode(config: NodeConfig(directory: d, keystore: keystore, transport: hub, clock: clock, random: random, deviceName: name,
+                                                     federationKeys: []))
     try await node.configureHub(testHubURL, expectedHubAID: nil)
     let p = Phone(node: node, log: EventLog(node.events), keystore: keystore, dir: d)
     await node.setSink(p.sink)

@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<!-- scripts/mac.sh testflight: export the App Store archive and upload it to App Store Connect (API key authentication on the
+     command line). Profiles from scripts/asc_provision.py --distribution. Export compliance is not set here: Info.plist carries
+     ITSAppUsesNonExemptEncryption (project.yml), and the owner answers the rest in App Store Connect. -->
+<plist version="1.0">
+<dict>
+	<key>method</key>
+	<string>app-store-connect</string>
+	<key>destination</key>
+	<string>upload</string>
+	<key>teamID</key>
+	<string>JDE8LX3UR4</string>
+	<key>signingStyle</key>
+	<string>manual</string>
+	<key>signingCertificate</key>
+	<string>Apple Distribution</string>
+	<key>provisioningProfiles</key>
+	<dict>
+		<key>chat.anet.hi</key>
+		<string>ANetHi AppStore chat.anet.hi</string>
+		<key>chat.anet.hi.share</key>
+		<string>ANetHi AppStore chat.anet.hi.share</string>
+		<key>chat.anet.hi.widgets</key>
+		<string>ANetHi AppStore chat.anet.hi.widgets</string>
+		<key>chat.anet.hi.notify</key>
+		<string>ANetHi AppStore chat.anet.hi.notify</string>
+	</dict>
+	<key>uploadSymbols</key>
+	<true/>
+	<key>manageAppVersionAndBuildNumber</key>
+	<false/>
+</dict>
+</plist>

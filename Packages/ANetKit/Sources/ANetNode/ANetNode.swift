@@ -39,11 +39,17 @@ public actor ANetNode {
     let federationKeys: [[UInt8]]
     let federationEpoch: UInt64
     let rosterSeeds: [URL]
-    /// The federation keys compiled into this build (none yet, 3.4.2).
-    public static let compiledFederationKeys: [[UInt8]] = []
-    /// The key epoch of the compiled keys (3.4.2 rule 7). Every build released after a federation key transition compiles only the new
-    /// key and raises this by one.
-    public static let compiledFederationEpoch: UInt64 = 0
+    /// The federation keys compiled into this build (3.4.2): the production federation key of the ANet roster,
+    /// `chiKW_AgFJeL3FJeaChmuP2CBCqLQis__9_PGrOAEqU` (base64url; SHA-256 of the 32 bytes
+    /// 17785c3decb8734ac0f5faf5732c4d4882ebeb5f4effbef9a9857926c7e0f354), the key anet 0.4.0 and ANetHub 0.4.0 compile.
+    public static let compiledFederationKeys: [[UInt8]] = [[
+        0x72, 0x18, 0x8a, 0x5b, 0xf0, 0x20, 0x14, 0x97, 0x8b, 0xdc, 0x52, 0x5e, 0x68, 0x28, 0x66, 0xb8,
+        0xfd, 0x82, 0x04, 0x2a, 0x8b, 0x42, 0x2b, 0x3f, 0xff, 0xdf, 0xcf, 0x1a, 0xb3, 0x80, 0x12, 0xa5,
+    ]]
+    /// The key epoch of the compiled keys (3.4.2 rule 7), as anet 0.4.0 compiles it: 1, so that state a build of an earlier epoch
+    /// left (test builds, none released) is discarded at the first start. Every build released after a federation key transition
+    /// compiles only the new key and raises this by one.
+    public static let compiledFederationEpoch: UInt64 = 1
     /// Clients of the standby hubs, pinned to their roster AIDs.
     var standbyClients: [String: HubClient] = [:]
     var standbyTiming = StandbyTiming()

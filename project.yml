@@ -16,8 +16,8 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.1.0"
-    CURRENT_PROJECT_VERSION: "1"
+    MARKETING_VERSION: "0.2.0"
+    CURRENT_PROJECT_VERSION: "2"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
   HiKit:
@@ -94,6 +94,10 @@ targets:
           APS_ENVIRONMENT: development
         Release:
           APS_ENVIRONMENT: production
+          # App Store / TestFlight signing (doc 18 7: a Release build carries aps-environment production, so it is signed with the
+          # App Store profiles from scripts/asc_provision.py --distribution, never the development ones)
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: ANetHi AppStore chat.anet.hi
           # Debug-only card fixtures, the smiley pixel draft and the report media fixtures never ship (doc 31 3.4 / 4.1, doc 36).
           EXCLUDED_SOURCE_FILE_NAMES: "card-fixture-* smiley-pixel16* doc-fixture-*"
     postBuildScripts:
@@ -204,6 +208,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.share
         PROVISIONING_PROFILE_SPECIFIER: ANetHi Dev chat.anet.hi.share
+      configs:
+        Release:   # App Store / TestFlight (scripts/asc_provision.py --distribution; scripts/mac.sh archive)
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: ANetHi AppStore chat.anet.hi.share
     info:
       path: Extensions/Share/Info.plist
       properties:
@@ -245,6 +253,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.widgets
         PROVISIONING_PROFILE_SPECIFIER: ANetHi Dev chat.anet.hi.widgets
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: ANetHi AppStore chat.anet.hi.widgets
     info:
       path: Extensions/Widgets/Info.plist
       properties:
@@ -272,6 +284,10 @@ targets:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi.notify
         PROVISIONING_PROFILE_SPECIFIER: ANetHi Dev chat.anet.hi.notify
+      configs:
+        Release:
+          CODE_SIGN_IDENTITY: Apple Distribution
+          PROVISIONING_PROFILE_SPECIFIER: ANetHi AppStore chat.anet.hi.notify
     info:
       path: Extensions/Notify/Info.plist
       properties:

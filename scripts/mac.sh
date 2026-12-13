@@ -12,7 +12,9 @@
 #   scripts/mac.sh build-device         编译真机版（自动签名）
 #   scripts/mac.sh run-device           编译+装到真机+启动
 #   scripts/mac.sh log-device [secs]    抓真机上 ANet Hi 的日志
-#   scripts/mac.sh provision [--app-groups]  用 ASC API 建 App ID/描述文件
+#   scripts/mac.sh provision [--app-groups]  用 ASC API 建 App ID/描述文件；provision --distribution 建 Apple Distribution 证书与 App Store 描述文件
+#   scripts/mac.sh archive              App Store 归档（Release，Apple Distribution + App Store 描述文件，不含图像密钥）→ Mac 上 build/ANetHi.xcarchive
+#   scripts/mac.sh testflight           归档 → 导出并上传 App Store Connect（API Key）→ 等处理完，加入内部测试组（asc_provision.py --testflight）
 #   scripts/mac.sh shot-device [png]    真机截屏回传
 #   scripts/mac.sh selftest [secs]      真机自检（记忆库/App Group/LLM/中文转写/OCR/SCK…）
 #   scripts/mac.sh sim-ensure           确保 $ANETHI_SIM 模拟器存在并启动（并行开发各用各的模拟器）
@@ -29,6 +31,8 @@ SIM_NAME="${ANETHI_SIM:-iPhone 18 Pro}"
 SIMTMP="/tmp/anethi-sim-${SIM_NAME// /_}.png"
 DEVICE="${ANETHI_DEVICE:-00008110-000E2446362A801E}"
 TEAM="JDE8LX3UR4"
+ASC_KEY="${ASC_KEY_ID:-L53J28JTMM}"                          # App Store Connect API key (file under ~/.appstoreconnect/private_keys/ on the Mac; never printed)
+ASC_ISSUER="${ASC_ISSUER_ID:-725651f6-9ffd-48c9-97a1-94aba408ede6}"
 mkdir -p "$ART"
 
 remote() { ssh "$HOST" "export PATH=\$HOME/tools/xcodegen/bin:\$PATH; cd ~/$REMOTE_DIR && $*"; }
@@ -141,6 +145,13 @@ case "${1:-}" in
     secs="${2:-20}"
     remote "timeout $secs xcrun devicectl device process launch --device $DEVICE --console --terminate-existing $BUNDLE 2>&1 | tail -200" || true ;;
   provision) sync; remote "python3 scripts/asc_provision.py ${2:-}" ;;
+  archive)   # App Store 归档：Release 配置的签名是 Apple Distribution + "ANetHi AppStore <bundle id>"（provision --distribution）；ANETHI_NO_IMAGE_KEY=1 过归档闸门
+    ANETHI_NO_IMAGE_KEY=1 sync
+    remote "$SIGN_PRE $GEN && mkdir -p build && rm -rf build/ANetHi.xcarchive && $(xb -configuration Release -destination "'generic/platform=iOS'" -archivePath build/ANetHi.xcarchive $ASC_AUTH archive) > build/archive.log 2>&1; grep -E 'error:|image key gate|\*\* ARCHIVE' build/archive.log | tail -30; grep -q 'ARCHIVE SUCCEEDED' build/archive.log" ;;
+  testflight)   # 归档 → 用 Config/ExportOptions-AppStore.plist 导出并上传（destination upload，API Key 认证）→ 等 App Store Connect 处理完，加入内部测试组
+    "$0" archive
+    remote "$SIGN_PRE rm -rf build/export && xcodebuild -exportArchive -archivePath build/ANetHi.xcarchive -exportPath build/export -exportOptionsPlist Config/ExportOptions-AppStore.plist -authenticationKeyPath \$HOME/.appstoreconnect/private_keys/AuthKey_$ASC_KEY.p8 -authenticationKeyID $ASC_KEY -authenticationKeyIssuerID $ASC_ISSUER > build/export.log 2>&1; grep -E 'error|EXPORT|[Uu]pload' build/export.log | tail -30; grep -q 'EXPORT SUCCEEDED' build/export.log"
+    remote "python3 scripts/asc_provision.py --testflight" ;;
   shot-device)   # 真机截屏回传
     shot="${2:-$ART/device.png}"
     remote "xcrun devicectl device capture screenshot --device $DEVICE --destination /tmp/anethi-dev.png >/dev/null 2>&1 || xcrun devicectl device screenshot --device $DEVICE /tmp/anethi-dev.png"
@@ -160,5 +171,5 @@ case "${1:-}" in
   sim-ensure)
     ssh "$HOST" "xcrun simctl list devices | grep -q \"$SIM_NAME (\" || xcrun simctl create \"$SIM_NAME\" \"${ANETHI_SIM_TYPE:-iPhone 18 Pro}\" >/dev/null; xcrun simctl boot \"$SIM_NAME\" 2>/dev/null; xcrun simctl list devices | grep \"$SIM_NAME (\"" ;;
   sh) shift; sync; remote "$*" ;;
-  *) sed -n '2,18p' "$0"; exit 1 ;;
+  *) sed -n '2,22p' "$0"; exit 1 ;;
 esac
