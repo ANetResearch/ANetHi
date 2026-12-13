@@ -140,6 +140,7 @@ public actor FakePushHub: WebSocketDialer {
             guard let pre = PushSub.preimage(aid: aid, pinnedHubAID: hub.hubAID, ts: ts, nonce: st.nonce, authority: authority),
                   await hub.pushVerify(aid: aid, seq: seq, preimage: pre, sig: sig) else { refuse("unauthorized"); return }
             if let f = floors[aid], ts <= f { refuse("ts_stale"); return }
+            if await hub.floorCheck(aid, ts) != nil { refuse("ts_stale"); return }
             floors[aid] = ts
             st.aid = aid; st.sent = []
             conns[id] = st

@@ -102,23 +102,28 @@ extension ANetNode {
         return (r.signed, last, r.validThrough)
     }
 
-    func recordPublished(_ signed: SignedEncKeySet, validThrough: UInt64) throws {
+    /// Keeps the set the home hub took, with its seq and the `prev_seq` it was published under: a standby hub receives the same
+    /// publication (connectivity v2 3.3.4, SR-11).
+    func recordPublished(_ signed: SignedEncKeySet, validThrough: UInt64, prev: UInt64) throws {
         try store.kvSet("own_keyset", try signed.marshal())
+        try store.kvSet("own_keyset_prev", prev)
+        if let set = try? KeySets.verify(signed, expectAID: ident.aid ?? "", kel: ident.kel, now: now) { try store.kvSet("own_keyset_seq", set.seq) }
         try store.kvSet("keys_published_at", now)
         try store.kvSet("keys_valid_through", validThrough)
     }
 
     /// POST /agents/{aid}/keys; on 409 keys_rollback re-sign above the hub's `stored_seq` and publish once more (Doc10 6.2, I8).
-    func publishKeys(signer: Signer) async throws {
+    /// `storedSeq`: a seq some mailbox hub already holds (a standby's `keys_rollback`), signed above from the start.
+    func publishKeys(signer: Signer, storedSeq start: UInt64? = nil) async throws {
         guard let hub, let aid = ident.aid else { throw NodeError.notConfigured }
-        var storedSeq: UInt64?
+        var storedSeq: UInt64? = start
         for attempt in 0..<2 {
             let (signed, prev, valid) = try buildKeySet(signer: signer, storedSeq: storedSeq)
             let body: [String: Any] = ["keys": B64URL.encode(try signed.marshal()), "prev_seq": prev]
             let r = try await hub.signedJSON(action: RelayAction.keys, path: "/agents/\(aid)/keys", json: JSONBody(body), signer: signer)
             switch Self.classifyJoin(r) {
             case .ok:
-                try recordPublished(signed, validThrough: valid)
+                try recordPublished(signed, validThrough: valid, prev: prev)
                 return
             case .keysRollback(let s) where attempt == 0: storedSeq = s
             case .clockSkew: throw NodeError.clockSkew
@@ -196,7 +201,7 @@ extension ANetNode {
             var storedSeq: UInt64?
             var powProof: (seed: [UInt8], nonce: [UInt8])?
             var resp: HubResponse? = nil
-            var published: (SignedEncKeySet, UInt64)?
+            var published: (SignedEncKeySet, UInt64, UInt64)?
             for _ in 0..<3 {
                 let (signed, prev, valid) = try buildKeySet(signer: signer, storedSeq: storedSeq)
                 var body: [String: Any] = ["aid": aid, "name": store.kvText("node_name") ?? deviceName, "kel": B64URL.encode(try KELCodec.marshal(kel)),
@@ -204,7 +209,7 @@ extension ANetNode {
                 if let p = powProof { body["pow"] = ["seed": B64URL.encode(p.seed), "nonce": B64URL.encode(p.nonce)] }
                 let r = try await hub.signedJSON(action: RelayAction.register, path: "/register", json: JSONBody(body), signer: signer, timeout: 20)
                 switch Self.classifyJoin(r) {
-                case .ok: resp = r; published = (signed, valid)
+                case .ok: resp = r; published = (signed, valid, prev)
                 case .admissionRequired: setState(.awaitingAdmission); return false
                 case .powRequired(let seed, let bits):
                     if powProof != nil { setState(.failed(code: "pow_required")); return false }
@@ -230,7 +235,7 @@ extension ANetNode {
             storeNotice(j["key_state_notice"] as? String)
             let ks = j["keys_status"] as? String ?? ""
             try store.kvSet("registered_hub", hubAID)
-            if ks == "ok" || ks == "unchanged" { try recordPublished(published.0, validThrough: published.1) }
+            if ks == "ok" || ks == "unchanged" { try recordPublished(published.0, validThrough: published.1, prev: published.2) }
             else {
                 setState(.joining(.publishKeys))
                 try await publishKeys(signer: ident.currentSigner())

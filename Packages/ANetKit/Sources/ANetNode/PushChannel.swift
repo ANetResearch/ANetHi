@@ -11,22 +11,32 @@ import ANetWire
 // - The `sub` time comes from the hub's per-signer clock that signed HTTP requests use (RC1): above every time used at this hub.
 // - Every frame is decoded strictly (WSFrame); anything else closes the connection (4400, or 1009 above 4 MiB).
 
-/// What the push channel needs of the node, all on the node actor.
+/// What the push channel needs of the node, all on the node actor. `standby` names the mailbox hub (3.3.1): nil is the home hub,
+/// otherwise the AID of a standby hub where this identity holds a standby mailbox (3.3.6).
 extension ANetNode {
-    /// The hub and identity the channel subscribes, or nil before the node has joined (nothing is dialled then).
-    func pushTarget() -> (aid: String, hubAID: String)? {
+    /// The identity and the pinned hub AID the channel subscribes, or nil before the node has joined (nothing is dialled then) and
+    /// for a standby hub that holds no registration.
+    func pushTarget(_ standby: String? = nil) -> (aid: String, hubAID: String)? {
         guard isRegistered, let aid = ident.aid, let hubAID else { return nil }
-        return (aid, hubAID)
+        guard let sb = standby else { return (aid, hubAID) }
+        guard let row = store.standby(sb), row.registered else { return nil }
+        return (aid, row.hubAID)
     }
 
-    /// Push URLs in preference order (3.1.2): the kv override `push_urls` (space-separated; tests and a future hub record), else from
-    /// the hub URL: `https://h[:p]` gives `wss://h:8443/v4/push` (the hub's own listener) then `wss://h[:p]/v4/push` (through nginx);
-    /// `http://h:p` (a local test hub) gives `ws://h:p/v4/push`.
-    func pushURLs() -> [URL] {
+    /// Push URLs in preference order (3.1.2, 3.4.3): the URLs of the hub's record when the node holds a verified record for it; for
+    /// the home hub without a record, the kv override `push_urls` (space-separated, tests) or the URLs derived from the hub URL.
+    func pushURLs(_ standby: String? = nil) -> [URL] {
+        if let sb = standby {
+            if let rec = heldRecord(sb) { return rec.push.compactMap { URL(string: $0) } }
+            return Self.defaultPushURLs(hubURL: store.standby(sb).flatMap { URL(string: $0.api) })
+        }
         if let o = store.kvText("push_urls") { return o.split(separator: " ").compactMap { URL(string: String($0)) } }
+        if let h = hubAID, let rec = heldRecord(h) { return rec.push.compactMap { URL(string: $0) } }
         return Self.defaultPushURLs(hubURL: hubURL)
     }
 
+    /// Without a hub record (a hub outside the roster): `https://h[:p]` gives `wss://h:8443/v4/push` (the hub's own listener) then
+    /// `wss://h[:p]/v4/push` (through nginx); `http://h:p` (a local test hub) gives `ws://h:p/v4/push`.
     static func defaultPushURLs(hubURL: URL?) -> [URL] {
         guard let u = hubURL, var c = URLComponents(url: u, resolvingAgainstBaseURL: false), let scheme = c.scheme?.lowercased() else { return [] }
         c.percentEncodedPath = PushSub.path; c.query = nil; c.fragment = nil; c.user = nil; c.password = nil
@@ -43,77 +53,78 @@ extension ANetNode {
     }
 
     /// The signed `sub` frame for this connection: `ts` above every time used at this hub, the pinned hub AID, the dialled authority.
-    func pushSubFrame(nonce: [UInt8], authority: String, after: UInt64) async throws -> [UInt8] {
-        guard let hub, let (aid, hubAID) = pushTarget() else { throw NodeError.notReady("not joined") }
+    func pushSubFrame(nonce: [UInt8], authority: String, after: UInt64, standby: String? = nil) async throws -> [UInt8] {
+        guard let client = mailboxClient(standby), let (aid, hubAID) = pushTarget(standby) else { throw NodeError.notReady("not joined") }
         let signer = try ident.currentSigner()
-        let ts = UInt64(max(0, await hub.nextSigningTS()))
+        let ts = UInt64(max(0, await client.nextSigningTS()))
         guard let pre = PushSub.preimage(aid: aid, pinnedHubAID: hubAID, ts: ts, nonce: nonce, authority: authority) else { throw NodeError.invalid("push authority") }
         let signed = try signer.sign(pre)
         return PushNodeFrame.sub(aid: aid, seq: signed.keyStateSeq, ts: ts, authority: authority, sig: signed.sig, after: after)
     }
 
     /// Persists and decides envelopes the hub pushed (the same pipeline as a poll: persist, decide, hand off), then returns what the
-    /// channel answers: an ack item for every row ready to be acked, and the pushed rows refused for now (`defer`).
-    func pushAccept(_ msgs: [PollMsg]) async -> (acks: [PushNodeFrame.AckItem], deferred: [UInt64]) {
+    /// channel answers: an ack item for every row of this hub ready to be acked, and the pushed rows refused for now (`defer`). Ids
+    /// on the channel are the hub's own.
+    func pushAccept(_ msgs: [PollMsg], from standby: String? = nil) async -> (acks: [PushNodeFrame.AckItem], deferred: [UInt64]) {
         var rep = DrainSummary()
         if !msgs.isEmpty {
-            do { try persist(PollPage(msgs: msgs, more: false)) } catch { return ([], []) }
+            let local: [Int64]
+            do { local = try persist(PollPage(msgs: msgs, more: false), from: standby) } catch { return ([], []) }
             var seen = Set<Int64>()
-            processFetched(seen: &seen, report: &rep, deadline: Date().addingTimeInterval(60), only: Set(msgs.map(\.id)))
+            processFetched(seen: &seen, report: &rep, deadline: Date().addingTimeInterval(60), only: Set(local))
         }
         await handoffPending(&rep)
         lastPollAt = Date()
-        let handed = (try? store.db.query("SELECT hub_id, ack_handle, dack FROM inbox WHERE state='handed' ORDER BY hub_id LIMIT 1000")) ?? []
-        let acks = handed.map { PushNodeFrame.AckItem(id: $0.uint(0), handle: $0.optBlob(1), dack: $0.optBlob(2)) }
+        let acks = handedRows(from: standby, limit: 1000).map { PushNodeFrame.AckItem(id: UInt64(max(0, $0.id)), handle: $0.handle, dack: $0.dack) }
         var deferred: [UInt64] = []
         if !msgs.isEmpty {
-            let ids = msgs.map { String($0.id) }.joined(separator: ",")
-            deferred = ((try? store.db.query("SELECT hub_id FROM inbox WHERE state='fetched' AND hub_id IN (\(ids))")) ?? []).map { $0.uint(0) }
+            let ids = Set(msgs.map(\.id))
+            deferred = fetchedRows(from: standby).filter { ids.contains($0) }.map { UInt64(max(0, $0)) }
         }
         publish()
         return (acks, deferred)
     }
 
     /// The hub confirmed an `ack` frame: those rows leave the local inbox, as after `POST /relay/ack`.
-    func pushAcked(_ ids: [UInt64]) {
-        _ = try? store.db.transaction {
-            for id in ids { try store.db.exec("DELETE FROM inbox WHERE hub_id=? AND state='handed'", [.u(id)]) }
-        }
+    func pushAcked(_ ids: [UInt64], from standby: String? = nil) {
+        deleteAcked(ids.map { Int64(clamping: $0) }, from: standby)
     }
 
-    /// A notice from the home hub (`sub_ok`, `notice`): verified and kept as a poll answer's is.
-    func pushNotice(_ wire: [UInt8]) { storeNotice(B64URL.encode(wire)) }
+    /// A notice from the home hub (`sub_ok`, `notice`): verified and kept as a poll answer's is. A standby hub is not the witness and
+    /// sends none; anything it sends is ignored (3.3.6).
+    func pushNotice(_ wire: [UInt8], standby: String? = nil) { if standby == nil { storeNotice(B64URL.encode(wire)) } }
 
     /// Milliseconds since the newest witness notice was observed (nil: none).
     func noticeAge() -> UInt64? { store.kvInt("notice_at").map { now > $0 ? now - $0 : 0 } }
 
     /// A large envelope announced without `env`: `POST /relay/poll {"after_id": id-1, "limit": 1}` with the 15-minute bound. Only a
     /// row with exactly that id is used; an answer without it means the row is gone (SR-23); a failed request is `failed`.
-    func pushFetchLarge(_ id: UInt64) async -> LargeFetch {
+    func pushFetchLarge(_ id: UInt64, from standby: String? = nil) async -> LargeFetch {
         guard id > 0 else { return .gone }
         do {
-            let page = try await pollPage(after: Int64(id - 1), limit: 1, deadline: Date().addingTimeInterval(15 * 60 + 5), timeout: 15 * 60)
+            let page = try await pollPage(after: Int64(id - 1), limit: 1, deadline: Date().addingTimeInterval(15 * 60 + 5), timeout: 15 * 60, from: standby)
             if let m = page.msgs.first(where: { $0.id == Int64(id) }) { return .row(m) }
             return .gone
         } catch { return .failed }
     }
 
     /// One round of the long-poll fallback (3.1.8): wait up to `waitMS` for a row, then decide, hand off and ack as a drain does.
-    func pushLongPoll(waitMS: Int) async -> Int {
+    func pushLongPoll(waitMS: Int, from standby: String? = nil) async -> Int {
         var rep = DrainSummary()
         do {
-            let page = try await pollPage(after: 0, limit: 100, deadline: Date().addingTimeInterval(Double(waitMS) / 1000 + 20), waitMS: waitMS, timeout: Double(waitMS) / 1000 + 15)
-            try persist(page)
+            let page = try await pollPage(after: 0, limit: 100, deadline: Date().addingTimeInterval(Double(waitMS) / 1000 + 20), waitMS: waitMS,
+                                          timeout: Double(waitMS) / 1000 + 15, from: standby)
+            _ = try persist(page, from: standby)
             var seen = Set<Int64>()
             processFetched(seen: &seen, report: &rep, deadline: Date().addingTimeInterval(60))
             await handoffPending(&rep)
-            try await ackReady(&rep, deadline: Date().addingTimeInterval(20))
+            try await ackReady(&rep, deadline: Date().addingTimeInterval(20), from: standby)
             publish()
             return page.msgs.count
         } catch { return -1 }
     }
 
-    func setPushLive(_ v: Bool) { pushGate.set(v) }
+    func setPushLive(_ v: Bool, standby: String? = nil) { pushGate.set(v, standby ?? "") }
 
     /// `sub_err unauthorized` while `hello.ts` is more than 5 minutes from this clock: a clock error, not a key problem (3.1.3).
     func pushClockSkew(helloTS: UInt64) -> Bool {
@@ -126,30 +137,64 @@ extension ANetNode {
 
     func pushHelloMismatch() { store.bump("push-hello-mismatch") }
 
-    /// `sub_err unknown_aid`: the hub no longer holds this registration; the next foreground drain joins again.
-    func pushLostRegistration() {
+    /// An upgrade the hub answered with an HTTP status instead of 101 (`push-upgrade-<status>`).
+    func pushUpgradeRefused(_ status: Int) { store.bump("push-upgrade-\(status)") }
+
+    /// A `hello` naming a roster `seq` above the held one: refresh the hub directory at the next drain (3.4.5).
+    func pushRosterSeq(_ seq: UInt64) {
+        if seq > (heldRosterSeq() ?? 0) { try? store.kvSet("roster_due", 1) }
+    }
+
+    /// `sub_err unknown_aid`: the hub no longer holds this registration. At the home hub the next foreground drain joins again; at a
+    /// standby hub the next drain registers the standby mailbox again.
+    func pushLostRegistration(_ standby: String? = nil) {
+        if let sb = standby {
+            if var row = store.standby(sb) { row.registeredAt = 0; row.lastError = "unknown_aid"; try? store.saveStandby(row) }
+            return
+        }
         try? store.kvDelete("registered_hub")
         setState(.joining(.register))
     }
 
-    /// The resume cursor of 3.1.5: every row up to it was acked or deferred.
-    func pushCursor() -> UInt64 { store.kvInt("push_after." + (hubAID ?? "")) ?? 0 }
-    func setPushCursor(_ c: UInt64) {
-        let k = "push_after." + (hubAID ?? "")
+    /// `sub_err ts_stale`: the hub's floor for this signer is above the time signed. A push frame carries no floor, so one signed HTTP
+    /// request learns it (`HubClient.signed` raises the floor from the 401 answer); the next `sub` is signed above it.
+    func pushLearnFloor(_ standby: String? = nil) async {
+        _ = try? await pollPage(after: Int64(StrictJSON.maxSafeInteger), limit: 1, deadline: Date().addingTimeInterval(20), from: standby)
+    }
+
+    /// After `sub_ok` with `pending` 0 and a cursor above 0: true when the hub holds a row at or below the cursor that this node has
+    /// not stored, which only a hub whose database went back (a restore) can show. The channel then starts again from the head.
+    func pushStaleCursor(_ cursor: UInt64, from standby: String? = nil) async -> Bool {
+        guard cursor > 0, let page = try? await pollPage(after: 0, limit: 20, deadline: Date().addingTimeInterval(20), from: standby) else { return false }
+        let known = Set(knownRows(from: standby))
+        return page.msgs.contains { $0.id > 0 && UInt64($0.id) <= cursor && !known.contains($0.id) }
+    }
+
+    /// The resume cursor of 3.1.5 per mailbox hub: every row up to it was acked, or is stored here.
+    func pushCursor(_ standby: String? = nil) -> UInt64 { store.kvInt("push_after." + (standby ?? hubAID ?? "")) ?? 0 }
+    func setPushCursor(_ c: UInt64, standby: String? = nil) {
+        let k = "push_after." + (standby ?? hubAID ?? "")
         if c > (store.kvInt(k) ?? 0) { try? store.kvSet(k, c) }
+    }
+    func resetPushCursor(_ standby: String? = nil) {
+        store.bump("push-cursor-reset")
+        try? store.kvDelete("push_after." + (standby ?? hubAID ?? ""))
     }
 }
 
-/// Whether the push channel carries the mailbox. `close()` (leaving the foreground) clears it at once and keeps it clear until the
-/// channel starts again, whatever frames still arrive.
+/// Which mailbox hubs' push channels carry the mailbox (key "" is the home hub, otherwise a standby hub's AID). `close()` (leaving the
+/// foreground) clears every hub at once and keeps them clear until the channels start again, whatever frames still arrive.
 public final class PushLiveGate: @unchecked Sendable {
     private let lock = NSLock()
-    private var _live = false, closing = false
+    private var hubs = Set<String>()
+    private var closing = false
     public init() {}
-    public var live: Bool { lock.withLock { _live } }
-    func set(_ v: Bool) { lock.withLock { if v && closing { return }; _live = v } }
+    /// The home hub's channel carries the mailbox.
+    public var live: Bool { live("") }
+    public func live(_ key: String) -> Bool { lock.withLock { hubs.contains(key) } }
+    func set(_ v: Bool, _ key: String = "") { lock.withLock { if !v { hubs.remove(key) } else if !closing { hubs.insert(key) } } }
     func open() { lock.withLock { closing = false } }
-    func close() { lock.withLock { closing = true; _live = false } }
+    func close() { lock.withLock { closing = true; hubs.removeAll() } }
 }
 
 /// The outcome of fetching a large envelope announced without `env`.
@@ -187,8 +232,8 @@ public struct PushTiming: Sendable {
     public init() {}
 }
 
-/// One push connection to the home hub with reconnect, endpoint ladder and long-poll fallback. Started on entering the foreground,
-/// stopped on leaving it.
+/// One push connection to a mailbox hub (the home hub, or one standby hub: `standby`) with reconnect, endpoint ladder and long-poll
+/// fallback. Started on entering the foreground, stopped on leaving it.
 public actor PushClient {
     public static let userAgent = "anet/0.4.0 ANetKit"
     public static let maxHubFrame = 4 << 20
@@ -196,6 +241,8 @@ public actor PushClient {
     let node: ANetNode
     let dialer: WebSocketDialer
     let timing: PushTiming
+    /// nil: the home hub; otherwise the AID of the standby hub this client subscribes at.
+    public nonisolated let standby: String?
     public nonisolated let events: AsyncStream<PushEvent>
     private let cont: AsyncStream<PushEvent>.Continuation
     private var runner: Task<Void, Never>?
@@ -209,14 +256,19 @@ public actor PushClient {
     public private(set) var subscriptions = 0
     public private(set) var lastRefusal: String?
 
-    public init(node: ANetNode, dialer: WebSocketDialer, timing: PushTiming = PushTiming()) {
-        self.node = node; self.dialer = dialer; self.timing = timing
+    public init(node: ANetNode, dialer: WebSocketDialer, timing: PushTiming = PushTiming(), standby: String? = nil) {
+        self.node = node; self.dialer = dialer; self.timing = timing; self.standby = standby
         (events, cont) = AsyncStream<PushEvent>.makeStream(bufferingPolicy: .bufferingNewest(64))
     }
 
     public func start() {
-        guard runner == nil else { return }
         node.pushGate.open()
+        if runner != nil {
+            // A quick return to the foreground: the connection of the last stay still runs. While it is subscribed it carries the
+            // mailbox again; otherwise its next `sub_ok` says so.
+            if state == .live { node.pushGate.set(true, gateKey); cont.yield(.live) }
+            return
+        }
         backoffIndex = 0
         runner = Task { [weak self] in await self?.run() }
     }
@@ -224,25 +276,30 @@ public actor PushClient {
     /// Synchronous part of leaving the foreground: drains stop trusting the channel at once (security review F4).
     public nonisolated func markClosing() { node.pushGate.close() }
 
+    /// Stops this client. Leaving the foreground clears every hub first (`markClosing`); stopping one standby hub's client clears
+    /// only that hub.
     public func stop() async {
-        markClosing()
+        node.pushGate.set(false, gateKey)
         runner?.cancel(); runner = nil
         conn?.close(code: 1000); conn = nil
         state = .off
     }
 
+    private nonisolated var gateKey: String { standby ?? "" }
+
     // MARK: loop
 
-    enum Ended { case failedUpgrade(retryAfter: TimeInterval?), ended(retryAfter: TimeInterval?, liveFor: TimeInterval) }
+    /// `exhausted`: the URL cannot work as dialled (an upgrade answered 400 or 426): it counts as two failures at once.
+    enum Ended { case failedUpgrade(retryAfter: TimeInterval?, exhausted: Bool), ended(retryAfter: TimeInterval?, liveFor: TimeInterval) }
 
     private func run() async {
         while !Task.isCancelled {
-            let urls = await node.pushURLs()
-            guard !urls.isEmpty, await node.pushTarget() != nil else { await sleep(timing.notJoinedRecheck); continue }
+            let urls = await node.pushURLs(standby)
+            guard !urls.isEmpty, await node.pushTarget(standby) != nil else { await sleep(timing.notJoinedRecheck); continue }
             if let until = longPollUntil, Date() < until {
                 state = .longPoll
                 let began = Date()
-                let n = await node.pushLongPoll(waitMS: timing.longPollWaitMS)
+                let n = await node.pushLongPoll(waitMS: timing.longPollWaitMS, from: standby)
                 if n > 0 { cont.yield(.mail(n)) }
                 if n < 0 { await sleep(backoffDelay()) }
                 else if n == 0, Date().timeIntervalSince(began) < 1 { await sleep(1) }      // a hub that does not hold the request
@@ -253,12 +310,12 @@ public actor PushClient {
             state = .connecting
             let r = await connectOnce(url)
             if Task.isCancelled { break }
-            await node.setPushLive(false)
+            await node.setPushLive(false, standby: standby)
             cont.yield(.down)
             var minWait: TimeInterval?
             switch r {
-            case .failedUpgrade(let ra):
-                failures[url.absoluteString, default: 0] += 1
+            case .failedUpgrade(let ra, let exhausted):
+                failures[url.absoluteString, default: 0] += exhausted ? 2 : 1
                 if urls.allSatisfy({ (failures[$0.absoluteString] ?? 0) >= 2 }) {
                     // two failed upgrades in a row on every URL: long poll, WebSocket again in 10 minutes (3.1.7)
                     longPollUntil = Date().addingTimeInterval(timing.ladderRetry)
@@ -286,7 +343,7 @@ public actor PushClient {
 
     // MARK: one connection
 
-    enum Ev: Sendable { case msg(WSMessage), closed(WSError), tick, fetched(UInt64, LargeFetch), pong, pingFailed }
+    enum Ev: Sendable { case msg(WSMessage), closed(WSError), tick, fetched(UInt64, LargeFetch), pong, pingFailed, staleCursor(Bool) }
 
     private var evSink: AsyncStream<Ev>.Continuation?
     private var fetchTask: Task<Void, Never>?
@@ -296,8 +353,8 @@ public actor PushClient {
         guard !s.fetching, !s.largeQueue.isEmpty, let sink = evSink else { return }
         let id = s.largeQueue.removeFirst()
         s.fetching = true
-        let n = node
-        fetchTask = Task { let r = await n.pushFetchLarge(id); sink.yield(.fetched(id, r)) }
+        let n = node, sb = standby
+        fetchTask = Task { let r = await n.pushFetchLarge(id, from: sb); sink.yield(.fetched(id, r)) }
     }
 
     /// The state of the current connection (reset by `connectOnce`).
@@ -307,6 +364,7 @@ public actor PushClient {
         var hello: (ts: UInt64, nonce: [UInt8])?
         var liveSince: Date?
         var subRetried = false
+        var floorRetried = false
         var sawBye = false
         var byeRetry: TimeInterval?
         var lastRecv = Date()
@@ -328,13 +386,14 @@ public actor PushClient {
     private var s = Session()
 
     private func sendSub(_ c: any WebSocketConnection) async -> Bool {
-        guard let h = s.hello, let f = try? await node.pushSubFrame(nonce: h.nonce, authority: s.authority, after: s.maxSeen) else { return false }
+        guard let h = s.hello, let f = try? await node.pushSubFrame(nonce: h.nonce, authority: s.authority, after: s.maxSeen, standby: standby) else { return false }
         return (try? await c.send(f)) != nil
     }
 
+    /// The cursor stays below every row still in flight and every deferred row, so that a later connection is offered them again.
     private func advanceCursor() async {
-        let cur = s.inflight.min().map { $0 > 0 ? $0 - 1 : 0 } ?? s.maxSeen
-        await node.setPushCursor(cur)
+        let cur = s.inflight.union(s.deferred).min().map { $0 > 0 ? $0 - 1 : 0 } ?? s.maxSeen
+        await node.setPushCursor(cur, standby: standby)
     }
 
     /// Queues the ack items and sends `defer` for rows refused for now.
@@ -366,13 +425,17 @@ public actor PushClient {
     }
 
     private func connectOnce(_ url: URL) async -> Ended {
-        guard let authority = PushSub.authority(of: url) else { return .failedUpgrade(retryAfter: nil) }
+        guard let authority = PushSub.authority(of: url) else { return .failedUpgrade(retryAfter: nil, exhausted: true) }
         let headers = ["X-ANet-Wire": String(Limits.wireVersion), "User-Agent": Self.userAgent]
         let c: any WebSocketConnection
         do { c = try await dialer.connect(url: url, subprotocol: PushSub.subprotocol, headers: headers, maxMessageBytes: Self.maxHubFrame, timeout: timing.upgradeTimeout) }
-        catch let WSError.upgrade(_, ra) { return .failedUpgrade(retryAfter: ra) }
-        catch { return .failedUpgrade(retryAfter: nil) }
-        failures[url.absoluteString] = 0
+        catch let WSError.upgrade(status, ra) {
+            // reported (`lastRefusal`, counter); a 400 or 426 says this node's request cannot work there: no quick retry of that URL
+            lastRefusal = "upgrade_\(status)"
+            await node.pushUpgradeRefused(status)
+            return .failedUpgrade(retryAfter: ra, exhausted: status == 400 || status == 426)
+        }
+        catch { return .failedUpgrade(retryAfter: nil, exhausted: false) }
         conn = c
         defer { c.close(code: 1000); conn = nil }
 
@@ -389,10 +452,10 @@ public actor PushClient {
         evSink = sink
         defer { receiver.cancel(); ticker.cancel(); helpers.forEach { $0.cancel() }; fetchTask?.cancel(); fetchTask = nil; evSink = nil; sink.finish() }
 
-        guard let (aid, pinned) = await node.pushTarget() else { return .ended(retryAfter: nil, liveFor: 0) }
+        guard let (aid, pinned) = await node.pushTarget(standby) else { return .ended(retryAfter: nil, liveFor: 0) }
         s = Session()
         s.aid = aid; s.pinned = pinned; s.authority = authority
-        s.maxSeen = await node.pushCursor()
+        s.maxSeen = await node.pushCursor(standby)
 
         for await ev in stream {
             if Task.isCancelled { break }
@@ -410,10 +473,12 @@ public actor PushClient {
                 }
                 if !s.deferred.isEmpty, now.timeIntervalSince(s.lastRedo) >= timing.redoEvery, let low = s.deferred.min() {
                     s.lastRedo = now
-                    s.deferred.removeAll()           // re-offered rows come back as mail and are decided again
+                    // re-offered rows come back as mail and are decided again; until then they hold the cursor as rows in flight
+                    s.inflight.formUnion(s.deferred)
+                    s.deferred.removeAll()
                     _ = try? await c.send(PushNodeFrame.redo(aid: aid, after: low > 0 ? low - 1 : 0))
                 }
-                if s.liveSince != nil, now.timeIntervalSince(s.lastNoticeCheck) >= timing.noticeCheckEvery {
+                if standby == nil, s.liveSince != nil, now.timeIntervalSince(s.lastNoticeCheck) >= timing.noticeCheckEvery {
                     s.lastNoticeCheck = now
                     if (await node.noticeAge() ?? .max) > timing.noticeMaxAgeMS { _ = try? await c.send(PushNodeFrame.noticeReq(aid: aid)) }
                 }
@@ -421,6 +486,12 @@ public actor PushClient {
                 s.lastRecv = Date(); s.pinging = false
             case .pingFailed:
                 c.close(code: 4408); return .ended(retryAfter: nil, liveFor: s.liveFor)
+            case .staleCursor(let stale):
+                guard stale else { continue }
+                // the hub's ids went back (a restored database): offer everything again from the head
+                await node.resetPushCursor(standby)
+                s.maxSeen = 0; s.inflight.removeAll(); s.deferred.removeAll(); s.lastRedo = Date()
+                guard (try? await c.send(PushNodeFrame.redo(aid: aid, after: 0))) != nil else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
             case .closed:
                 // a 4503 without a preceding bye is a bye without retry_after (rev 5): the backoff applies either way
                 return .ended(retryAfter: s.sawBye ? s.byeRetry : nil, liveFor: s.liveFor)
@@ -428,7 +499,7 @@ public actor PushClient {
                 s.fetching = false
                 switch result {
                 case .row(let m):
-                    let r = await node.pushAccept([m])
+                    let r = await node.pushAccept([m], from: standby)
                     guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                     cont.yield(.mail(1))
                 case .gone:
@@ -448,37 +519,50 @@ public actor PushClient {
                 catch WSFrame.Failure.tooLarge { c.close(code: 1009); return .ended(retryAfter: nil, liveFor: s.liveFor) }
                 catch { c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor) }
                 if s.hello == nil {
-                    guard case .hello(let hub, let nonce, let ts, _, _, _) = f else { c.close(code: 4400); return .ended(retryAfter: nil, liveFor: 0) }
-                    guard hub == pinned else {
+                    guard case .hello(let hub, let nonce, let ts, _, _, let rosterSeq) = f else { c.close(code: 4400); return .ended(retryAfter: nil, liveFor: 0) }
+                    guard StrictJSON.same(hub, pinned) else {
                         // SR-1: never sign for a hub this node did not pin
                         await node.pushHelloMismatch()
                         c.close(code: 4400)
-                        return .failedUpgrade(retryAfter: nil)          // counts on the endpoint ladder
+                        return .failedUpgrade(retryAfter: nil, exhausted: false)      // counts on the endpoint ladder
                     }
+                    failures[url.absoluteString] = 0        // the URL works: it reached the pinned hub
                     s.hello = (ts, nonce)
+                    await node.pushRosterSeq(rosterSeq)
                     guard await sendSub(c) else { return .ended(retryAfter: nil, liveFor: 0) }
                     continue
                 }
                 switch f {
                 case .hello:
                     c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor)
-                case .subOK(let a, _, let notice, _):
+                case .subOK(let a, let pending, let notice, _):
                     guard a == aid else { c.close(code: 4400); return .ended(retryAfter: nil, liveFor: s.liveFor) }
                     s.liveSince = s.liveSince ?? Date(); subscriptions += 1
                     state = .live
-                    await node.setPushLive(true)
-                    if let n = notice { await node.pushNotice(n) }
+                    await node.setPushLive(true, standby: standby)
+                    if let n = notice { await node.pushNotice(n, standby: standby) }
                     cont.yield(.live)
                     // rows the drain decided but has not acked yet go out on this connection
-                    let r = await node.pushAccept([])
+                    let r = await node.pushAccept([], from: standby)
                     guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
+                    if pending == 0, s.maxSeen > 0 {
+                        let n = node, sb = standby, cur = s.maxSeen
+                        helpers.append(Task { sink.yield(.staleCursor(await n.pushStaleCursor(cur, from: sb))) })
+                    }
                 case .subErr(let a, let reason, let ra):
                     guard a == aid else { continue }
                     lastRefusal = reason
                     let wasSubscribed = s.liveSince != nil
-                    await node.setPushLive(false)
+                    await node.setPushLive(false, standby: standby)
                     let retry = ra.map { TimeInterval($0) }
-                    if reason == "unknown_aid" { await node.pushLostRegistration(); return .ended(retryAfter: retry, liveFor: s.liveFor) }
+                    if reason == "unknown_aid" { await node.pushLostRegistration(standby); return .ended(retryAfter: retry, liveFor: s.liveFor) }
+                    if reason == "ts_stale", !s.floorRetried {
+                        // a push frame carries no floor: learn it with one signed HTTP request, then sign once more above it
+                        s.floorRetried = true
+                        await node.pushLearnFloor(standby)
+                        guard await sendSub(c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
+                        continue
+                    }
                     if reason == "unauthorized", let h = s.hello, await node.pushClockSkew(helloTS: h.ts) {
                         return .ended(retryAfter: max(retry ?? 0, 60), liveFor: s.liveFor)    // a clock error: do not retry faster
                     }
@@ -501,18 +585,18 @@ public actor PushClient {
                     }
                     startNextFetch()
                     if !inline.isEmpty {
-                        let r = await node.pushAccept(inline)
+                        let r = await node.pushAccept(inline, from: standby)
                         guard await take(r, c) else { return .ended(retryAfter: nil, liveFor: s.liveFor) }
                         cont.yield(.mail(inline.count))
                     }
                 case .acked(let a, let ref, _, _):
                     guard a == aid, let ids = s.refs.removeValue(forKey: ref) else { continue }
-                    await node.pushAcked(ids)
+                    await node.pushAcked(ids, from: standby)
                     s.ackOut.subtract(ids); s.inflight.subtract(ids)
                     await advanceCursor()
                     cont.yield(.mail(0))
                 case .notice(let a, let notice, _):
-                    if a == aid, let n = notice { await node.pushNotice(n) }
+                    if a == aid, let n = notice { await node.pushNotice(n, standby: standby) }
                 case .moved(let a):
                     guard a == aid else { continue }
                     return .ended(retryAfter: nil, liveFor: s.liveFor)

@@ -9,9 +9,16 @@ public struct NodeConfig: Sendable {
     public var clock: NodeClock
     public var random: RandomSource
     public var deviceName: String
+    /// The federation public keys a first roster may be signed by (connectivity v2 3.4.2; at most two). Empty until the owner hands
+    /// the federation key over, as in the hub (`internal/fedkeys`): without one the node holds no roster and registers no standby.
+    public var federationKeys: [[UInt8]]
+    /// Roster hubs asked for `/v4/hubs` besides the mailbox hubs (3.4.5).
+    public var rosterSeeds: [URL]
     public init(directory: URL, keystore: Keystore, transport: HubTransport = URLSessionHubTransport(), clock: NodeClock = SystemNodeClock(),
-                random: RandomSource = SystemRandom(), deviceName: String = "ANet Hi") {
+                random: RandomSource = SystemRandom(), deviceName: String = "ANet Hi", federationKeys: [[UInt8]] = ANetNode.compiledFederationKeys,
+                rosterSeeds: [URL] = []) {
         self.directory = directory; self.keystore = keystore; self.transport = transport; self.clock = clock; self.random = random; self.deviceName = deviceName
+        self.federationKeys = Array(federationKeys.filter { $0.count == 32 }.prefix(2)); self.rosterSeeds = rosterSeeds
     }
 }
 
@@ -26,6 +33,13 @@ public actor ANetNode {
     let random: RandomSource
     let transport: HubTransport
     let deviceName: String
+    let federationKeys: [[UInt8]]
+    let rosterSeeds: [URL]
+    /// The federation keys compiled into this build (none yet, 3.4.2).
+    public static let compiledFederationKeys: [[UInt8]] = []
+    /// Clients of the standby hubs, pinned to their roster AIDs.
+    var standbyClients: [String: HubClient] = [:]
+    var standbyTiming = StandbyTiming()
 
     var hub: HubClient?
     var hubURL: URL?
@@ -61,6 +75,7 @@ public actor ANetNode {
         ident = NodeIdentity(keystore: config.keystore, store: store, random: config.random)
         ring = KeyRing(keystore: config.keystore, random: config.random)
         clock = config.clock; random = config.random; transport = config.transport; deviceName = config.deviceName
+        federationKeys = config.federationKeys; rosterSeeds = config.rosterSeeds
         (events, eventCont) = AsyncStream<NodeEvent>.makeStream(bufferingPolicy: .unbounded)
         (statusUpdates, statusCont) = AsyncStream<NodeSnapshot>.makeStream(bufferingPolicy: .bufferingNewest(1))
         // restore the persisted hub configuration
@@ -129,9 +144,13 @@ public actor ANetNode {
 
     /// Keeps identity and keys; clears hub pin, notice, cursor (spec 1.4).
     public func forgetHub() throws {
-        for k in ["hub_url", "hub_aid", "hub_kel", "notice", "notice_at", "registered_hub", "dir_max_bits", "keys_published_at", "keys_valid_through", "own_keyset", "pending_rot"] { try store.kvDelete(k) }
+        for k in ["hub_url", "hub_aid", "hub_kel", "notice", "notice_at", "registered_hub", "dir_max_bits", "keys_published_at", "keys_valid_through", "own_keyset",
+                  "own_keyset_prev", "own_keyset_seq", "pending_rot"] { try store.kvDelete(k) }
         try store.kvDelete(prefix: "ts_floor.")
-        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; dirMaxBits = 0
+        try store.kvDelete(prefix: "push_after.")
+        // the standby rows were vouched for by the old home's notices; the hubs drop them when they go stale
+        try store.db.exec("DELETE FROM standby")
+        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; dirMaxBits = 0; standbyClients = [:]
         setState(.notSetUp)
     }
 
@@ -139,7 +158,7 @@ public actor ANetNode {
     public func resetIdentity() throws {
         try ident.wipeKeys()
         try store.wipeAll()
-        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; ringCache = [:]
+        hubURL = nil; hubAID = nil; hubKEL = []; hub = nil; ringCache = [:]; standbyClients = [:]
         setState(.notSetUp)
     }
 

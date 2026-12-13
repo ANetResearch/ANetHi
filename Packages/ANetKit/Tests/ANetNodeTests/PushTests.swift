@@ -145,7 +145,7 @@ import Testing
 
     @Test func failedUpgradesOnEveryURLFallBackToLongPoll() async throws {
         let r = try await Self.rig()
-        await r.push.set(upgradeFailures: 100, status: 400)                  // a 400 at upgrade counts as a failed URL (rev 5)
+        await r.push.set(upgradeFailures: 100, status: 503)                  // a refused upgrade counts as a failed URL (rev 5)
         let pc = PushClient(node: r.b.node, dialer: r.push, timing: Self.fast)
         await pc.start()
         #expect(await Self.until { await pc.state == .longPoll })
@@ -239,7 +239,8 @@ import Testing
         }
         let homes = await r.hub.homeHeaders
         #expect(homes.count >= 3 && homes[0] == nil && homes[1] == standby && homes[2] == nil, "\(homes)")
-        #expect(try st.db.scalar("SELECT COUNT(*) FROM outbox_ver WHERE via_hub=?", [.text(standby)]) == 1)
+        #expect(try st.db.scalar("SELECT COUNT(*) FROM outbox_ver") == 3)                    // one version per attempt
+        #expect(try st.db.scalar("SELECT COUNT(*) FROM outbox_ver WHERE via_hub IS NOT NULL") == 0) // the hub asked queued it itself
     }
 
     @Test func peercredFromAnUnlistedSenderIsRefusedAsAStrangersMessage() async throws {
@@ -283,7 +284,7 @@ import Testing
         #expect(try r.a.node.store.db.query("SELECT state FROM outbox WHERE ix='pc-ix'").first?.text(0) == "delivered")
     }
 
-    @Test func schemaOneMigratesToTwo() async throws {
+    @Test func schemaOneMigratesToThree() async throws {
         let dir = tempDir("schema")
         let url = dir.appendingPathComponent("node.sqlite")
         do {
@@ -293,7 +294,9 @@ import Testing
             try db.exec("INSERT INTO outbox(ix,to_aid,mid,kind,envelope,ack_key,state,created_at,sealed_at) VALUES('i','t',X'01','k',X'',X'','pending',1,0)")
         }
         let st = try NodeStore(url: url)
-        #expect(try st.db.scalar("PRAGMA user_version") == 2)
+        #expect(try st.db.scalar("PRAGMA user_version") == 3)
+        #expect(try st.db.scalar("SELECT COUNT(*) FROM standby") == 0)
+        #expect(try st.db.query("SELECT src, src_id FROM inbox").isEmpty)
         #expect(try st.db.scalar("SELECT home_rr FROM outbox WHERE ix='i'") == 0)
         #expect(try st.db.scalar("SELECT COUNT(*) FROM peer_grant") == 0)
     }

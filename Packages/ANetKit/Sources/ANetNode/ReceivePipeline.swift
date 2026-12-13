@@ -75,9 +75,15 @@ extension ANetNode {
         do { let m = try KEL.merge(stored: peer?.kel ?? [], incoming: opened.kel, now: nowMS); merged = m.use; replaceKEL = m.replace }
         catch let w as WireError { return refuse(w.reason == "kel-from-future" ? NoteReason.keyState : NoteReason.badRequest, w.reason) }
         catch { return refuse(NoteReason.badRequest, "kel") }
-        // 6.5: the witness notice of the carried KEL
+        // 6.5: the witness notice of the carried KEL, under the pinned KEL of this node's hub or the verified KEL of another roster hub
+        // (held from its hub record, connectivity v2 3.4.3)
         let hk = hubKEL, haid = hubAID
-        do { try Envelope.checkNotice(inner, kel: opened.kel, hubKELs: { $0 == haid ? hk : nil }, arrival: arrival) }
+        let rosterKEL: (String) -> [SignedEvent]? = { [self] aid in
+            guard heldRoster()?.hub(aid) != nil else { return nil }
+            let k = heldHubKEL(aid)
+            return k.isEmpty ? nil : k
+        }
+        do { try Envelope.checkNotice(inner, kel: opened.kel, hubKELs: { $0 == haid ? hk : rosterKEL($0) }, arrival: arrival) }
         catch let w as WireError {
             if w.reason == "witness-unknown" { return later(w.reason) }
             return refuse(w.reason.hasPrefix("witness-") ? NoteReason.keyState : NoteReason.badRequest, w.reason)

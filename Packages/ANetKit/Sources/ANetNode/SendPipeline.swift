@@ -126,9 +126,12 @@ extension ANetNode {
             let t = now
             if (200..<300).contains(resp.status) {
                 let rid = (resp.json?["rid"] as? String).flatMap { B64URL.decodeStrict($0, count: 16) }
+                // `via_hub` of the answer names the hub that queued the envelope when it is not the one asked (connectivity v2 2.2.3):
+                // status and watch requests for this version name it. A hub named in X-ANet-Home that queued locally sends none.
+                let via = (resp.json?["via_hub"] as? String).flatMap { AID.isValid($0) && $0 != hubAID ? $0 : nil }
                 try store.db.transaction {
                     try store.db.exec("UPDATE outbox SET state='sent', rid=?, attempts=attempts+1, last_error=NULL WHERE id=?", [.opt(rid), .int(row.id)])
-                    try store.db.exec("UPDATE outbox_ver SET rid=? WHERE id=(SELECT MAX(id) FROM outbox_ver WHERE outbox_id=?)", [.opt(rid), .int(row.id)])
+                    try store.db.exec("UPDATE outbox_ver SET rid=?, via_hub=? WHERE id=(SELECT MAX(id) FROM outbox_ver WHERE outbox_id=?)", [.opt(rid), .opt(via), .int(row.id)])
                 }
                 if let (tid, hello) = taskEvent(for: row), !hello { emit(.delivery(taskID: tid, .handedToHub)) }
                 return
@@ -179,7 +182,7 @@ extension ANetNode {
                                       [.u(t + max(30_000, Self.backoff(row.attempts + 1))), .text(code), .int(row.id)])
                     let hint = failoverHint(row.id, to: row.to)
                     if let key = (try store.db.query("SELECT ack_key FROM outbox WHERE id=?", [.int(row.id)])).first?.blob(0) {
-                        try store.db.exec("INSERT INTO outbox_ver(outbox_id, ack_key, via_hub) VALUES(?,?,?)", [.int(row.id), .blob(key), .opt(hint)])
+                        try store.db.exec("INSERT INTO outbox_ver(outbox_id, ack_key) VALUES(?,?)", [.int(row.id), .blob(key)])
                     }
                     return hint
                 }
