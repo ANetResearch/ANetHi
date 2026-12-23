@@ -58,6 +58,8 @@ final class HarnessLifecycle {
         case .background: PlaceTracker.shared.raise(.sceneBackground(continuedTaskActive: continued.isActive))
         default: break
         }
+        // ANet Inbox contract 1.3: presence and the waiting reads of the task on screen follow the foreground.
+        if p == .active { InboxWiring.center?.setForeground(true) } else if p == .background { InboxWiring.center?.setForeground(false) }
         LocalAgent.shared.scenePhaseChanged(active: p == .active)         // 本机 agent 不依赖 harness.enabled
         guard launched, let h = ensureHost() else { return }
         switch p {

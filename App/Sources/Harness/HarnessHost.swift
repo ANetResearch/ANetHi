@@ -241,7 +241,12 @@ nonisolated final class HarnessHost: @unchecked Sendable {
             attachModel(parts: parts, runtime: rt)
             joinDefaultHubIfNeeded(parts: parts)       // first launch: node on by default, join the default hub in the background
         }
-        if let client = inboxClient { InboxWiring.attach(client: client, hub: hub) }
+        if let client = inboxClient {
+            InboxWiring.attach(client: client, hub: hub)
+            // Contract 1.3: the scene phase reaches the center only on changes, so it starts from the app's state (launching counts as
+            // in front; a background launch does not).
+            InboxWiring.center?.setForeground(UIApplication.shared.applicationState != .background)
+        }
         Task { await mirror.attach(hub) }
     }
 

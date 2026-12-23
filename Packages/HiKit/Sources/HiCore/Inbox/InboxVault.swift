@@ -5,7 +5,8 @@ import Foundation
 // show them; these tables hold what those rows cannot: the paired Inboxes and their cursors, every request with its form, and each task's
 // conversation (agent texts, the owner's texts, milestones, results, requests and answers). Contract 1.2 adds the sessions of an Inbox
 // with their turns, and a cache of the compact transcript pages and tool entries the owner opened (30 days by fetch time; purged when the
-// Inbox reports `transcript_off`).
+// Inbox reports `transcript_off`). Contract 1.3 adds the cursors of the list, of each session and of each cached transcript, what this
+// phone last declared to each Inbox, and a row per task for its subtask fields and for a task started from this phone.
 
 /// A paired Inbox.
 public struct InboxPeer: Codable, Sendable, Hashable, Identifiable {
@@ -19,12 +20,21 @@ public struct InboxPeer: Codable, Sendable, Hashable, Identifiable {
     public var syncedAt: Date?
     /// The last failure of a call to it, for the status line (a reason code, never content).
     public var lastError: String?
+    /// What this phone last declared to it and the Inbox took (`InboxWire.declaration`); nil for a pairing older than contract 1.3,
+    /// which declared 1.2. `"refused "` and the declaration: the Inbox refused it, and it is not asked again for this declaration.
+    public var declared: String?
+    /// Contract 1.3 (feature `live`): the cursor of the list of sessions (`sessions`).
+    public var listCursor: InboxCursor?
     public var id: String { aid }
     /// The short key used in local identifiers.
     public var key: String { InboxIDs.key(aid) }
-    public init(aid: String, name: String, info: InboxInfo? = nil, cursor: Int64 = 0, pairedAt: Date, syncedAt: Date? = nil, lastError: String? = nil) {
+    public init(aid: String, name: String, info: InboxInfo? = nil, cursor: Int64 = 0, pairedAt: Date, syncedAt: Date? = nil, lastError: String? = nil,
+                declared: String? = nil, listCursor: InboxCursor? = nil) {
         self.aid = aid; self.name = name; self.info = info; self.cursor = cursor; self.pairedAt = pairedAt; self.syncedAt = syncedAt; self.lastError = lastError
+        self.declared = declared; self.listCursor = listCursor
     }
+    /// The features in effect with this Inbox (`InboxWire.featuresInEffect`).
+    public var features: Set<String> { InboxWire.featuresInEffect(info, declared: declared) }
     /// Whether the Inbox takes the owner's texts to a task and copies them (feature `task`).
     public var takesTaskTexts: Bool { info?.features?.contains("task") ?? true }
 }
@@ -94,6 +104,7 @@ public final class InboxVault: @unchecked Sendable {
     CREATE TABLE IF NOT EXISTS inbox_transcript(session TEXT NOT NULL, seq INTEGER NOT NULL, fetched REAL NOT NULL, json TEXT NOT NULL, PRIMARY KEY(session, seq));
     CREATE TABLE IF NOT EXISTS inbox_transcript_state(session TEXT PRIMARY KEY, fetched REAL NOT NULL, json TEXT NOT NULL);
     CREATE TABLE IF NOT EXISTS inbox_entries(session TEXT NOT NULL, seq INTEGER NOT NULL, fetched REAL NOT NULL, json TEXT NOT NULL, PRIMARY KEY(session, seq));
+    CREATE TABLE IF NOT EXISTS inbox_task_meta(task_ref TEXT PRIMARY KEY, at REAL NOT NULL, json TEXT NOT NULL);
     """
 
     // MARK: peers
@@ -124,6 +135,7 @@ public final class InboxVault: @unchecked Sendable {
             try vault.run("DELETE FROM inbox_transcript WHERE session LIKE ?", [.text(sessions)])
             try vault.run("DELETE FROM inbox_transcript_state WHERE session LIKE ?", [.text(sessions)])
             try vault.run("DELETE FROM inbox_entries WHERE session LIKE ?", [.text(sessions)])
+            try vault.run("DELETE FROM inbox_task_meta WHERE task_ref LIKE ?", [.text(InboxRefs.taskPrefix(key) + "%")])
         }
     }
 
@@ -250,6 +262,23 @@ public final class InboxVault: @unchecked Sendable {
             try vault.run("DELETE FROM inbox_entries WHERE session LIKE ?", [.text(pattern)])
         }
     }
+    /// Removes cached transcript entries (the Inbox reported them removed, contract 1.3) with their tool entries.
+    public func removeEntries(_ seqs: [Int64], session ref: String) throws {
+        guard !seqs.isEmpty else { return }
+        try vault.transaction {
+            for q in seqs {
+                try vault.run("DELETE FROM inbox_transcript WHERE session=? AND seq=?", [.text(ref), .int(q)])
+                try vault.run("DELETE FROM inbox_entries WHERE session=? AND seq=?", [.text(ref), .int(q)])
+            }
+        }
+    }
+    /// Removes cached tool entries whose transcript entry changed in place (contract 1.3): opened again, they are fetched again.
+    public func removeDetails(_ seqs: [Int64], session ref: String) throws {
+        guard !seqs.isEmpty else { return }
+        try vault.transaction {
+            for q in seqs { try vault.run("DELETE FROM inbox_entries WHERE session=? AND seq=?", [.text(ref), .int(q)]) }
+        }
+    }
     /// How many transcript entries and tool entries are cached (tests and the debug summary).
     public func cachedTranscriptCount() -> Int {
         let a = (try? vault.read("SELECT COUNT(*) FROM inbox_transcript", []) { Int($0.int(0)) })?.first ?? 0
@@ -273,8 +302,51 @@ public final class InboxVault: @unchecked Sendable {
             try vault.run("DELETE FROM inbox_transcript WHERE fetched < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_transcript_state WHERE fetched < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_entries WHERE fetched < ?", [.real(cut)])
+            try vault.run("DELETE FROM inbox_task_meta WHERE at < ?", [.real(cut)])
         }
     }
+
+    // MARK: tasks (contract 1.3)
+
+    /// What the phone keeps of a task beyond its `TaskRecord`: its subtask fields and, for a task started here, its start.
+    public func taskMeta(_ taskRef: String) -> InboxTaskMeta? {
+        (try? vault.read("SELECT json FROM inbox_task_meta WHERE task_ref=?", [.text(taskRef)]) { Vault.unjson($0.text(0), as: InboxTaskMeta.self) })?.first
+    }
+    public func put(_ m: InboxTaskMeta, taskRef: String, at: Date) throws {
+        try vault.write("INSERT OR REPLACE INTO inbox_task_meta(task_ref, at, json) VALUES(?,?,?)", [.text(taskRef), .real(at.timeIntervalSince1970), .text(Vault.json(m))])
+    }
+    /// Forgets a task that never reached its computer (a start without an answer): its row, its conversation and what is kept of it.
+    public func forgetTask(_ taskRef: String) throws {
+        try vault.transaction {
+            try vault.run("DELETE FROM tasks WHERE id=?", [.text(taskRef)])
+            try vault.run("DELETE FROM inbox_log WHERE task_ref=?", [.text(taskRef)])
+            try vault.run("DELETE FROM inbox_task_meta WHERE task_ref=?", [.text(taskRef)])
+        }
+    }
+}
+
+/// What the phone keeps of an Inbox task beyond its `TaskRecord` (contract 1.3). Subtask fields from the task object of its messages:
+/// the parent task when it is on the same Inbox, the global reference of the task's session (`<computer AID>/<session key>`) and the
+/// parent's title. For a task started from this phone (`task.op` `new`): the project and role it named, whether the computer took it,
+/// and why it refused (a reason code; `InboxStartRefusal(code:)` gives the owner's terms).
+public struct InboxTaskMeta: Codable, Sendable, Hashable {
+    public var parent: String?
+    public var ref: String?
+    public var parentTitle: String?
+    public var project: String?
+    public var role: String?
+    public var startedHere: Bool
+    public var accepted: Bool
+    public var refusal: String?
+    public init(parent: String? = nil, ref: String? = nil, parentTitle: String? = nil, project: String? = nil, role: String? = nil, startedHere: Bool = false,
+                accepted: Bool = false, refusal: String? = nil) {
+        self.parent = parent; self.ref = ref; self.parentTitle = parentTitle; self.project = project; self.role = role; self.startedHere = startedHere
+        self.accepted = accepted; self.refusal = refusal
+    }
+    /// A subtask of another task (rule M6: shown inside its parent).
+    public var isSubtask: Bool { parent != nil || parentTitle != nil }
+    /// Started here and not yet taken or refused by the computer: "Sending…".
+    public var isSending: Bool { startedHere && !accepted && refusal == nil }
 }
 
 /// A session of an Inbox as the phone keeps it (contract 1.2): the Inbox's description, refreshed by `sessions` and `session` and moved
@@ -290,8 +362,10 @@ public struct InboxSession: Codable, Sendable, Hashable, Identifiable {
     public var moreTurns: Bool
     /// When the Inbox last described it (`sessions` or `session`); nil while it is known from messages only.
     public var fetchedAt: Date?
-    public init(id: String, inbox: String, info: InboxSessionInfo, moreTurns: Bool = false, fetchedAt: Date? = nil) {
-        self.id = id; self.inbox = inbox; self.info = info; self.moreTurns = moreTurns; self.fetchedAt = fetchedAt
+    /// Contract 1.3 (feature `live`): the session's cursor from the last `session` answer.
+    public var cursor: InboxCursor?
+    public init(id: String, inbox: String, info: InboxSessionInfo, moreTurns: Bool = false, fetchedAt: Date? = nil, cursor: InboxCursor? = nil) {
+        self.id = id; self.inbox = inbox; self.info = info; self.moreTurns = moreTurns; self.fetchedAt = fetchedAt; self.cursor = cursor
     }
     public var sid: String { info.id }
     public var state: State { State(rawValue: info.state) ?? .idle }
@@ -303,6 +377,11 @@ public struct InboxSession: Codable, Sendable, Hashable, Identifiable {
     /// Whether this phone may open the compact transcript now.
     public var transcriptAllowed: Bool { info.transcript ?? false }
     public var resumable: Bool { info.resumable ?? false }
+    /// Contract 1.3 (feature `subtasks`): a subtask of another session, and the subtasks of this one.
+    public var isSubtask: Bool { info.isSubtask }
+    public var children: InboxChildren? { info.children }
+    /// The local id of the parent session, when it is a session of the same Inbox.
+    public var parentRef: String? { info.parent.flatMap { InboxMapping.nonEmpty($0) }.map { InboxRefs.session(InboxIDs.key(inbox), $0) } }
 }
 
 /// One turn of a session: the local task id (`inbt_<key>_<task id>`), its session and what the Inbox said of it. A turn received with
@@ -330,8 +409,10 @@ public struct InboxTranscriptState: Codable, Sendable, Hashable {
     public var moreOlder: Bool
     public var fetchedAt: Date
     public var gone: Bool
-    public init(first: Int64? = nil, last: Int64? = nil, moreOlder: Bool = false, fetchedAt: Date, gone: Bool = false) {
-        self.first = first; self.last = last; self.moreOlder = moreOlder; self.fetchedAt = fetchedAt; self.gone = gone
+    /// Contract 1.3 (feature `live`): the transcript's cursor; the changes after it are what the cache lacks.
+    public var cursor: InboxCursor?
+    public init(first: Int64? = nil, last: Int64? = nil, moreOlder: Bool = false, fetchedAt: Date, gone: Bool = false, cursor: InboxCursor? = nil) {
+        self.first = first; self.last = last; self.moreOlder = moreOlder; self.fetchedAt = fetchedAt; self.gone = gone; self.cursor = cursor
     }
 }
 

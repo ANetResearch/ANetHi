@@ -31,6 +31,13 @@ public final class InboxCenter: InboxDeciding {
     /// Told when the first Inbox is paired or adopted and when the last one is removed (the app's push registration follows it).
     @ObservationIgnored public var onPairedChange: ((Bool) -> Void)?
     @ObservationIgnored private var wasPaired: Bool?
+    /// Contract 1.3: the device group of each Inbox as last fetched (`devices(inbox:)`), for the ANet tab.
+    public private(set) var deviceLists: [String: [InboxDeviceInfo]] = [:]
+    /// Whether the app is in the foreground (`reportPresence`), and what it shows (a local task or session id; nil for an overview).
+    @ObservationIgnored public private(set) var visible = false
+    @ObservationIgnored public private(set) var focus: String?
+    @ObservationIgnored private var watchGeneration = 0
+    @ObservationIgnored private var presenceGeneration = 0
 
     public init(client: InboxANetClient, clock: @escaping @Sendable () -> Date = { Date() }) {
         self.client = client; self.clock = clock
@@ -203,6 +210,78 @@ public final class InboxCenter: InboxDeciding {
         reload()
         return o
     }
-    /// The conversation of `ref` is on screen (nil: it left).
-    public func watch(_ ref: String?) async { await client.watch(ref) }
+    /// The conversation of `ref` is on screen (nil: it left). Kept for the screens of 1.2; it forwards to `watchLive`.
+    public func watch(_ ref: String?) async { await prepareWatch(ref.map(InboxSessionRef.init))() }
+
+    // MARK: Contract 1.3
+
+    /// The features in effect with Inbox `inbox` (its AID): `live`, `presence`, `subtasks`, `start` and those of 1.2. Controls gated
+    /// on a feature (ia-spec 0.2) appear only when it is in the set.
+    public func features(of inbox: String) -> Set<String> {
+        guard let p = peers.first(where: { $0.aid == inbox }) else { return [] }
+        return p.features
+    }
+
+    /// The projects a task may be started in on the computer of `inbox` (ANet Tasks first, then the most recently opened); empty when
+    /// it does not offer them (no `start`, or no answer): the computer is then offered without projects.
+    public func projects(inbox: String) async -> [InboxProject] { await client.projects(inbox: inbox)?.projects ?? [] }
+
+    /// The projects and the agent roles of that computer, and the application that runs new tasks there; nil as for `projects`.
+    public func projectsAndRoles(inbox: String) async -> InboxProjectsReply? { await client.projects(inbox: inbox) }
+
+    /// Starts a task on the computer of `inbox` (`task.op` `new`). `started` gives the local task id to open; `refused` the reason
+    /// (`InboxStartRefusal(code:)`; `not_supported`: use the path without a project); `unavailable`: nothing was listed.
+    public func startTask(inbox: String, text: String, project: String?, role: String? = nil) async -> InboxStartOutcome {
+        let o = await client.startTask(inbox: inbox, text: text, project: project, role: role)
+        reload()
+        return o
+    }
+
+    /// What is kept of an Inbox task beyond its row: its subtask fields, and for a task started here its project, whether the computer
+    /// took it ("Sending…" until then) and why it refused.
+    public func taskMeta(_ taskRef: String) -> InboxTaskMeta? { store.taskMeta(taskRef) }
+
+    /// The session to follow for a task on screen: the session itself (`inbs_…`), or the session of a turn (`inbt_…`).
+    public func liveRef(for id: String) -> InboxSessionRef? {
+        if InboxRefs.isInbox(session: id) { return InboxSessionRef(id) }
+        return session(forTask: id).map { InboxSessionRef($0.id) }
+    }
+
+    /// The task of session `ref` is on screen (nil: it left). While the app is in the foreground the session is followed with waiting
+    /// reads when its computer has `live`, else with today's refresh; what is on screen becomes the focus of presence.
+    public func watchLive(_ ref: InboxSessionRef?) {
+        let call = prepareWatch(ref)
+        Task { await call() }
+    }
+
+    /// The owner sees the app (`visible`, in the foreground) or not, showing `focus` (a local task or session id; nil for an overview).
+    /// Presence is reported when this changes and every 60 s while visible; waiting reads run only while visible.
+    public func reportPresence(visible: Bool, focus: String?) {
+        self.visible = visible
+        self.focus = focus
+        presenceGeneration += 1
+        let g = presenceGeneration, c = client
+        Task { await c.setPresence(visible: visible, focus: focus, generation: g) }
+    }
+
+    /// The app entered or left the foreground; what is shown stays the focus.
+    public func setForeground(_ visible: Bool) { reportPresence(visible: visible, focus: focus) }
+
+    /// The call that tells the client what is on screen, in order (the generations let a late call be ignored).
+    private func prepareWatch(_ ref: InboxSessionRef?) -> @Sendable () async -> Void {
+        watchGeneration += 1
+        presenceGeneration += 1
+        let g = watchGeneration, pg = presenceGeneration, v = visible, c = client
+        let id = ref?.id
+        focus = id
+        return { await c.watchLive(id, generation: g); await c.setPresence(visible: v, focus: id, generation: pg) }
+    }
+
+    /// The device group of Inbox `inbox` (query `devices`), this phone marked; kept in `deviceLists`.
+    @discardableResult
+    public func devices(inbox: String) async -> [InboxDeviceInfo] {
+        let list = await client.devices(inbox: inbox)
+        if !list.isEmpty || deviceLists[inbox] == nil { deviceLists[inbox] = list }
+        return list
+    }
 }

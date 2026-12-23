@@ -1,21 +1,26 @@
 import CryptoKit
 import Foundation
 
-// ANet Inbox contract 1.2, the subset a phone that pulls (feature `pull`) reads and writes. The phone is never called: it fetches what
+// ANet Inbox contract 1.3, the subset a phone that pulls (feature `pull`) reads and writes. The phone is never called: it fetches what
 // the Inbox queued for it with `inbox.query/1` op `sync`, and sends answers, its own messages and task operations with `message.send/1`.
 // Field names and meanings follow the Inbox's published contract (`contract/contract.go`, docs `topics/contract.rst`) and the design of
 // 1.2 (sessions, prompts, compact transcripts, resume; additive to 1.1). Receivers ignore fields they do not know; the enumerations
 // (`task.app`, `status.ev`, `ask.form`, `answer.via`, `session.state`, `entry.role`) are read as plain strings.
+// Contract 1.3 adds cursors and waiting reads (`live`), presence, subtasks and starting work in a project (`start`); the types of 1.3
+// that have no counterpart in 1.2 are in `InboxWire13.swift`. Each part of 1.3 is used only with an Inbox that reported its feature.
 
 public enum InboxWire {
-    public static let contract = "1.2"
+    public static let contract = "1.3"
     public static let capMessage = "message.send/1"
     public static let capPair = "inbox.pair/1"
     public static let capQuery = "inbox.query/1"
     /// What this phone declares: it shows requests, results and progress, reads the task object, answers questions and multi-selects,
     /// and fetches its messages; contract 1.2 adds Claude Code sessions with their turns (`session`), the compact transcript and its tool
-    /// entries (`transcript`), and texts that continue an ended session (`resume`). No `read`, `context` or `voice`.
-    public static let phoneFeatures = ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume"]
+    /// entries (`transcript`), and texts that continue an ended session (`resume`). No `read`, `context` or `voice`. Contract 1.3 adds
+    /// cursors and waiting reads (`live`), the presence query (`presence`), the subtask fields (`subtasks`) and starting a task in a
+    /// project with the query `projects` (`start`).
+    public static let phoneFeatures = ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume",
+                                       "live", "presence", "subtasks", "start"]
     /// The contract in effect with an Inbox that reported `inbox` as its own (the `hello` answer's `inbox.contract`): the lower of the
     /// two. Nil while the Inbox has not reported one.
     public static func effectiveContract(_ inbox: String?) -> String? {
@@ -39,6 +44,38 @@ public enum InboxWire {
     }
     /// Longest life of a request, seconds (contract `MaxTTL`): the bound of a `timed` scope.
     public static let maxTTL: Int64 = 24 * 3600
+
+    // MARK: Contract 1.3
+
+    public static let featLive = "live", featPresence = "presence", featSubtasks = "subtasks", featStart = "start"
+    /// The features of 1.3 this phone declares; each is in effect only when the contract in effect is 1.3 or later.
+    public static let features13: Set<String> = [featLive, featPresence, featSubtasks, featStart]
+    /// The longest wait of a waiting read, seconds (contract `MaxWaitS`).
+    public static let maxWaitS = 15
+    /// The most waiting reads one device holds at once (contract `MaxWaitsDevice`).
+    public static let maxWaitsDevice = 4
+
+    /// What this phone declares with `hello` and pairing, as one comparable line: the contract, a space, the features joined by commas.
+    /// An Inbox whose recorded declaration differs is told again (`InboxANetClient.redeclare`).
+    public static var declaration: String { contract + " " + phoneFeatures.joined(separator: ",") }
+
+    /// The features in effect with an Inbox: those it reported (`info.features`) that this phone declared to it (`declared`, the line of
+    /// `declaration` recorded when the Inbox took it). A feature of 1.3 is in effect only when the lower of the two contracts is 1.3 or
+    /// later. A phone that never recorded a declaration counts as having declared contract 1.2 and its features, which is what
+    /// releases before 1.3 declared.
+    public static func featuresInEffect(_ info: InboxInfo?, declared: String?) -> Set<String> {
+        guard let info else { return [] }
+        let taken = (declared?.hasPrefix("refused ") ?? false) ? nil : declared
+        let line = taken ?? ("1.2 " + phoneFeatures.filter { !features13.contains($0) }.joined(separator: ","))
+        let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
+        let phoneContract = parts.first ?? "1.2"
+        let phone = Set((parts.count > 1 ? parts[1] : "").split(separator: ",").map(String.init))
+        var out = Set(info.features ?? []).intersection(phone)
+        let inEffect: String
+        if let c = info.contract { inEffect = compare(c, phoneContract) < 0 ? c : phoneContract } else { inEffect = phoneContract }
+        if compare(inEffect, "1.3") < 0 { out.subtract(features13) }
+        return out
+    }
 }
 
 public struct InboxTaskObject: Codable, Sendable, Hashable {
@@ -58,11 +95,30 @@ public struct InboxTaskObject: Codable, Sendable, Hashable {
     public var turn: Int?
     public var prompt: String?
     public var origin: String?
+    /// Contract 1.3 (feature `start`): the project of `op` `new`, a key of the query `projects` (absent: the folder ANet Tasks), and an
+    /// agent role of the same query.
+    public var project: String?
+    public var role: String?
+    /// Contract 1.3 (feature `subtasks`): the parent task when it is a task of the same Inbox, the global reference of the task's
+    /// session (`<computer AID>/<session key>`), and the parent's title (at most 120 bytes; a request of a subtask shows both titles).
+    public var parent: String?
+    public var ref: String?
+    public var parentTitle: String?
     public init(op: String? = nil, title: String? = nil, app: String? = nil, from: String? = nil, host: String? = nil, started: Int64? = nil, after: String? = nil,
-                session: String? = nil, turn: Int? = nil, prompt: String? = nil, origin: String? = nil) {
+                session: String? = nil, turn: Int? = nil, prompt: String? = nil, origin: String? = nil,
+                project: String? = nil, role: String? = nil, parent: String? = nil, ref: String? = nil, parentTitle: String? = nil) {
         self.op = op; self.title = title; self.app = app; self.from = from; self.host = host; self.started = started; self.after = after
         self.session = session; self.turn = turn; self.prompt = prompt; self.origin = origin
+        self.project = project; self.role = role; self.parent = parent; self.ref = ref; self.parentTitle = parentTitle
     }
+
+    enum CodingKeys: String, CodingKey {
+        case trust, due, op, ctx, title, app, from, host, started, after, session, turn, prompt, origin, project, role, parent, ref
+        case parentTitle = "parent_title"
+    }
+
+    /// Whether the task object names a parent (contract 1.3, feature `subtasks`).
+    public var isSubtask: Bool { InboxMapping.nonEmpty(parent) != nil || InboxMapping.nonEmpty(parentTitle) != nil }
 }
 
 public struct InboxStatus: Codable, Sendable, Hashable {
@@ -253,6 +309,11 @@ public enum InboxReason {
                       badOp = "bad_op",
                       /// `claude` could not be started for a resume.
                       noAgent = "no_agent"
+    /// Contract 1.3: starting work in a project and waiting reads.
+    public static let unknownProject = "unknown_project", unknownRole = "unknown_role", waitLimit = "wait_limit", badQuery = "bad_query",
+                      duplicate = "duplicate",
+                      /// The phone's own refusal (nothing is sent): the computer does not offer what the operation needs.
+                      notSupported = "not_supported"
 }
 
 // MARK: Queries
@@ -273,10 +334,74 @@ public struct InboxQuery: Codable, Sendable, Hashable {
     public var before: Int64?
     public var after: Int64?
     public var seq: Int64?
+    /// Contract 1.3 (feature `live`): the cursor of `transcript`, `session` and `sessions`. It travels as `since` (an object), in place
+    /// of the number, which every other query keeps.
+    public var cursor: InboxCursor?
+    /// Contract 1.3: hold the query up to this many seconds (at most 15) until something changes after `cursor` (`wait_s`).
+    public var waitS: Int?
+    /// Contract 1.3 (feature `subtasks`): `sessions` lists only sessions without a parent.
+    public var roots: Bool?
+    /// Contract 1.3 (feature `presence`): whether the owner sees the app, what it shows (a task id or a session key; empty for an
+    /// overview), and the phone's own time.
+    public var visible: Bool?
+    public var focus: String?
+    public var at: Int64?
     public init(op: String, id: String? = nil, state: String? = nil, since: Int64? = nil, limit: Int? = nil, contract: String? = nil, features: [String]? = nil, name: String? = nil,
-                session: String? = nil, before: Int64? = nil, after: Int64? = nil, seq: Int64? = nil) {
+                session: String? = nil, before: Int64? = nil, after: Int64? = nil, seq: Int64? = nil,
+                cursor: InboxCursor? = nil, waitS: Int? = nil, roots: Bool? = nil, visible: Bool? = nil, focus: String? = nil, at: Int64? = nil) {
         self.op = op; self.id = id; self.state = state; self.since = since; self.limit = limit; self.contract = contract; self.features = features; self.name = name
         self.session = session; self.before = before; self.after = after; self.seq = seq
+        self.cursor = cursor; self.waitS = waitS; self.roots = roots; self.visible = visible; self.focus = focus; self.at = at
+    }
+
+    enum CodingKeys: String, CodingKey {
+        case op, id, state, since, limit, contract, features, name, session, before, after, seq, roots, visible, focus, at
+        case waitS = "wait_s"
+    }
+
+    /// `since` is read as a number or, in 1.3, as a cursor object.
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        op = try c.decode(String.self, forKey: .op)
+        id = try c.decodeIfPresent(String.self, forKey: .id)
+        state = try c.decodeIfPresent(String.self, forKey: .state)
+        since = try? c.decodeIfPresent(Int64.self, forKey: .since)
+        cursor = try? c.decodeIfPresent(InboxCursor.self, forKey: .since)
+        limit = try c.decodeIfPresent(Int.self, forKey: .limit)
+        contract = try c.decodeIfPresent(String.self, forKey: .contract)
+        features = try c.decodeIfPresent([String].self, forKey: .features)
+        name = try c.decodeIfPresent(String.self, forKey: .name)
+        session = try c.decodeIfPresent(String.self, forKey: .session)
+        before = try c.decodeIfPresent(Int64.self, forKey: .before)
+        after = try c.decodeIfPresent(Int64.self, forKey: .after)
+        seq = try c.decodeIfPresent(Int64.self, forKey: .seq)
+        waitS = try c.decodeIfPresent(Int.self, forKey: .waitS)
+        roots = try c.decodeIfPresent(Bool.self, forKey: .roots)
+        visible = try c.decodeIfPresent(Bool.self, forKey: .visible)
+        focus = try c.decodeIfPresent(String.self, forKey: .focus)
+        at = try c.decodeIfPresent(Int64.self, forKey: .at)
+    }
+
+    /// Only the members that are set; `since` is the cursor object when there is one, else the number.
+    public func encode(to e: Encoder) throws {
+        var c = e.container(keyedBy: CodingKeys.self)
+        try c.encode(op, forKey: .op)
+        try c.encodeIfPresent(id, forKey: .id)
+        try c.encodeIfPresent(state, forKey: .state)
+        if let cursor { try c.encode(cursor, forKey: .since) } else { try c.encodeIfPresent(since, forKey: .since) }
+        try c.encodeIfPresent(limit, forKey: .limit)
+        try c.encodeIfPresent(contract, forKey: .contract)
+        try c.encodeIfPresent(features, forKey: .features)
+        try c.encodeIfPresent(name, forKey: .name)
+        try c.encodeIfPresent(session, forKey: .session)
+        try c.encodeIfPresent(before, forKey: .before)
+        try c.encodeIfPresent(after, forKey: .after)
+        try c.encodeIfPresent(seq, forKey: .seq)
+        try c.encodeIfPresent(waitS, forKey: .waitS)
+        try c.encodeIfPresent(roots, forKey: .roots)
+        try c.encodeIfPresent(visible, forKey: .visible)
+        try c.encodeIfPresent(focus, forKey: .focus)
+        try c.encodeIfPresent(at, forKey: .at)
     }
     public static func sync(since: Int64) -> InboxQuery { InboxQuery(op: "sync", since: since) }
     public static func hello(name: String) -> InboxQuery { InboxQuery(op: "hello", contract: InboxWire.contract, features: InboxWire.phoneFeatures, name: name) }
@@ -292,6 +417,36 @@ public struct InboxQuery: Codable, Sendable, Hashable {
     }
     /// `entry`: one tool entry in full.
     public static func entry(_ session: String, seq: Int64) -> InboxQuery { InboxQuery(op: "entry", session: session, seq: seq) }
+
+    // MARK: Contract 1.3
+
+    /// A waiting time as the contract takes it: 1 to 15 seconds, or none.
+    static func wait(_ s: Int?) -> Int? {
+        guard let s, s > 0 else { return nil }
+        return min(s, InboxWire.maxWaitS)
+    }
+    /// `transcript` with a cursor: what changed after it (entries added or changed, the `seq` of entries removed), waiting up to `wait`
+    /// seconds for a change. Never with `before` or `after`.
+    public static func transcript(_ session: String, since cursor: InboxCursor, wait: Int? = nil, limit: Int = 100) -> InboxQuery {
+        InboxQuery(op: "transcript", limit: min(limit, 100), session: session, cursor: cursor, waitS: Self.wait(wait))
+    }
+    /// `session` with the session's cursor: the session and its newest turns once the cursor differs, waiting up to `wait` seconds.
+    public static func session(_ id: String, since cursor: InboxCursor, wait: Int? = nil, limit: Int = 20) -> InboxQuery {
+        InboxQuery(op: "session", id: id, limit: limit, cursor: cursor, waitS: Self.wait(wait))
+    }
+    /// `sessions` with the list's cursor (the list as a whole once it differs, waiting up to `wait` seconds); `roots`: only sessions
+    /// without a parent.
+    public static func sessions(state: String = "recent", limit: Int = 50, since cursor: InboxCursor?, wait: Int? = nil, roots: Bool? = nil) -> InboxQuery {
+        InboxQuery(op: "sessions", state: state, limit: limit, cursor: cursor, waitS: cursor == nil ? nil : Self.wait(wait), roots: roots)
+    }
+    /// `presence`: whether the owner sees the app and what it shows (a task id or a session key of that Inbox; "" for an overview).
+    public static func presence(visible: Bool, focus: String, at: Int64) -> InboxQuery {
+        InboxQuery(op: "presence", visible: visible, focus: focus, at: at)
+    }
+    /// `projects`: the projects and agent roles a task may be started in (feature `start`).
+    public static let projects = InboxQuery(op: "projects")
+    /// `devices` (contract 1.0): the device group, for the ANet tab.
+    public static let devices = InboxQuery(op: "devices")
 }
 
 /// The answer to op `sync`. Messages the phone cannot read are skipped (and acknowledged with the cursor like the others).
@@ -420,17 +575,31 @@ public struct InboxSessionInfo: Codable, Sendable, Hashable {
     public var last: InboxSessionLast?
     public var transcript: Bool?
     public var resumable: Bool?
+    /// Contract 1.3 (feature `subtasks`): the session key of the parent session, the global reference of this session
+    /// (`<computer AID>/<session key>`), and the subtasks by state with their open requests.
+    public var parent: String?
+    public var ref: String?
+    public var children: InboxChildren?
+    /// Contract 1.3 (feature `live`): the session's revision in the answer of `sessions` (it moves with every change of the session).
+    public var rev: Int64?
     public init(id: String, thread: String? = nil, app: String? = nil, agent: String? = nil, host: String? = nil, label: String? = nil, title: String? = nil,
                 state: String, started: Int64? = nil, updated: Int64? = nil, turns: Int? = nil, task: String? = nil, waiting: [String]? = nil,
-                last: InboxSessionLast? = nil, transcript: Bool? = nil, resumable: Bool? = nil) {
+                last: InboxSessionLast? = nil, transcript: Bool? = nil, resumable: Bool? = nil,
+                parent: String? = nil, ref: String? = nil, children: InboxChildren? = nil, rev: Int64? = nil) {
         self.id = id; self.thread = thread; self.app = app; self.agent = agent; self.host = host; self.label = label; self.title = title; self.state = state
         self.started = started; self.updated = updated; self.turns = turns; self.task = task; self.waiting = waiting; self.last = last
         self.transcript = transcript; self.resumable = resumable
+        self.parent = parent; self.ref = ref; self.children = children; self.rev = rev
     }
 
     public static let working = "working", waiting = "waiting", idle = "idle", ended = "ended"
 
-    enum CodingKeys: String, CodingKey { case id, thread, app, agent, host, label, title, state, started, updated, turns, task, waiting, last, transcript, resumable }
+    /// A subtask of another session (contract 1.3): rule M6 lists it inside its parent, never as a task of its own.
+    public var isSubtask: Bool { InboxMapping.nonEmpty(parent) != nil }
+
+    enum CodingKeys: String, CodingKey {
+        case id, thread, app, agent, host, label, title, state, started, updated, turns, task, waiting, last, transcript, resumable, parent, ref, children, rev
+    }
     /// `id` and `state` are required; every other member is read when it has the expected type (a flat `session` answer carries the
     /// turn list under `turns`, where the session object has their count).
     public init(from d: Decoder) throws {
@@ -451,6 +620,10 @@ public struct InboxSessionInfo: Codable, Sendable, Hashable {
         last = try? c.decodeIfPresent(InboxSessionLast.self, forKey: .last)
         transcript = try? c.decodeIfPresent(Bool.self, forKey: .transcript)
         resumable = try? c.decodeIfPresent(Bool.self, forKey: .resumable)
+        parent = try? c.decodeIfPresent(String.self, forKey: .parent)
+        ref = try? c.decodeIfPresent(String.self, forKey: .ref)
+        children = try? c.decodeIfPresent(InboxChildren.self, forKey: .children)
+        rev = try? c.decodeIfPresent(Int64.self, forKey: .rev)
     }
 }
 
@@ -506,13 +679,20 @@ public struct InboxTurnInfo: Codable, Sendable, Hashable {
 public struct InboxSessionsReply: Decodable, Sendable {
     public var sessions: [InboxSessionInfo]
     public var more: Bool
-    enum CodingKeys: String, CodingKey { case sessions, more }
+    /// Contract 1.3 (feature `live`): the cursor of the list.
+    public var epoch: String?
+    public var rev: Int64?
+    enum CodingKeys: String, CodingKey { case sessions, more, epoch, rev }
     private struct Lenient: Decodable { let s: InboxSessionInfo?; init(from d: Decoder) throws { s = try? InboxSessionInfo(from: d) } }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         sessions = (try c.decodeIfPresent([Lenient].self, forKey: .sessions) ?? []).compactMap(\.s)
         more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+        epoch = try? c.decodeIfPresent(String.self, forKey: .epoch)
+        rev = try? c.decodeIfPresent(Int64.self, forKey: .rev)
     }
+    /// The list's cursor, when the answer has one.
+    public var cursor: InboxCursor? { InboxCursor.from(epoch: epoch, rev: rev) }
 }
 
 /// The answer to `session`: the session object (under `session`, or the answer itself) and its turns, newest first; `more` when older
@@ -521,13 +701,20 @@ public struct InboxSessionReply: Decodable, Sendable {
     public var session: InboxSessionInfo
     public var turns: [InboxTurnInfo]
     public var more: Bool
-    enum CodingKeys: String, CodingKey { case session, turns, more }
+    /// Contract 1.3 (feature `live`): the session's cursor.
+    public var epoch: String?
+    public var rev: Int64?
+    /// The session's cursor, when the answer has one.
+    public var cursor: InboxCursor? { InboxCursor.from(epoch: epoch, rev: rev) }
+    enum CodingKeys: String, CodingKey { case session, turns, more, epoch, rev }
     private struct Lenient: Decodable { let t: InboxTurnInfo?; init(from d: Decoder) throws { t = try? InboxTurnInfo(from: d) } }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
         if let s = try? c.decode(InboxSessionInfo.self, forKey: .session) { session = s } else { session = try InboxSessionInfo(from: d) }
         turns = (try c.decodeIfPresent([Lenient].self, forKey: .turns) ?? []).compactMap(\.t)
         more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+        epoch = try? c.decodeIfPresent(String.self, forKey: .epoch)
+        rev = try? c.decodeIfPresent(Int64.self, forKey: .rev)
     }
 }
 
@@ -567,7 +754,16 @@ public struct InboxTranscriptPage: Decodable, Sendable {
     public var first: Int64?
     public var last: Int64?
     public var more: Bool
-    enum CodingKeys: String, CodingKey { case entries, first, last, more }
+    /// Contract 1.3 (feature `live`): the transcript's cursor; with `since`, the `seq` of the entries removed after it, and `reset` when
+    /// the cursor could not be followed (the entries are then the newest page, and `more` says that older entries exist). With `since`
+    /// and no reset, `more` says that further changes follow.
+    public var epoch: String?
+    public var rev: Int64?
+    public var removed: [Int64]
+    public var reset: Bool
+    /// The transcript's cursor, when the answer has one.
+    public var cursor: InboxCursor? { InboxCursor.from(epoch: epoch, rev: rev) }
+    enum CodingKeys: String, CodingKey { case entries, first, last, more, epoch, rev, removed, reset }
     private struct Lenient: Decodable { let e: InboxTranscriptEntry?; init(from d: Decoder) throws { e = try? InboxTranscriptEntry(from: d) } }
     public init(from d: Decoder) throws {
         let c = try d.container(keyedBy: CodingKeys.self)
@@ -576,8 +772,16 @@ public struct InboxTranscriptPage: Decodable, Sendable {
         first = (try? c.decodeIfPresent(Int64.self, forKey: .first)) ?? entries.first?.seq
         last = (try? c.decodeIfPresent(Int64.self, forKey: .last)) ?? entries.last?.seq
         more = (try? c.decodeIfPresent(Bool.self, forKey: .more)) ?? false
+        epoch = try? c.decodeIfPresent(String.self, forKey: .epoch)
+        rev = try? c.decodeIfPresent(Int64.self, forKey: .rev)
+        removed = (try? c.decodeIfPresent([Int64].self, forKey: .removed)) ?? []
+        reset = (try? c.decodeIfPresent(Bool.self, forKey: .reset)) ?? false
     }
-    public init(entries: [InboxTranscriptEntry], first: Int64?, last: Int64?, more: Bool) { self.entries = entries; self.first = first; self.last = last; self.more = more }
+    public init(entries: [InboxTranscriptEntry], first: Int64?, last: Int64?, more: Bool, epoch: String? = nil, rev: Int64? = nil, removed: [Int64] = [],
+                reset: Bool = false) {
+        self.entries = entries; self.first = first; self.last = last; self.more = more
+        self.epoch = epoch; self.rev = rev; self.removed = removed; self.reset = reset
+    }
 }
 
 /// One tool entry in full (`entry`): its input (masked, at most 16 KiB), a unified diff for Edit, MultiEdit and Write, and the output

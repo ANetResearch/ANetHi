@@ -9,6 +9,10 @@ import Foundation
 // - never in a background wake: `sync(background: true)` reaches none of these, and `transcript` and `entry` refuse a background call.
 // What was fetched is cached in the Vault with its fetch time (30 days), purged when the Inbox answers `transcript_off` or
 // `sessions_off`. The contract in effect is the lower of the phone's and the Inbox's (`InboxWire.servesSessions`).
+// Contract 1.3 (feature `live`): the answers carry the cursor of the list, of the session and of its transcript. The cache of a
+// transcript follows its cursor (the changes after it, `InboxLive.swift`); a first page read with a cursor replaces what was held, so
+// the cache never holds a gap or entries older than its cursor. While a task is on screen in the foreground its session is followed
+// with waiting reads instead of the tick's polls.
 
 /// How a fetch of contract 1.2 ended.
 public enum InboxFetchOutcome: Sendable, Equatable {
@@ -42,9 +46,13 @@ extension InboxANetClient {
         var out: InboxFetchOutcome = .skipped
         for p in store.peers() where (aid == nil || p.aid == aid) && InboxWire.servesSessions(p.info) {
             do {
-                let r = try await call(p.aid, InboxWire.capQuery, InboxQuery.sessions(), deadline: now().addingTimeInterval(Self.callBudget), background: false,
+                // Contract 1.3: the list's cursor goes with the query and comes back with the answer (the list as a whole, as before).
+                let live = p.features.contains(InboxWire.featLive)
+                let q: InboxQuery = live ? InboxQuery.sessions(since: p.listCursor) : InboxQuery.sessions()
+                let r = try await call(p.aid, InboxWire.capQuery, q, deadline: now().addingTimeInterval(Self.callBudget), background: false,
                                        as: InboxSessionsReply.self)
                 for s in r.sessions { upsertSession(p.aid, s, more: nil) }
+                if live, let c = r.cursor, var x = store.peer(p.aid) { x.listCursor = c; try? store.put(x) }
                 reached(p.aid)
                 out = .fetched
             } catch {
@@ -69,10 +77,7 @@ extension InboxANetClient {
         do {
             let r = try await call(s.inbox, InboxWire.capQuery, InboxQuery.session(s.sid, before: before), deadline: now().addingTimeInterval(Self.callBudget),
                                    background: false, as: InboxSessionReply.self)
-            // An older page says whether still older turns exist; the newest page says it only when the phone holds nothing older.
-            let heldOlder = store.turns(session: ref).contains { t in t.n > 0 && t.n < (r.turns.compactMap(\.n).min() ?? 0) }
-            upsertSession(s.inbox, r.session.id == s.sid ? r.session : s.info, more: older ? r.more : (heldOlder ? s.moreTurns : r.more))
-            for t in r.turns { noteTurn(s.inbox, sid: s.sid, t, fetched: true) }
+            storeSessionReply(r, held: s, older: older)
             reached(s.inbox)
             changed([now()])
             return .fetched
@@ -85,6 +90,16 @@ extension InboxANetClient {
         }
     }
 
+    /// Records an answer of `session`: the session, its turns and (contract 1.3) its cursor. `older`: a page of older turns, whose
+    /// cursor is not the newest state.
+    func storeSessionReply(_ r: InboxSessionReply, held s: InboxSession, older: Bool) {
+        // An older page says whether still older turns exist; the newest page says it only when the phone holds nothing older.
+        let heldOlder = store.turns(session: s.id).contains { t in t.n > 0 && t.n < (r.turns.compactMap(\.n).min() ?? 0) }
+        upsertSession(s.inbox, r.session.id == s.sid ? r.session : s.info, more: older ? r.more : (heldOlder ? s.moreTurns : r.more))
+        for t in r.turns { noteTurn(s.inbox, sid: s.sid, t, fetched: true) }
+        if !older, let c = r.cursor, var x = store.session(s.id) { x.cursor = c; try? store.put(x) }
+    }
+
     // MARK: Transcript
 
     /// Fetches a page of the session's compact transcript and caches it. `background`: the caller runs in a background wake; nothing is
@@ -94,6 +109,12 @@ extension InboxANetClient {
         guard !background else { return .skipped }
         guard let s = store.session(ref), let p = store.peer(s.inbox), InboxWire.servesSessions(p.info) else { return .skipped }
         let asked = store.transcriptState(session: ref)
+        // Contract 1.3: a cache with a cursor is brought up to date with the changes after it (the Inbox answers a cursor it cannot
+        // follow with the newest page and `reset`).
+        let live = p.features.contains(InboxWire.featLive)
+        if live, page != .older, let cur = asked?.cursor, asked?.gone != true {
+            return await transcriptChanges(ref, cursor: cur, wait: nil, deadline: deadline).outcome
+        }
         let q: InboxQuery
         switch page {
         case .newest:
@@ -115,8 +136,9 @@ extension InboxANetClient {
             switch page {
             case .newest:
                 // The cache continues only when it overlaps the newest page; otherwise it starts again from this page (older pages are
-                // fetched again on scroll), so it never holds a gap.
-                if let hl = held?.last, let pf = r.first, hl >= pf, let hf = held?.first {
+                // fetched again on scroll), so it never holds a gap. A page with a cursor (contract 1.3) always starts the cache again:
+                // what was held may have changed or gone since, and the changes after the cursor are all the cache will learn.
+                if r.cursor == nil, let hl = held?.last, let pf = r.first, hl >= pf, let hf = held?.first {
                     st.first = min(hf, pf); st.moreOlder = hf < pf ? (held?.moreOlder ?? r.more) : r.more
                 } else {
                     try? store.purgeTranscripts(session: ref)
@@ -124,6 +146,7 @@ extension InboxANetClient {
                 }
                 st.last = max(st.last ?? Int64.min, r.last ?? Int64.min)
                 if st.last == Int64.min { st.last = nil }
+                if let c = r.cursor { st.cursor = c }
             case .older:
                 st.first = min(st.first ?? Int64.max, r.first ?? Int64.max)
                 st.moreOlder = r.more && !r.entries.isEmpty
@@ -180,6 +203,8 @@ extension InboxANetClient {
     /// At the foreground tick: the entries after the newest one held, while the watched session works (and once more when its turn has
     /// just ended, for the last reply). True when a transcript call was made.
     func pollWatched(deadline: Date, background: Bool) async -> Bool {
+        // Followed with waiting reads (contract 1.3, feature `live`): the tick has nothing to add.
+        if let ref = watched, liveCovers(ref) { return false }
         guard !background, let ref = watched, let s = store.session(ref), s.transcriptAllowed,
               let st = store.transcriptState(session: ref), st.last != nil, !st.gone else { return false }
         let working = s.state == .working
@@ -320,14 +345,14 @@ extension InboxANetClient {
     }
 
     /// The Inbox no longer knows the session: it goes from this phone with its cached transcript (its turns' task rows stay).
-    private func forgetSession(_ ref: String) {
+    func forgetSession(_ ref: String) {
         try? store.purgeTranscripts(session: ref)
         if var s = store.session(ref) { s.info.transcript = false; s.info.resumable = false; try? store.put(s) }
     }
 
     /// `transcript_off`: every cached page of that Inbox goes, and its sessions no longer offer the conversation. `transcript_gone`:
     /// the cache stays (labelled with its fetch time) and the session says the file is gone.
-    private func transcriptRefused(_ o: InboxFetchOutcome, ref: String, inbox: String) {
+    func transcriptRefused(_ o: InboxFetchOutcome, ref: String, inbox: String) {
         sessionsRefused(o, inbox: inbox)
         switch o {
         case .refused(InboxReason.transcriptOff):
@@ -346,7 +371,7 @@ extension InboxANetClient {
 
     /// `sessions_off` (the switch `sessions` is off for this phone): as `transcript_off`, every cached page of that Inbox goes and its
     /// sessions no longer offer the conversation; what the messages built stays.
-    private func sessionsRefused(_ o: InboxFetchOutcome, inbox: String) {
+    func sessionsRefused(_ o: InboxFetchOutcome, inbox: String) {
         guard o == .refused(InboxReason.sessionsOff) else { return }
         try? store.purgeTranscripts(inbox: inbox)
         for var s in store.sessions(inbox: inbox) where s.info.transcript != false || s.info.resumable == true {
@@ -357,7 +382,7 @@ extension InboxANetClient {
     // MARK: Reachability
 
     /// A call of contract 1.2 reached the Inbox. A `hello` that is still owed stays marked (the next sync clears it, as before).
-    private func reached(_ aid: String) {
+    func reached(_ aid: String) {
         guard var p = store.peer(aid) else { return }
         if p.lastError != "hello" { p.lastError = nil }
         p.syncedAt = now()
@@ -365,7 +390,7 @@ extension InboxANetClient {
     }
 
     /// A call failed: a transport failure marks the Inbox unreachable (the "not reachable since" line); a refusal does not.
-    private func failed(_ aid: String, _ e: Error) -> InboxFetchOutcome {
+    func failed(_ aid: String, _ e: Error) -> InboxFetchOutcome {
         switch e as? InboxCallError {
         case .refused(let r)?: return .refused(r)
         default:
