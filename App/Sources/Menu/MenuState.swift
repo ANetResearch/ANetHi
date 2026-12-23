@@ -223,15 +223,31 @@ final class MenuState {
         show(.fullConversation(ref))
     }
 
-    /// Opens a request: a question of an Inbox opens its form; an approval opens All requests on Home. `isQuestion`: what the caller
-    /// knows of the request; `nil` reads it from the id (`inbq_…`).
+    /// Opens a request (ia-spec 3.9): a question of an Inbox opens its form; a request whose task the phone knows at once opens that
+    /// task on Home, with the request at the end of its conversation; any other approval opens All requests on Home. `isQuestion`:
+    /// what the caller knows of the request; `nil` reads it from the id (`inbq_…`).
     func openRequest(_ id: String, isQuestion: Bool? = nil) {
         if isQuestion ?? InboxRefs.isQuestion(id) {
             drawer = .question(id)
+        } else if let task = Self.task(ofRequest: id) {
+            drawer = nil
+            openNow(.home)
+            push(.task(task))
         } else {
             drawer = nil
             openNow(.approvals)
         }
+    }
+
+    /// The task of a request when the phone knows it without reading the vault: a question of a run of Hi (`loc_…`, the run itself),
+    /// or an approval of an Inbox whose task is listed: its session when the task is a turn, and the parent when it is a subtask, as
+    /// the request cards list it (rule M6). Nil for a vault approval.
+    static func task(ofRequest id: String) -> String? {
+        if id.hasPrefix("loc_") { return id }
+        guard InboxRefs.isInbox(request: id), let c = InboxWiring.center, let ref = c.request(id)?.taskRef else { return nil }
+        if let s = c.session(forTask: ref) { return s.parentRef ?? s.id }
+        if let m = c.taskMeta(ref), m.isSubtask, let parent = m.parent { return parent }
+        return ref
     }
 
     /// Opens a computer screen: the id of its row on the ANet tab (`ComputerRow.id`: the agent id, or `<source>:<id>`).

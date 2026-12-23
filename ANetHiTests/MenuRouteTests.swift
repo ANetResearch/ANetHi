@@ -107,6 +107,11 @@ import HiCore
         #expect(m.tab == HiTab.home)
         #expect(m.path == [Route.requests])
         #expect(m.destination == MenuDestination.approvals)
+        m.selectTab(HiTab.memory)
+        m.openRequest("loc_r1")                               // a question of a run of Hi: its task on Home
+        #expect(m.drawer == nil)
+        #expect(m.tab == HiTab.home)
+        #expect(m.path == [Route.task("loc_r1")])
     }
 
     @Test func openAndOpenNowFollowTheAliases() {

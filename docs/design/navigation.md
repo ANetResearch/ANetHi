@@ -58,7 +58,8 @@ and `openLicences`. The old destinations are aliases (`HiCore/Menu/DestinationAl
 | `agents`, `anet` | ANet |
 | `settings` | Settings pushed on the current tab |
 
-`openRequest` opens the question form for a question of a computer and All requests for an approval.
+`openRequest` opens the question form for a question of a computer, the task of a request when the phone knows it at once (a
+question of a run of Hi, an approval of a listed Inbox task), and All requests for any other approval.
 
 ## 5. Links and notification taps
 
