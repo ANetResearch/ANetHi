@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Moments (doc 31, 1.7): "your own Discover". Every day with cards, newest first, one `LazyVStack` section per day (headers not pinned).
 /// A day is a small/large rhythm of squares: Block A = one large tile and a column of two small ones (mirrored on odd days),
-/// Row B = up to three small tiles. Tap and long-press as on Home (a tap first returns Home). Availability shows only in the empty state.
+/// Row B = up to three small tiles. Tap and long-press as on Home (a tap first returns Home); each tile also has a visible More. The
+/// page is the Moments segment of the Memory tab (ia-spec 3.7). Availability shows only in the empty state.
 struct MomentsPage: View {
     let session: NoteSession
 
@@ -207,11 +208,17 @@ private struct MomentsDay: View {
 
     private func tile(_ c: HiCard, index i: Int, side: CGFloat, radius: CGFloat) -> some View {
         CardTile(card: c, side: side, radius: radius, titleLine: metrics.titleLine, showsTitles: true, titleLines: metrics.lines,
-                 reveals: seen.contains(c.id), animates: session.menu.progress == 0,
+                 reveals: seen.contains(c.id), animates: true,
                  identifier: "moments.card.\(dayIndex).\(i)",
                  menuOpen: Binding(get: { menuFor == c.id }, set: { menuFor = $0 ? c.id : (menuFor == c.id ? nil : menuFor) }),
                  onTap: { CardActions.tap(c, session: session, fromMoments: true, reduceMotion: reduce) },
                  onRemove: { CardActions.remove(c, session: session) })
+            .overlay(alignment: .topTrailing) {
+                // The long-press menu is also one tap away (ia-spec 3.7: no gesture is the only way to an action).
+                ShButton(icon: .ellipsis, variant: .secondary, size: .iconSm, shape: .pill) { menuFor = c.id }
+                    .accessibilityLabel(V4.shell("nav.more"))
+                    .accessibilityIdentifier("moments.more.\(dayIndex).\(i)")
+            }
             .modifier(MomentsReveal(order: revealBase + i))
     }
 }

@@ -3,8 +3,8 @@ import Testing
 import HiCore
 @testable import ANetHi
 
-// Lane ia-h0 (ia-spec 3.1): the tab state of `MenuState` (tab, one path per tab, push, back, root, aliases) and the open functions,
-// which still present today's drawers and pages. No SwiftUI: the state is read directly.
+// Lanes ia-h0 and ia-h1 (ia-spec 3.1): the tab state of `MenuState` (tab, one path per tab, push, back, root, aliases) and the open
+// functions, which push their screens. No SwiftUI: the state is read directly.
 
 @MainActor @Suite struct MenuRouteTests {
     @Test func pushBackAndRoot() {
@@ -70,57 +70,103 @@ import HiCore
         #expect(m.homePath.isEmpty)
     }
 
-    @Test func openFunctionsPresentTodaysDrawers() {
+    @Test func openFunctionsPushTheirScreens() {
         let m = MenuState()
+        m.drawer = MenuDrawer.calendar
         m.openTask("inbs_k_s1")
-        #expect(m.drawer == MenuDrawer.session("inbs_k_s1"))
-        m.drawer = nil
-        m.openTask("task_1")
-        #expect(m.drawer == MenuDrawer.task("task_1"))
+        #expect(m.drawer == nil)                              // a pushed screen closes the drawer that shows
+        #expect(m.path == [Route.task("inbs_k_s1")])
         m.openFullConversation("inbs_k_s1", inPlace: true)
-        #expect(m.drawer == MenuDrawer.transcript("inbs_k_s1"))
-        m.openTask("inbs_k_s1", inPlace: true)
-        #expect(m.drawer == MenuDrawer.session("inbs_k_s1"))
-        m.drawer = nil
+        #expect(m.path == [Route.task("inbs_k_s1"), Route.fullConversation("inbs_k_s1")])
+        m.back()
+        #expect(m.path == [Route.task("inbs_k_s1")])
+        m.popToRoot()
         m.openThisPhone()
-        #expect(m.drawer == MenuDrawer.node)
-        m.openThisPhone(.hub, inPlace: true)
-        #expect(m.drawer == MenuDrawer.hub)
-        m.openThisPhone(.background, inPlace: true)
-        #expect(m.drawer == MenuDrawer.bg)
-        m.openComputer("Research", inPlace: true)
-        #expect(m.drawer == MenuDrawer.agent("Research"))
-        m.openSearch("quote", inPlace: true)
-        #expect(m.drawer == MenuDrawer.search("quote"))
-        m.openLicences(inPlace: true)
-        #expect(m.drawer == MenuDrawer.licences)
+        #expect(m.path == [Route.thisPhone])
+        #expect(m.thisPhoneAnchor == nil)
+        m.popToRoot()
+        m.openThisPhone(.hub)
+        #expect(m.path == [Route.thisPhone])
+        #expect(m.thisPhoneAnchor == ThisPhonePart.hub)
+        m.openThisPhone(.background, inPlace: true)           // already on top: not pushed twice, the anchor moves
+        #expect(m.path == [Route.thisPhone])
+        #expect(m.thisPhoneAnchor == ThisPhonePart.background)
+        m.popToRoot()
+        m.openComputer("aid1")
+        m.openSearch("quote")
+        m.openLicences()
+        #expect(m.path == [Route.computer("aid1"), Route.search("quote"), Route.licences])
+        m.popToRoot()
         m.openRequest("inbq_k_1")
         #expect(m.drawer == MenuDrawer.question("inbq_k_1"))
         m.openRequest("x", isQuestion: true)
         #expect(m.drawer == MenuDrawer.question("x"))
-        m.openRequest("inba_k_2")
+        m.selectTab(HiTab.anet)
+        m.openRequest("inba_k_2")                             // an approval: All requests on Home
         #expect(m.drawer == nil)
-        #expect(m.destination == MenuDestination.approvals)
-        // The tab state is not touched until the tab navigation ships.
         #expect(m.tab == HiTab.home)
-        #expect(m.homePath.isEmpty)
+        #expect(m.path == [Route.requests])
+        #expect(m.destination == MenuDestination.approvals)
     }
 
-    @Test func openNowShowsThePageAtOnce() {
+    @Test func openAndOpenNowFollowTheAliases() {
         let m = MenuState()
         m.openNow(.approvals)
-        #expect(m.destination == MenuDestination.approvals)
-        m.openNow(.anet)                                      // the ANet alias shows the Agents page until the tab ships
-        #expect(m.destination == MenuDestination.agents)
-        #expect(MenuState.shownPage(.anet) == MenuDestination.agents)
-        for d in MenuDestination.allCases where d != .anet { #expect(MenuState.shownPage(d) == d) }
+        #expect(m.tab == HiTab.home && m.path == [Route.requests])
+        m.open(.anet)
+        #expect(m.tab == HiTab.anet && m.path.isEmpty)
+        m.open(.agents, reduceMotion: true)
+        #expect(m.tab == HiTab.anet)
+        m.openNow(.insights)
+        #expect(m.tab == HiTab.memory && m.memorySegment == DestinationAlias.MemorySegment.insights)
+        m.open(route: Route.allTasks)
+        #expect(m.tab == HiTab.home && m.path == [Route.allTasks])
+        m.open(route: Route.newTask(computer: "aid1"))
+        #expect(m.path == [Route.allTasks, Route.newTask(computer: "aid1")])
+    }
+
+    @Test func searchHandsOverWhenATabIsChosen() {
+        let m = MenuState()
+        m.openSearch("quote")
+        #expect(m.homePath == [Route.search("quote")])
+        m.openNow(.memory)                                    // a search result opens Memory: the Search screen closes
+        #expect(m.homePath.isEmpty)
+        #expect(m.tab == HiTab.memory)
+    }
+
+    @Test func destinationReadsAndWritesTheTabState() {
+        let m = MenuState()
+        #expect(m.destination == MenuDestination.home)
+        m.destination = .moments
+        #expect(m.tab == HiTab.memory && m.memorySegment == DestinationAlias.MemorySegment.moments)
+        #expect(m.destination == MenuDestination.moments)
+        m.destination = .agents
+        #expect(m.tab == HiTab.anet && m.destination == MenuDestination.anet)
+        m.destination = .settings
+        #expect(m.tab == HiTab.anet && m.path == [Route.settings] && m.destination == MenuDestination.settings)
+    }
+
+    @Test func pageOfEachTabState() {
+        let notes = DestinationAlias.MemorySegment.notes
+        #expect(MenuState.page(tab: .home, top: nil, segment: notes) == .home)
+        #expect(MenuState.page(tab: .anet, top: nil, segment: notes) == .anet)
+        #expect(MenuState.page(tab: .memory, top: nil, segment: notes) == .memory)
+        #expect(MenuState.page(tab: .memory, top: nil, segment: .moments) == .moments)
+        #expect(MenuState.page(tab: .memory, top: nil, segment: .insights) == .insights)
+        #expect(MenuState.page(tab: .home, top: .requests, segment: notes) == .approvals)
+        #expect(MenuState.page(tab: .home, top: .allTasks, segment: notes) == .tasks)
+        #expect(MenuState.page(tab: .home, top: .task("t"), segment: notes) == .tasks)
+        #expect(MenuState.page(tab: .memory, top: .settingsPage("privacy"), segment: notes) == .settings)
+        #expect(MenuState.page(tab: .home, top: .licences, segment: notes) == .settings)
+        #expect(MenuState.page(tab: .home, top: .computer("aid1"), segment: notes) == .anet)
+        #expect(MenuState.page(tab: .home, top: .search(""), segment: notes) == .memory)
     }
 
     @Test func presentWaitsForAnOpenDrawer() {
         let m = MenuState()
-        m.openSearch()
-        #expect(m.drawer == MenuDrawer.search(""))
-        m.openLicences()                                      // not in place: the open drawer closes first
+        m.present(.calendar)
+        #expect(m.drawer == MenuDrawer.calendar)
+        m.present(.pair)                                      // the open drawer closes first
         #expect(m.drawer == nil)
     }
 }

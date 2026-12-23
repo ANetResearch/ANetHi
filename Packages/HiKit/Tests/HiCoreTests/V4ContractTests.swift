@@ -36,11 +36,4 @@ import Testing
         #expect(TraceFormatter.coalesce(previous: a, new: c) == nil)
     }
 
-    @Test func menuPanTargets() {
-        #expect(MenuPanTargets.shouldBegin(startX: 5, translation: CGSize(width: 20, height: 4), isOpen: false, inStageZone: false))
-        #expect(!MenuPanTargets.shouldBegin(startX: 200, translation: CGSize(width: 20, height: 4), isOpen: false, inStageZone: false))
-        #expect(!MenuPanTargets.shouldBegin(startX: 5, translation: CGSize(width: 20, height: 30), isOpen: false, inStageZone: false))
-        #expect(MenuPanTargets.settlesOpen(progress: 0.4, velocityX: 0))
-        #expect(!MenuPanTargets.settlesOpen(progress: 0.2, velocityX: 0))
-    }
 }

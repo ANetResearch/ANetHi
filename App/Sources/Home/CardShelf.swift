@@ -58,7 +58,8 @@ struct CardShelf: View {
         }
     }
 
-    private var menuShowing: Bool { session.menu.isOpen || session.menu.progress > 0.02 }
+    /// Another tab or a pushed screen covers the Home root (the sidebar menu of before, ia-spec 3.1).
+    private var menuShowing: Bool { session.menu.tab != .home || !session.menu.homePath.isEmpty }
 
     /// Every condition of 1.1 except "has cards".
     private var allowed: Bool {
@@ -119,7 +120,7 @@ struct CardShelf: View {
         // Only the owner's own acts count, never a scene or the system changing the Stage.
         .onChange(of: session.router.outcome?.id) { _, id in if id != nil { noteActed() } }
         .onChange(of: stage.occupant.isRecording) { _, r in if r { noteActed() } }
-        .onChange(of: session.menu.isOpen) { _, open in if open { noteActed() } }
+        .onChange(of: session.menu.tab) { _, t in if t != .home { noteActed() } }
         #if DEBUG
         .task(id: session.entries.count) { (store as? FixtureCardStore)?.bind(session) }
         .onChange(of: CardSceneState.shared.openMenuIndex, initial: true) { _, i in
@@ -153,7 +154,7 @@ struct CardShelf: View {
 
     private func tile(_ card: HiCard, index i: Int) -> some View {
         CardTile(card: card, side: side, titleLine: titleLine, showsTitles: showsTitles, titleLines: 1,
-                 reveals: seen.contains(card.id), animates: visible && session.menu.progress == 0,
+                 reveals: seen.contains(card.id), animates: visible,
                  identifier: "home.card.\(i)", menuOpen: menuBinding(card.id),
                  onTap: { noteActed(); CardActions.tap(card, session: session) },
                  onRemove: { CardActions.remove(card, session: session) })

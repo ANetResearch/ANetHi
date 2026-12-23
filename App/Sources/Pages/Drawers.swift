@@ -121,11 +121,11 @@ struct SearchDrawer: View {
         }
     }
 
-    /// 选中结果：关抽屉 → 去 Memory → 展开那一天 → 打开 Peek。
+    /// 选中结果：关 Search → 去 Memory（Notes）→ 展开那一天 → 打开 Peek。
     private func open(_ h: MemoryHit) {
         let menu = session.menu
         menu.dismissDrawer {
-            if menu.destination != .memory { menu.openNow(.memory) }
+            menu.openNow(.memory)      // also closes this Search screen and returns Memory to Notes (ia-spec 3.1)
             menu.memoryDay = h.at
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -134,7 +134,7 @@ struct SearchDrawer: View {
         }
     }
 
-    /// Ask instead：关抽屉 → 回首页 → 当作 Ask 发出（`.ask` 路由由 HomeStage 消费）。
+    /// Ask instead：关 Search → 回首页 → 当作 Ask 发出（`.ask` 路由由 HomeStage 消费）。
     private func ask(_ q: String) {
         let menu = session.menu
         menu.dismissDrawer {

@@ -127,12 +127,15 @@ final class HistoryUITests: XCTestCase {
         shot("5-peek")
     }
 
-    func testRightSwipeOverHistoryOpensTheMenu() {
+    /// Since the tab bar (ia-spec 3.1) a right swipe over the history opens nothing; Memory is one tap away.
+    func testTabBarReachesMemoryFromHistory() {
         launch(scene: "history-large", fixture: "large")
         scrollUp(0.5)
         sleep(1)
         at(w * 0.2, h * 0.4).press(forDuration: 0.05, thenDragTo: at(w * 0.9, h * 0.42), withVelocity: .default, thenHoldForDuration: 0.05)
-        XCTAssertTrue(app.buttons["menu.memory"].waitForExistence(timeout: 3), "a right swipe over the history opens the menu")
+        XCTAssertTrue(app.buttons["tab.home"].isSelected, "the swipe leaves Home where it is")
+        app.buttons["tab.memory"].tap()
+        XCTAssertTrue(app.descendants(matching: .any)["memory.segments"].waitForExistence(timeout: 4), "the Memory tab opens")
     }
 
     /// Measured on the simulator over the 5000-item fixture: scrolling up through the history (hitches, frame rate).

@@ -479,7 +479,7 @@ struct InboxTranscriptDrawer: View {
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             ShDrawerFooter {
-                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.drawer = .session(ref) }      // always the session of this transcript; lane ia-h1 makes it `back()`
+                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.back() }      // the session screen this transcript was pushed from
             }
         }
         .task(id: "\(InboxWiring.center?.revision ?? 0)") { load() }
