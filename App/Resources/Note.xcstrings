@@ -745,7 +745,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "交给 Agent 改这一页"
+            "value": "交给智能体修改这一页"
           }
         }
       }
@@ -983,7 +983,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没有可用的云端模型 · 先用本机检索"
+            "value": "没有可用的云端模型 · 先在这台手机上检索"
           }
         }
       }
@@ -1136,7 +1136,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机"
+            "value": "这台手机"
           }
         }
       }
@@ -1986,7 +1986,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机转写"
+            "value": "在这台手机上转写"
           }
         }
       }

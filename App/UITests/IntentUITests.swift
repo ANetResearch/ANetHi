@@ -180,7 +180,7 @@ final class IntentUITests: XCTestCase {
     func testTaskLineShowsTaskPhoneAndStartsARunCard() {
         launch()
         type("Turn this week's notes into a weekly report", "帮我把这周的笔记整理成周报")
-        expectMode(word("Task · phone", "任务 · 本机"))
+        expectMode(word("Task · phone", "任务 · 这台手机"))
         shot("mode-task-phone")
         tapSend()
         XCTAssertTrue(element(containing: word("This phone", "这台手机")).waitForExistence(timeout: 10), "the run is not listed under Working on Home")

@@ -11,17 +11,15 @@ import HiDesign
 nonisolated enum PresenceState: String, Codable, Hashable, CaseIterable, Sendable {
     case thinking, working, delegating, waiting, needsAttention, paused, completed, failed
 
-    /// English key in the string catalog (also the English text).
+    /// Key of the state word in the string catalog. Rule C7 of ia-spec: only the four states are shown (Needs you, Working, Done,
+    /// Failed). Thinking, delegating, waiting on another step and a paused run all show Working; a paused run is told apart by its
+    /// Resume control, not by a fifth state word.
     var labelKey: String {
         switch self {
-        case .thinking: "Thinking"
-        case .working: "Working"
-        case .delegating: "Delegating"
-        case .waiting: "Waiting"
-        case .needsAttention: "Needs attention"
-        case .paused: "Paused"
-        case .completed: "Completed"
-        case .failed: "Failed"
+        case .thinking, .working, .delegating, .waiting, .paused: "Working"
+        case .needsAttention: "Needs you"
+        case .completed: "state.done"
+        case .failed: "state.failed"
         }
     }
 

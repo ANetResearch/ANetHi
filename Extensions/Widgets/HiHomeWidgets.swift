@@ -4,7 +4,7 @@ import HiDesign
 import SwiftUI
 import WidgetKit
 
-// 主屏小组件（§10.6）：小 = 一个大 mic（录一段）；中 = 最近 3 条记忆标题 + 待办 N（中性，无红色计数）。
+// 主屏小组件（§10.6）：小 = 一个大 mic（录一段）；中 = 最近 3 条记忆标题 + "Needs you N"（ia-spec 3.9；中性，无红色计数）。
 
 struct HiEntry: TimelineEntry {
     let date: Date
@@ -37,9 +37,10 @@ struct HiRecentWidget: Widget {
         StaticConfiguration(kind: "chat.anet.hi.widget", provider: HiSnapshotProvider()) { e in
             RecentView(snapshot: e.snapshot).hiLanguage()
                 .containerBackground(Color.sh.background, for: .widget)
+                .widgetURL(HiLinks.home)          // a tap opens Home (ia-spec 3.9)
         }
         .configurationDisplayName("Recent")
-        .description("Your latest memories and what is waiting.")
+        .description("Recent memories and what needs you.")
         .supportedFamilies([.systemMedium])
     }
 }

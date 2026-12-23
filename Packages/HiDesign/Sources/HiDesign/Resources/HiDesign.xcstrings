@@ -501,7 +501,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "交给 Agent"
+            "value": "交给智能体"
           }
         }
       }
@@ -586,7 +586,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机"
+            "value": "这台手机"
           }
         }
       }
@@ -739,7 +739,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "只在这部手机上"
+            "value": "只在这台手机上"
           }
         }
       }
@@ -1113,7 +1113,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发送至 %@ · 本机还原"
+            "value": "发送至 %@ · 在这台手机上还原"
           }
         }
       }
@@ -1130,7 +1130,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发送至 %@，本机还原"
+            "value": "发送至 %@，在这台手机上还原"
           }
         }
       }

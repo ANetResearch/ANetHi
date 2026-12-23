@@ -1220,7 +1220,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "它会从这部手机中移除。用过它的回答会保留原文。"
+            "value" : "它会从这台手机中移除。用过它的回答会保留原文。"
           }
         }
       }
@@ -1401,13 +1401,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I keep what you tell me on this phone."
+            "value" : "What is said here is kept on this phone only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你告诉我的内容只保存在这部手机上。"
+            "value" : "你说的内容只保存在这台手机上。"
           }
         }
       }
@@ -1588,7 +1588,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hi. I keep what you tell me."
+            "value" : "Hi. Everything said here is kept."
           }
         },
         "zh-Hans" : {
@@ -2104,7 +2104,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "任务需要本机的模型，或一台已配对的电脑。"
+            "value" : "任务需要这台手机上的模型，或一台已配对的电脑。"
           }
         }
       }
@@ -2223,7 +2223,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已回复 agent"
+            "value" : "已回复智能体"
           }
         }
       }
@@ -2495,7 +2495,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已在本机开始任务"
+            "value" : "已在这台手机上开始任务"
           }
         }
       }
@@ -2529,7 +2529,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在本机做 · 没有配对的电脑"
+            "value" : "在这台手机上做 · 没有配对的电脑"
           }
         }
       }
@@ -3005,7 +3005,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "任务 · 本机"
+            "value" : "任务 · 这台手机"
           }
         }
       }
@@ -3339,13 +3339,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remind me"
+            "value" : "Set a reminder"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提醒我"
+            "value" : "设置提醒"
           }
         }
       }
@@ -3821,7 +3821,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已在本机完成"
+            "value" : "已在这台手机上完成"
           }
         }
       }
@@ -4042,7 +4042,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在本机"
+            "value" : "在这台手机上"
           }
         }
       }
@@ -4485,7 +4485,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "本机上的 Hi 需要一个模型，请在设置里添加。"
+            "value" : "这台手机上的 Hi 需要一个模型，请在设置里添加。"
           }
         }
       }
@@ -4570,7 +4570,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在本机上做"
+            "value" : "在这台手机上做"
           }
         }
       }
@@ -4672,7 +4672,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有任何内容离开这部手机。"
+            "value" : "没有任何内容离开这台手机。"
           }
         }
       }
@@ -4774,7 +4774,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "%lld 个来源 · 保存在本机"
+            "value" : "%lld 个来源 · 保存在这台手机上"
           }
         }
       }
@@ -4791,7 +4791,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "1 个来源 · 保存在本机"
+            "value" : "1 个来源 · 保存在这台手机上"
           }
         }
       }
@@ -4853,13 +4853,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For %1$@ · T%2$lld"
+            "value" : "For %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给 %1$@ · T%2$lld"
+            "value" : "交给 %@"
           }
         }
       }
@@ -4870,13 +4870,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For your agent · T%lld"
+            "value" : "For a computer"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给代理 · T%lld"
+            "value" : "交给电脑"
           }
         }
       }

@@ -252,7 +252,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "已授权 Agent"
+            "value": "已授权的智能体"
           }
         }
       }
@@ -320,7 +320,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Agent"
+            "value": "智能体"
           }
         }
       }
@@ -354,7 +354,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后交给 DeepSeek 作答，先在本机脱敏。"
+            "value": "之后交给 DeepSeek 作答，先在这台手机上脱敏。"
           }
         }
       }
@@ -371,7 +371,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后交给你自己的模型作答，先在本机脱敏。"
+            "value": "之后交给你自己的模型作答，先在这台手机上脱敏。"
           }
         }
       }
@@ -762,7 +762,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "全部只存在这部手机上。"
+            "value": "全部只存在这台手机上。"
           }
         }
       }
@@ -1000,7 +1000,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "之后只在本机作答。"
+            "value": "之后只在这台手机上作答。"
           }
         }
       }
@@ -1051,7 +1051,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "我来整理。全部只存在这部手机上。"
+            "value": "我来整理。全部只存在这台手机上。"
           }
         }
       }
@@ -1204,7 +1204,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "含财务或证件信息的记忆只在本机检索。"
+            "value": "含财务或证件信息的记忆只在这台手机上检索。"
           }
         }
       }
@@ -1629,7 +1629,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机"
+            "value": "这台手机"
           }
         }
       }
@@ -1867,7 +1867,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "拍照需要相机。照片只存在这部手机上。"
+            "value": "拍照需要相机。照片只存在这台手机上。"
           }
         }
       }
@@ -2020,7 +2020,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "发出去之前，先在本机脱敏。"
+            "value": "发出去之前，先在这台手机上脱敏。"
           }
         }
       }
@@ -2377,7 +2377,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "本机"
+            "value": "这台手机"
           }
         }
       }
@@ -2445,7 +2445,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "Key 只存在这部手机的钥匙串里。"
+            "value": "Key 只存在这台手机的钥匙串里。"
           }
         }
       }
@@ -2479,7 +2479,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "仅本机"
+            "value": "仅这台手机"
           }
         }
       }
@@ -2496,7 +2496,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要录音，需要麦克风和语音识别。音频与转写只存在这部手机上。"
+            "value": "要录音，需要麦克风和语音识别。音频与转写只存在这台手机上。"
           }
         }
       }
@@ -2530,7 +2530,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "讲给我听时需要录制屏幕。录屏只存在这部手机上。"
+            "value": "讲给我听时需要录制屏幕。录屏只存在这台手机上。"
           }
         }
       }
@@ -2752,6 +2752,210 @@
           "stringUnit": {
             "state": "translated",
             "value": "自带 Key"
+          }
+        }
+      }
+    },
+    "setup.notNow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Not now"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "暂不"
+          }
+        }
+      }
+    },
+    "setup.notifications.allow": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Allow notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "允许通知"
+          }
+        }
+      }
+    },
+    "setup.notifications.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Requests and results arrive as notifications."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "请求和结果会以通知形式送达。"
+          }
+        }
+      }
+    },
+    "setup.notifications.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Notifications"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "通知"
+          }
+        }
+      }
+    },
+    "setup.pair.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "In ANet One, open ANet > Pair a device and scan the code."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在 ANet One 中打开“ANet > 配对设备”，扫描二维码。"
+          }
+        }
+      }
+    },
+    "setup.pair.later": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Later"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "稍后"
+          }
+        }
+      }
+    },
+    "setup.pair.scan": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Scan code"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "扫描二维码"
+          }
+        }
+      }
+    },
+    "setup.pair.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Pair a computer"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "配对电脑"
+          }
+        }
+      }
+    },
+    "setup.ready.body": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Home shows what needs you and what is working. Memory keeps notes and moments. ANet lists computers and devices."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "首页显示需要你处理和进行中的事项；记忆保存笔记和小画；ANet 列出电脑和设备。"
+          }
+        }
+      }
+    },
+    "setup.ready.title": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Ready"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "准备就绪"
+          }
+        }
+      }
+    },
+    "setup.start": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "开始"
+          }
+        }
+      }
+    },
+    "setup.step": {
+      "extractionState": "manual",
+      "localizations": {
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Step %1$lld of %2$lld"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "第 %1$lld 步，共 %2$lld 步"
           }
         }
       }

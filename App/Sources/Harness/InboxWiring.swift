@@ -96,15 +96,25 @@ enum InboxWiring {
             guard let t = text?.trimmingCharacters(in: .whitespacesAndNewlines), !t.isEmpty else { return }
             response = .choose(choice: nil, choices: nil, text: t, values: nil)
         default:
-            // Tapped: open the page the item lives on (the app is coming to the front; its own poll takes over).
-            let route: ShellRoute = InboxRefs.isInbox(task: ref) ? .go(.tasks) : .go(.approvals)
-            if let open { open(route) } else { HiRuntime.shared.pendingRoute = InboxRefs.isInbox(task: ref) ? "inbox.tasks" : "inbox.approvals" }
+            // Tapped: open the item itself (the app is coming to the front; its own poll takes over). ia-spec 3.9.
+            if let open { open(tapRoute(ref)) } else { HiRuntime.shared.pendingRoute = pendingTapRoute(ref) }
             return
         }
         guard let client = HarnessHost.shared.inboxClient ?? center?.client else { return }
         let out = await client.answer(ref, response, surface: .notification, background: true)
         inboxLog.info("notification answer \(String(describing: out), privacy: .public)")
         center?.reload()
+    }
+
+    /// Where a tapped Inbox notification goes (ia-spec 3.9): a request opens through `MenuState.openRequest` (its task with the request in
+    /// view, or All requests with it); a task or a session opens the task.
+    static func tapRoute(_ ref: String) -> ShellRoute {
+        InboxRefs.isInbox(request: ref) ? .request(ref) : .open(.task(ref))
+    }
+
+    /// The same, as the string route `AppModel.onActive` reads when the app model was not there yet (`PendingRoute`).
+    static func pendingTapRoute(_ ref: String) -> String {
+        InboxRefs.isInbox(request: ref) ? "inbox.request:" + ref : "inbox.task:" + ref
     }
 }
 
@@ -160,6 +170,25 @@ nonisolated struct InboxNotifier: InboxNotifying {
         }
     }
 
+    /// The words of a notice (ia-spec 3.9). With previews on (`summary` set; the lock screen shows it), the title names the task's agent
+    /// and the body is "{kind} · {summary}". Without previews, as today: the generic title and the kind of thing that waits.
+    static func content(_ n: InboxNotice) -> (title: String, body: String) {
+        let generic = V4.node("inbox.notify.title")
+        guard let summary = n.summary?.trimmingCharacters(in: .whitespacesAndNewlines), !summary.isEmpty else { return (generic, body(n)) }
+        let agent = (n.agent ?? "").trimmingCharacters(in: .whitespacesAndNewlines)
+        let title = agent.isEmpty ? generic : agent
+        return (title, String(format: hiL("notify.request"), locale: .hi, kindWord(n), summary))
+    }
+
+    /// The kind of a notice in one word (the shared vocabulary of ia-spec 6.1).
+    static func kindWord(_ n: InboxNotice) -> String {
+        switch n.kind {
+        case .approval, .approvalHigh: hiL("Approval")
+        case .question: hiL("Question")
+        case .result, .message: hiL("Task")
+        }
+    }
+
     /// Both answering actions need the device unlocked: an answer is signed by this phone's node, and an Allow is a decision.
     static func categories() -> Set<UNNotificationCategory> {
         let allow = UNNotificationAction(identifier: Action.allow, title: V4.node("inbox.action.allow"), options: [.authenticationRequired])
@@ -191,8 +220,9 @@ nonisolated struct InboxNotifier: InboxNotifying {
     func post(_ n: InboxNotice) async {
         guard await allowed() else { return }
         let c = UNMutableNotificationContent()
-        c.title = V4.node("inbox.notify.title")
-        c.body = Self.body(n)
+        let words = Self.content(n)
+        c.title = words.title
+        c.body = words.body
         c.sound = nil
         c.categoryIdentifier = Self.category(n)
         c.threadIdentifier = "chat.anet.hi.inbox"

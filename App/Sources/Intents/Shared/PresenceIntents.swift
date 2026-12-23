@@ -10,7 +10,7 @@ import Foundation
 // submitted by a foreground app (BGTaskRequest.h), so a Resume from the Lock Screen has to bring the app up (doc 17 s7.4; device spike S5).
 
 struct PausePresenceIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Pause agent"
+    static let title: LocalizedStringResource = "Pause task"
     static var supportedModes: IntentModes { .background }
     static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 
@@ -27,7 +27,7 @@ struct PausePresenceIntent: LiveActivityIntent {
 }
 
 struct ResumePresenceIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Resume agent"
+    static let title: LocalizedStringResource = "Resume task"
     static var supportedModes: IntentModes { .foreground }
 
     @Parameter(title: "Run") var runID: String
@@ -43,7 +43,7 @@ struct ResumePresenceIntent: LiveActivityIntent {
 }
 
 struct StopPresenceIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Stop agent"
+    static let title: LocalizedStringResource = "Stop task"
     static var supportedModes: IntentModes { .background }
     static var authenticationPolicy: IntentAuthenticationPolicy { .alwaysAllowed }
 

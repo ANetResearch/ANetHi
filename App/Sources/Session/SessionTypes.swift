@@ -53,6 +53,13 @@ enum ShellRoute: Equatable, Sendable {
     case search(String?)
     /// 回首页并把这句话当作 Ask 发送（搜索里的 "Ask Hi: …"）。消费者：`HomeStage`（WP2）。
     case ask(String)
+
+    // MARK: Links and notification taps (ia-spec 3.9, lane ia-h3). Consumer: `V4Root`.
+    /// Opens a screen of the tab navigation through `MenuState.open(route:)` (a task from a link or a notification).
+    case open(Route)
+    /// Opens a request through `MenuState.openRequest(_:)`: its task with the request in view, or All requests. An empty id opens
+    /// All requests.
+    case request(String)
 }
 
 /// 需要给用户看一句话的瞬时状态。**用 key 而不是已渲染的字符串**，所以语言实时切换时也对。

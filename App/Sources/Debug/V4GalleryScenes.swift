@@ -140,7 +140,7 @@ private struct GalleryButtons: View {
                     ShProgress(value: 0.6).frame(width: 140)
                     ShSpinner()
                     ShDot(size: 8).accessibilityLabel("Waiting")
-                    ShDot(size: 14, pulsing: true).accessibilityLabel("Recording")
+                    ShDot(size: 14, pulsing: true, tone: .recording).accessibilityLabel("Recording")
                 }
             }
         }

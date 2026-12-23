@@ -58,6 +58,31 @@ for n, strs in cats.items():
             fail.append(f"{n}.{k}: imperative help text")
         # same placeholder count in en and zh
         if sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", en)) != sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", zh)): fail.append(f"{n}.{k}: placeholder mismatch")
+# ia-spec 1.2 and 6.14 (lane ia-h3): the V4 tables never say "代理" (an agent is 智能体), "ANet Inbox" (everyday copy says ANet or names
+# the computer), or the first person "me" in English. Allowed: text the composer is prefilled with, which the owner then sends as their own.
+ME_ALLOW = {("V4Home", "photo.remind.draft")}
+for n in V4NAMES:
+    for k, v in cats[n].items():
+        loc = v.get("localizations", {})
+        en = loc.get("en", {}).get("stringUnit", {}).get("value", "") or ""
+        zh = loc.get("zh-Hans", {}).get("stringUnit", {}).get("value", "") or ""
+        if "代理" in zh: fail.append(f"{n}.{k}: 代理 in zh-Hans (use 智能体)")
+        if "ANet Inbox" in en or "ANet Inbox" in zh: fail.append(f"{n}.{k}: ANet Inbox in everyday copy")
+        if re.search(r"\bme\b", en, re.I) and (n, k) not in ME_ALLOW: fail.append(f"{n}.{k}: first person 'me' in en")
+        # ia-spec 1.2 (review of ia-h3): a computer is never a node; requests are not mail; a computer is Connected or Not
+        # responding; trust levels are words, never T0-T3; level 3 is "Act without asking", never Autopilot.
+        if re.search(r"\bnodes?\b|\bmailbox|\bautopilot\b|\bT%(?:\d\$)?lld", en, re.I): fail.append(f"{n}.{k}: never-say term in en ({en!r})")
+        if en.strip() in ("Online", "Offline") or zh.strip() in ("在线", "离线"): fail.append(f"{n}.{k}: Online/Offline (use Connected / Not responding)")
+        if re.search(r"节点|信箱|自动模式|自动档|T%(?:\d\$)?lld", zh): fail.append(f"{n}.{k}: never-say term in zh-Hans ({zh!r})")
+# ia-spec 1.2: 本机 and 这部手机 are never said (这台手机), and an agent is 智能体 in Chinese, in every app catalog.
+ZH_NEVER = re.compile(r"本机|这部手机|agent", re.I)
+ZH_NEVER_ALLOW = re.compile(r"Agent Network|agentnetwork\.org\.cn")      # the product name of the wordmark and its domain
+for f in sorted(glob.glob("App/Resources/*.xcstrings") + glob.glob("Extensions/*/*.xcstrings")
+                + ["Packages/HiDesign/Sources/HiDesign/Resources/HiDesign.xcstrings"]):
+    if f.endswith("InfoPlist.xcstrings"): continue
+    for k, v in json.load(open(f, encoding="utf-8"))["strings"].items():
+        zh = v.get("localizations", {}).get("zh-Hans", {}).get("stringUnit", {}).get("value", "") or ""
+        if ZH_NEVER.search(ZH_NEVER_ALLOW.sub("", zh)): fail.append(f"{f}: {k!r}: never-say term in zh-Hans ({zh!r})")
 # V4 表必须有 key 且 en/zh 齐全（上面循环已逐 key 检查缺失）；这里检查表本身非空。
 for n in V4NAMES:
     if not cats[n]: fail.append(f"{n}: empty catalog")

@@ -74,6 +74,10 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
             await InboxWiring.handle(identifier: id, action: action, text: text)
             return
         }
+        if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let route = ForegroundNotice.tapRoute(identifier: req.identifier) {
+            await MainActor.run { NotificationTapRouter.open(route) }
+            return
+        }
         guard ForegroundNotice.classify(identifier: req.identifier, isRemote: req.trigger is UNPushNotificationTrigger) == .push else { return }
         await MainActor.run { PushWakeHost.handle(completion: { _ in }) }
     }
@@ -97,6 +101,24 @@ nonisolated enum ForegroundNotice: Equatable, Sendable {
         case .reminder: [.banner, .list, .sound]
         case .other: [.banner, .list]
         }
+    }
+
+    /// Where a tapped harness notice goes (ia-spec 3.9), as a `PendingRoute` string: every harness notice (an approval, requests
+    /// waiting, the due check) opens Home. Inbox notifications are routed by `InboxWiring`; other
+    /// notifications keep the system's default (the app opens where it was).
+    static func tapRoute(identifier: String) -> String? {
+        // ia-spec 3.9: every harness notice (LocalNotifier.Id: waiting, approval, floor) opens Home, where Needs you lists the request.
+        if identifier.hasPrefix("chat.anet.hi.notify.") { return "home" }
+        return nil
+    }
+}
+
+/// Applies a tapped notification's route: through the app model's shell route when it is there, else through the runtime's pending
+/// route, which `AppModel.onActive` reads (`PendingRoute`).
+@MainActor
+enum NotificationTapRouter {
+    static func open(_ route: String) {
+        if let open = InboxWiring.open, let r = PendingRoute.shellRoute(route) { open(r) } else { HiRuntime.shared.pendingRoute = route }
     }
 }
 

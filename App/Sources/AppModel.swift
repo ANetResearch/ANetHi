@@ -202,7 +202,7 @@ final class AppModel {
 
     func reload() {
         items = (try? vault.recent(limit: 500)) ?? []
-        LiveActivityBridge.shared.refreshSnapshot(vault: vault, pending: commandCenter?.pending.count ?? 0)
+        LiveActivityBridge.shared.refreshSnapshot(vault: vault, pending: LiveActivityBridge.currentNeedsYouCount(commandCenter?.pending ?? []))
     }
 
     /// 前台/被唤醒时：收 spool，补扫截屏。
@@ -224,12 +224,9 @@ final class AppModel {
             case "listen": Task { await listen.press(from: .intent) }
             case "listen.control": Task { await listen.press(from: .control) }
             default:
-                // V4：ask:<q> → 首页发问；approval:<id> → 回首页（批准在 Stage 里）。
-                if route.hasPrefix("ask:") { pendingShellRoute = .ask(String(route.dropFirst(4))) }
-                else if route.hasPrefix("approval:") { pendingShellRoute = .go(.home) }
-                // A tapped ANet Inbox notification (4.2) when the app model was not there yet.
-                else if route == "inbox.approvals" { pendingShellRoute = .go(.approvals) }
-                else if route == "inbox.tasks" { pendingShellRoute = .go(.tasks) }
+                // ask:<q> asks on Home; approval:<id> opens the request; a tapped notification (Inbox `inbox.request:<ref>`,
+                // `inbox.task:<ref>`, a harness notice `home`) when the app model was not there yet (ia-spec 3.9, `PendingRoute`).
+                if let r = PendingRoute.shellRoute(route) { pendingShellRoute = r }
             }
         }
         noteStore.housekeeping()

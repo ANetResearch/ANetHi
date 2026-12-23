@@ -114,7 +114,21 @@ final class LiveActivityBridge {
         observePushTokens()
         endOrphanedRecordings()
         observe()
+        observeRuns()
         reconcile()
+    }
+
+    /// A run of Hi that starts or stops asking changes the count: rewrite the widget's snapshot (the Live Activities are not touched).
+    private func observeRuns() {
+        withObservationTracking {
+            _ = LocalAgent.shared.runs
+        } onChange: { [weak self] in
+            Task { @MainActor in
+                guard let self else { return }
+                if let hub = self.hub { self.writeSnapshot(hub) }
+                self.observeRuns()
+            }
+        }
     }
 
     private func observe() {
@@ -140,13 +154,13 @@ final class LiveActivityBridge {
         var names: [String: String?] = [:]
         for t in running {
             let step = t.steps.last(where: { $0.state == .running || $0.state == .waiting })?.title ?? t.steps.last?.title ?? t.title
-            want[t.id] = .init(phase: .running, stage: String(localized: "Running", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: step,
+            want[t.id] = .init(phase: .running, stage: String(localized: "Working", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: step,
                                autopilotUntil: autopilot(hub, t.id, now))
             names[t.id] = t.agent
         }
         for a in waiting.sorted(by: { $0.createdAt < $1.createdAt }) {     // 同任务多次审批合并为最新一条
             let t = hub.task(a.taskID)
-            want[a.taskID] = .init(phase: .approve, stage: String(localized: "Waiting for you", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: a.summary,
+            want[a.taskID] = .init(phase: .approve, stage: String(localized: "Needs you", bundle: .main.hi, locale: .hi, comment: "Live Activity stage"), text: a.summary,
                                    risk: a.risk, approvalID: a.id, expiresAt: a.expiresAt, autopilotUntil: autopilot(hub, a.taskID, now))
             names[a.taskID] = t?.agent
         }
@@ -224,10 +238,32 @@ final class LiveActivityBridge {
 
     private func writeSnapshot(_ hub: CommandHub) {
         let titles = ((try? hub.vault.recent(limit: 3)) ?? []).map { $0.title }.filter { !$0.isEmpty }
-        let snap = HiShared.Snapshot(titles: titles, pending: hub.pending.count, updatedAt: Date())
+        let snap = HiShared.Snapshot(titles: titles, pending: Self.currentNeedsYouCount(hub.pending), updatedAt: Date())
         guard snap.titles != HiShared.snapshot?.titles || snap.pending != HiShared.snapshot?.pending else { return }
         HiShared.snapshot = snap
         WidgetCenter.shared.reloadTimelines(ofKind: "chat.anet.hi.widget")
+    }
+
+    /// The Needs you count of the widget (ia-spec 3.2.1, 3.9, rule C5): the same three sources as the Home tab badge, each request
+    /// once: approvals not decided on this phone, questions of the computers, and runs of Hi that ask the owner. Queued tasks are
+    /// not requests and are not counted.
+    static func needsYouCount(_ pending: [PendingItem], decided: Set<String> = [], askingRuns: [String] = []) -> Int {
+        let approvals = pending.filter { $0.kind == .approval && !decided.contains($0.id) }.map(\.id)
+        let questions = pending.filter { $0.kind == .clarify }.map(\.id)
+        return NeedsYou.phoneCount(approvals: approvals, inboxQuestions: questions, hiQuestions: askingRuns)
+    }
+
+    /// Ids of the runs of Hi that ask the owner a question: the third source of the count.
+    static func askingRunIDs(_ runs: [LocalAgent.Run]) -> [String] {
+        runs.compactMap { r -> String? in
+            if case .asking = r.phase { return r.id }
+            return nil
+        }
+    }
+
+    /// The count of this phone now, from the hub's requests and the runs of Hi.
+    static func currentNeedsYouCount(_ pending: [PendingItem]) -> Int {
+        needsYouCount(pending, askingRuns: askingRunIDs(LocalAgent.shared.runs))
     }
 
     /// 新记忆写入后刷新小组件（不依赖指令中心）。

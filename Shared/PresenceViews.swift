@@ -19,7 +19,7 @@ import SwiftUI
 //   - the state word, place, count and bar keep `contentTransition`;
 //   - nothing loops. A "working" state is a state, not an animation. Reduce Motion: opacity only, the mark does not move.
 // Colour rules: the smiley keeps its own colours. Interface red (`Color.anet.accentRed`) appears only as a 6 pt dot beside the
-// "Needs attention" label (`PresenceState.usesAccent`); all other states use the neutral shadcn ink ladder.
+// "Needs you" label (`PresenceState.usesAccent`); all other states use the neutral shadcn ink ladder.
 // Icon sizes: ICON-STD v1 allows 12 / 16 / 20 / 24 / 28 only (scripts/lint-icons.sh scans Shared and Extensions too). Any other size,
 // 10, 11 and 14 included, trips the Icon assert, and in the widget extension that kills the island (device crash 2026-12-05).
 
@@ -42,8 +42,8 @@ struct PresenceAccentDot: View {
 /// Glyph + state word (lock screen and expanded island).
 struct PresenceStateBadge: View {
     let state: PresenceState
-    /// false in the expanded island: its trailing region is about 135 pt on an iPhone 18 Pro Max, and "Needs attention" after a glyph was cut
-    /// to "Needs attenti..." (simulator, 2026-12-06). The word says the state; the compact glyph is one tap away.
+    /// false in the expanded island: its trailing region is about 135 pt on an iPhone 18 Pro Max, and a long state word after a glyph was cut
+    /// short (simulator, 2026-12-06). The word says the state; the compact glyph is one tap away.
     var showsGlyph = true
     var body: some View {
         HStack(spacing: 6) {
@@ -150,7 +150,7 @@ struct PresenceControlsRow: View {
                 Button(intent: ApprovalDecisionIntent(approvalID: id, allow: true)) { Text(verbatim: hiL("Allow once")) }.buttonStyle(.sh(.default, size: .sm))
             } else {
                 // A question, a risk 2 approval, or Allow once switched off in Settings: the decision happens in the app.
-                Link(destination: state.deepLink) { Text(verbatim: hiL(state.approvalID != nil ? "Open Hi to review" : "Open Hi")) }.buttonStyle(.sh(.default, size: .sm))
+                Link(destination: state.deepLink) { Text(verbatim: hiL(state.approvalID != nil ? "activity.review" : "Open Hi")) }.buttonStyle(.sh(.default, size: .sm))
             }
         }
         let c = state.visibleControls

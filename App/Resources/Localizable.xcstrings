@@ -183,7 +183,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent"
+            "value" : "智能体"
           }
         }
       }
@@ -200,7 +200,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent 结果"
+            "value" : "智能体结果"
           }
         }
       }
@@ -404,7 +404,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "问一个关于你记忆的问题。原文不会未经脱敏离开这部手机。"
+            "value" : "问一个关于你记忆的问题。原文不会未经脱敏离开这台手机。"
           }
         }
       }
@@ -1067,7 +1067,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "要交给 Agent 执行吗？"
+            "value" : "要交给智能体执行吗？"
           }
         }
       }
@@ -1084,7 +1084,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让 Agent 基于它做点什么"
+            "value" : "让智能体基于它处理"
           }
         }
       }
@@ -1237,7 +1237,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L0 · 仅本机"
+            "value" : "L0 · 仅这台手机"
           }
         }
       }
@@ -1271,7 +1271,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "L2 · 可信 Agent"
+            "value" : "L2 · 可信智能体"
           }
         }
       }
@@ -2319,13 +2319,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revoke autopilot"
+            "value" : "Stop acting without asking"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收回自动"
+            "value" : "停止自动执行"
           }
         }
       }
@@ -2342,7 +2342,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在你的电脑或服务器上运行下面的命令，然后在这里扫码。配对完成后，你在 Hi 里说的任务会交给你自己的 Agent 去做。"
+            "value" : "在你的电脑或服务器上运行下面的命令，然后在这里扫码。配对完成后，你在 Hi 里说的任务会交给你自己的智能体去做。"
           }
         }
       }
@@ -2925,6 +2925,40 @@
         }
       }
     },
+    "state.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "state.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完成"
+          }
+        }
+      }
+    },
     "Step %lld of %lld" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3101,7 +3135,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tell me anything…"
+            "value" : "Write or speak…"
           }
         },
         "zh-Hans" : {
@@ -3316,23 +3350,6 @@
         }
       }
     },
-    "Waiting %lld" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Waiting %lld"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "待办 %lld"
-          }
-        }
-      }
-    },
     "Waiting for you" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3498,7 +3515,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "执行中"
+            "value" : "进行中"
           }
         }
       }
@@ -3685,7 +3702,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存在本机"
+            "value" : "已保存在这台手机上"
           }
         }
       }
@@ -3737,6 +3754,176 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "打开 ANet Hi 直接开始听。再按一次结束。"
+          }
+        }
+      }
+    },
+    "notify.request" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%1$@ · %2$@"
+          }
+        }
+      }
+    },
+    "activity.review" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Review"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "查看"
+          }
+        }
+      }
+    },
+    "widget.needsYou" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs you %lld"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要你 %lld"
+          }
+        }
+      }
+    },
+    "widget.nothing" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nothing needs you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "没有需要你处理的事项"
+          }
+        }
+      }
+    },
+    "Needs you" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Needs you"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "需要你"
+          }
+        }
+      }
+    },
+    "Check for new requests" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Check for new requests"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查新请求"
+          }
+        }
+      }
+    },
+    "Checks for new requests once and lets any waiting work run." : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Checks for new requests once and lets any waiting work run."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "检查一次新请求，并让等待中的工作继续。"
+          }
+        }
+      }
+    },
+    "Pause task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Pause task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "暂停任务"
+          }
+        }
+      }
+    },
+    "Resume task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Resume task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "继续任务"
+          }
+        }
+      }
+    },
+    "Stop task" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Stop task"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "停止任务"
           }
         }
       }

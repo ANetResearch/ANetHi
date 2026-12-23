@@ -17,10 +17,10 @@ struct HiRootView: View {
         if let g = DebugScenes.gallery(for: session) {
             g.background(Color.sh.background).hiLanguage().v3DebugHooks(session: session)
         } else {
-            V4Root(model: model, session: session)
+            V4Root(model: model, session: session).setupGuide(session: session)      // first launch (ia-spec 3.10)
         }
         #else
-        V4Root(model: model, session: session)
+        V4Root(model: model, session: session).setupGuide(session: session)
         #endif
     }
 }
