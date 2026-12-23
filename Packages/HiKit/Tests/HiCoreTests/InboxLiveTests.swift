@@ -185,6 +185,19 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         let still = p.update(visible: false, focus: nil)
         #expect(!still && !p.due(now: Self.t0.addingTimeInterval(600)))
     }
+    @Test func thePeriodicReportComesAMinuteAfterTheLastOne() {
+        var p = InboxPresencePlan()
+        #expect(p.untilDue(now: Self.t0) == InboxPresencePlan.interval)                       // not visible: nothing is due
+        _ = p.update(visible: true, focus: nil)
+        #expect(p.untilDue(now: Self.t0) == 1)                                                // visible, nothing sent yet
+        p.sent(at: Self.t0)
+        // A report on a change at 70 s moves the next one to 130 s (not 180 s): never more than 60 s between two reports.
+        _ = p.update(visible: true, focus: "inbs_k_s-1")
+        p.sent(at: Self.t0.addingTimeInterval(70))
+        #expect(p.untilDue(now: Self.t0.addingTimeInterval(70)) == 60)
+        #expect(p.untilDue(now: Self.t0.addingTimeInterval(120)) == 10)
+        #expect(p.due(now: Self.t0.addingTimeInterval(130)) && p.untilDue(now: Self.t0.addingTimeInterval(131)) == 1)
+    }
 }
 
 // MARK: Client against a fake Inbox of 1.3
@@ -483,5 +496,133 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         #expect(list.first { $0.isThisPhone }?.aid == rig.inbox.phoneAID)
         #expect(list.filter(\.isListedDevice).map(\.name) == ["ANet Card 7F3A"])
         #expect(rig.center.deviceLists[rig.inbox.aid]?.count == 2 && list.allSatisfy { $0.inbox == rig.inbox.aid })
+    }
+
+    // MARK: Review follow-up
+
+    @Test func aReadGivenUpDoesNotMarkTheComputerUnreachable() async throws {
+        let rig = try await rig13()
+        let aid = rig.inbox.aid
+        await rig.inbox.set(waitScale: 1)                                                        // a read waits up to 15 s
+        await rig.inbox.setTimesOutOnCancel(true)                                                // as the node's transport ends it
+        let s = await rig.inbox.startSession(prompt: "Fix the login timeout")
+        await rig.center.refreshSessions()
+        let ref = sessionRef(rig, s.session)
+        await rig.center.fetchTranscript(ref, .newest)
+        rig.center.watchLive(InboxSessionRef(ref))
+        rig.center.setForeground(true)
+        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        // The screen goes away during the wait.
+        rig.center.watchLive(nil)
+        #expect(await eventually { await rig.inbox.waitingNow == 0 })
+        #expect(await eventually { await rig.client.liveSession == nil })
+        rig.center.reload()
+        #expect(rig.store.peer(aid)?.lastError == nil && rig.center.unreachableSince(aid) == nil)
+        // The app leaves the foreground during the wait.
+        rig.center.watchLive(InboxSessionRef(ref))
+        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        rig.center.setForeground(false)
+        #expect(await eventually { await rig.inbox.waitingNow == 0 })
+        rig.center.reload()
+        #expect(rig.store.peer(aid)?.lastError == nil && rig.center.unreachableSince(aid) == nil)
+        // A call given up says nothing of the computer; a call that failed does.
+        let c = rig.client
+        let given = Task { () -> InboxFetchOutcome in
+            try? await Task.sleep(nanoseconds: 2_000_000_000)
+            return await c.failed(aid, InboxCallError.timedOut)
+        }
+        given.cancel()
+        #expect(await given.value == .unavailable && rig.store.peer(aid)?.lastError == nil)
+        #expect(await c.failed(aid, InboxCallError.timedOut) == .unavailable && rig.store.peer(aid)?.lastError == "timed_out")
+        rig.center.watchLive(nil)
+    }
+
+    @Test func leavingWithAHeldReadReportsNotVisibleAgainOnceItEnded() async throws {
+        let rig = try await rig13()
+        await rig.inbox.set(waitScale: 1)
+        let s = await rig.inbox.startSession(prompt: "Fix the login timeout")
+        await rig.center.refreshSessions()
+        let ref = sessionRef(rig, s.session)
+        await rig.center.fetchTranscript(ref, .newest)
+        rig.center.watchLive(InboxSessionRef(ref))
+        rig.center.setForeground(true)
+        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        rig.center.setForeground(false)
+        // Told at once, and again once the read the Inbox may still hold has surely ended (17 s and 1 s; scaled in tests).
+        #expect(await eventually { await rig.inbox.presences.filter { $0.visible == false }.count == 2 })
+        #expect(await rig.inbox.presences.last?.visible == false)
+        // Coming back before then: the second report is not made.
+        rig.center.setForeground(true)
+        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        rig.center.setForeground(false)
+        rig.center.setForeground(true)
+        try? await Task.sleep(nanoseconds: 400_000_000)
+        #expect(await rig.inbox.presences.last?.visible == true)
+        rig.center.watchLive(nil)
+        rig.center.setForeground(false)
+    }
+
+    @Test func aStartWhileHiIsLockedSendsNothing() async throws {
+        let rig = try await rig13()
+        let aid = rig.inbox.aid
+        await rig.client.setLockCheck { true }
+        let calls = await rig.inbox.calls.count
+        let o = await rig.center.startTask(inbox: aid, text: "Fix the broken link", project: "p-web")
+        #expect(o == .refused(InboxANetClient.locked) && InboxStartRefusal(code: InboxANetClient.locked) == .locked)
+        #expect(await rig.inbox.calls.count == calls && rig.center.taskRefs().isEmpty)
+        await rig.client.setLockCheck { false }
+        let o2 = await rig.center.startTask(inbox: aid, text: "Fix the broken link", project: "p-web")
+        guard case .started(_) = o2 else { Issue.record("not started: \(o2)"); return }
+    }
+
+    @Test func aChangeAnswerWithoutACacheIsDropped() async throws {
+        let rig = try await rig13()
+        let s = await rig.inbox.startSession(prompt: "Fix it")
+        await rig.center.refreshSessions()
+        let ref = sessionRef(rig, s.session)
+        // The cache was purged while the read waited: the changes after the cursor are not a page.
+        let changes = #"{"entries":[{"seq":9,"role":"agent","text":"b"}],"first":9,"last":9,"more":true,"epoch":"eaaaaaaaa","rev":70,"removed":[],"reset":false}"#
+        let page = try JSONDecoder().decode(InboxTranscriptPage.self, from: Data(changes.utf8))
+        let kept = await rig.client.applyTranscriptChanges(page, ref: ref, at: Date())
+        #expect(!kept && rig.center.transcript(ref).isEmpty && rig.center.transcriptState(ref) == nil)
+        // A reset is the newest page: it starts the cache.
+        let fresh = #"{"entries":[{"seq":1,"role":"user","text":"Fix it"}],"first":1,"last":1,"more":false,"epoch":"eaaaaaaaa","rev":71,"reset":true}"#
+        let reset = try JSONDecoder().decode(InboxTranscriptPage.self, from: Data(fresh.utf8))
+        let started = await rig.client.applyTranscriptChanges(reset, ref: ref, at: Date())
+        #expect(started && rig.center.transcript(ref).map(\.seq) == [1])
+        #expect(rig.center.transcriptState(ref)?.cursor == InboxCursor(epoch: "eaaaaaaaa", rev: 71))
+    }
+
+    @Test func aNewDeclarationCountsAtOnceAndKeepsWithinTheSyncDeadline() async throws {
+        let rig = try await rig13()
+        let aid = rig.inbox.aid
+        var p = try #require(rig.store.peer(aid))
+        p.declared = nil
+        try rig.store.put(p)
+        rig.center.reload()
+        #expect(rig.center.features(of: aid).isDisjoint(with: InboxWire.features13))
+        // As the runtime syncs: the client directly, no reload of the center by the caller.
+        let syncDeadline = Date().addingTimeInterval(9)
+        _ = await rig.client.sync(deadline: syncDeadline, background: true)
+        #expect(rig.center.features(of: aid).isSuperset(of: InboxWire.features13))
+        #expect(await eventually { rig.center.peers.first { $0.aid == aid }?.features.isSuperset(of: InboxWire.features13) == true })
+        let calls = await rig.inbox.calls, deadlines = await rig.inbox.deadlines
+        let i = try #require(calls.lastIndex { $0.1 == "hello" })
+        #expect(deadlines[i] <= syncDeadline)
+    }
+
+    @Test func anEntryThatAgesOutTakesItsWholeCacheWithIt() throws {
+        let rig = try InboxRig()
+        let day0 = Date(), day20 = day0.addingTimeInterval(20 * 86_400)
+        func e(_ seq: Int64) -> InboxTranscriptEntry { InboxTranscriptEntry(seq: seq, role: "agent", text: "\(seq)") }
+        // Day 0: a page of three entries; day 20: one changed entry and the state with its cursor written again.
+        try rig.store.putEntries([e(1), e(2), e(3)], session: "inbs_k_s-1", at: day0)
+        try rig.store.putEntries([e(2)], session: "inbs_k_s-1", at: day20)
+        try rig.store.putTranscriptState(InboxTranscriptState(first: 1, last: 3, fetchedAt: day20, cursor: InboxCursor(epoch: "eaaaaaaaa", rev: 9)), session: "inbs_k_s-1")
+        try rig.store.putEntries([e(1)], session: "inbs_k_s-2", at: day20)
+        try rig.store.putTranscriptState(InboxTranscriptState(first: 1, last: 1, fetchedAt: day20), session: "inbs_k_s-2")
+        rig.store.prune(now: day0.addingTimeInterval(31 * 86_400))
+        #expect(rig.store.transcriptState(session: "inbs_k_s-1") == nil && rig.store.entries(session: "inbs_k_s-1").isEmpty)
+        #expect(rig.store.transcriptState(session: "inbs_k_s-2") != nil && rig.store.entries(session: "inbs_k_s-2").count == 1)
     }
 }

@@ -243,9 +243,7 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         }
         if let client = inboxClient {
             InboxWiring.attach(client: client, hub: hub)
-            // Contract 1.3: the scene phase reaches the center only on changes, so it starts from the app's state (launching counts as
-            // in front; a background launch does not).
-            InboxWiring.center?.setForeground(UIApplication.shared.applicationState != .background)
+            InboxWiring.followAppState()          // contract 1.3: the center starts from the app's state (`appLaunched` looks again)
         }
         Task { await mirror.attach(hub) }
     }

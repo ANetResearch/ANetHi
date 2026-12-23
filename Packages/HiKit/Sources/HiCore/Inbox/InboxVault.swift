@@ -299,8 +299,11 @@ public final class InboxVault: @unchecked Sendable {
             try vault.run("DELETE FROM inbox_seen WHERE at < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_sessions WHERE updated < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_turns WHERE at < ? OR session NOT IN (SELECT id FROM inbox_sessions)", [.real(cut)])
-            try vault.run("DELETE FROM inbox_transcript WHERE fetched < ?", [.real(cut)])
-            try vault.run("DELETE FROM inbox_transcript_state WHERE fetched < ?", [.real(cut)])
+            // A cached transcript goes whole: an entry that ages out takes its session's cache with it, so a cache that follows a cursor
+            // (contract 1.3, which rewrites only the entries that changed) never keeps a gap; the next read starts from the newest page.
+            try vault.run("DELETE FROM inbox_transcript_state WHERE fetched < ? OR session IN (SELECT DISTINCT session FROM inbox_transcript WHERE fetched < ?)",
+                          [.real(cut), .real(cut)])
+            try vault.run("DELETE FROM inbox_transcript WHERE fetched < ? OR session NOT IN (SELECT session FROM inbox_transcript_state)", [.real(cut)])
             try vault.run("DELETE FROM inbox_entries WHERE fetched < ?", [.real(cut)])
             try vault.run("DELETE FROM inbox_task_meta WHERE at < ?", [.real(cut)])
         }

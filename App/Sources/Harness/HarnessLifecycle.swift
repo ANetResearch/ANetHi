@@ -38,6 +38,8 @@ final class HarnessLifecycle {
 
     /// First scene: `onChange` does not fire for the initial phase, so `.task` reports the launch.
     func appLaunched() {
+        // ANet Inbox contract 1.3: the first scene is on screen now, whatever the app's state said when the center was attached.
+        InboxWiring.followAppState()
         guard !launched else { return }
         launched = true
         guard HarnessHost.shared.settings.enabled, let h = ensureHost() else { return }

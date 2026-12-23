@@ -27,8 +27,10 @@ extension InboxANetClient {
     /// Tasks) and with an agent `role` (nil: the computer's default). The task is listed at once (state `sent`, "Sending…": its meta says
     /// it is not yet accepted) with the text as its first line. Accepted: it stays listed and the computer's messages move it on.
     /// Refused: it is listed as Failed with the reason in its meta. No answer: it is not listed (if it arrived, its messages bring it).
-    /// Lock Hi does not stop a start: it sends no approval.
+    /// While Lock Hi is on (capture only, `HiLock`) nothing is listed or sent: the outcome is `refused(locked)`, and the caller shows
+    /// that Hi is locked or keeps the text until it is unlocked.
     public func startTask(inbox: String, text: String, project: String?, role: String? = nil) async -> InboxStartOutcome {
+        if lockCheck() { return .refused(Self.locked) }
         guard let p = store.peer(inbox) else { return .unavailable }
         guard let body = InboxMapping.nonEmpty(text) else { return .refused(InboxReason.textRequired) }
         guard p.features.contains(InboxWire.featStart) else { return .refused(InboxReason.notSupported) }
@@ -83,6 +85,9 @@ extension InboxANetClient {
     }
 
     private func touchStart(_ ref: String) { mutateTask(ref) { _ in } }
+
+    /// Tests: replaces the check of Lock Hi.
+    func setLockCheck(_ check: @escaping @Sendable () -> Bool) { lockCheck = check }
 
     /// The device group of Inbox `inbox` (query `devices`), with this phone marked. Empty when it is not paired or did not answer.
     public func devices(inbox: String) async -> [InboxDeviceInfo] {

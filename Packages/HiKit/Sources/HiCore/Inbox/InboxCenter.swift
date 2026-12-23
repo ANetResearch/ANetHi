@@ -217,8 +217,10 @@ public final class InboxCenter: InboxDeciding {
 
     /// The features in effect with Inbox `inbox` (its AID): `live`, `presence`, `subtasks`, `start` and those of 1.2. Controls gated
     /// on a feature (ia-spec 0.2) appear only when it is in the set.
+    /// Read from the Vault, so a declaration taken a moment ago counts at once; `revision` ties the reading view to the next reload.
     public func features(of inbox: String) -> Set<String> {
-        guard let p = peers.first(where: { $0.aid == inbox }) else { return [] }
+        _ = revision
+        guard let p = store.peer(inbox) ?? peers.first(where: { $0.aid == inbox }) else { return [] }
         return p.features
     }
 

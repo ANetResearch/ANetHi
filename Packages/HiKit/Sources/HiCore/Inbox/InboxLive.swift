@@ -9,8 +9,11 @@ import Foundation
 // - A computer without `live` keeps today's refresh: the foreground tick (`pollWatched`) fetches the newer entries while the session works.
 // - The reset rule: an answer with `reset` replaces the cached transcript with its page (never a gap); otherwise the entries changed or
 //   added replace or join the cache (changed in place: their cached tool entry goes), and removed entries go.
-// - Presence (`presence`): reported to every Inbox that has the feature when the app becomes visible, when what it shows changes, every
-//   60 s while visible, and once when it stops being visible (so that the Inbox no longer counts this phone as showing the task).
+// - Presence (`presence`): reported to every Inbox that has the feature when the app becomes visible, when what it shows changes, at
+//   most 60 s after the last report while visible, and when it stops being visible (so that the Inbox no longer counts this phone as
+//   showing the task). The Inbox counts a waiting read as presence until it ends, also a read the phone gave up; so when the phone leaves
+//   with such reads held, "not visible" is reported once more after they have surely ended.
+// - A read the phone gave up (its task cancelled) says nothing about the computer: it never marks the computer unreachable.
 
 /// The waiting reads of this phone: at most one per session, at most `limit` (4) in all. Pure; the client holds one.
 public struct InboxLiveSlots: Sendable, Equatable {
@@ -90,6 +93,14 @@ public struct InboxPresencePlan: Sendable, Equatable {
         return now.timeIntervalSince(sentAt) >= Self.interval - 1
     }
 
+    /// How long the periodic report waits before it looks again: until `interval` after the last report (a report made on a change
+    /// moves it), at least 1 s; `interval` while not visible.
+    public func untilDue(now: Date) -> TimeInterval {
+        guard visible else { return Self.interval }
+        guard let sentAt else { return 1 }
+        return max(1, sentAt.addingTimeInterval(Self.interval).timeIntervalSince(now))
+    }
+
     public mutating func sent(at now: Date) { sentAt = now }
 }
 
@@ -107,6 +118,8 @@ struct InboxLiveState: Sendable {
     var loopRef: String?
     var presence = InboxPresencePlan()
     var presenceTicks: Task<Void, Never>?
+    /// The report of "not visible" made again once the reads given up on leaving have ended.
+    var presenceTrail: Task<Void, Never>?
     /// When the session of a followed transcript was last read again (its state, turns and subtasks).
     var sessionReadAt: [String: Date] = [:]
     /// Scales the loop's pauses (tests shorten them).
@@ -145,12 +158,14 @@ extension InboxANetClient {
         live.visible = visible
         let due = live.presence.update(visible: visible, focus: focus)
         restartLive()
+        live.presenceTrail?.cancel(); live.presenceTrail = nil
         if visible {
             if live.presenceTicks == nil { startPresenceTicks() }
         } else {
             live.presenceTicks?.cancel(); live.presenceTicks = nil
         }
         if due { await sendPresence() }
+        if due, !visible { scheduleTrailingPresence() }
     }
 
     /// Whether the session `ref` is followed with a waiting read now (the tick then leaves it alone). A loop that waits for a free
@@ -264,12 +279,15 @@ extension InboxANetClient {
                                    as: InboxTranscriptPage.self)
             let at = now()
             let didChange = applyTranscriptChanges(r, ref: ref, at: at)
-            if s.info.transcript != true, var t = store.session(ref) { t.info.transcript = true; try? store.put(t) }
+            // A cache purged while the read waited (`sessions_off`, `transcript_off` of another call) is not offered again here.
+            if store.transcriptState(session: ref) != nil, s.info.transcript != true, var t = store.session(ref) { t.info.transcript = true; try? store.put(t) }
             reached(s.inbox)
             if didChange { changed([at]) }
             let sessionOnly = !r.reset && r.entries.isEmpty && r.removed.isEmpty && r.cursor != nil && r.cursor != cursor
             return InboxLiveRead(outcome: .fetched, changed: didChange, sessionOnly: sessionOnly)
         } catch {
+            // Given up by the phone (the screen went away, the app left the foreground): nothing is learnt of the computer.
+            if Task.isCancelled { return InboxLiveRead(outcome: .unavailable, changed: false) }
             let o = failed(s.inbox, error)
             transcriptRefused(o, ref: ref, inbox: s.inbox)
             changed([now()])
@@ -283,15 +301,18 @@ extension InboxANetClient {
     /// page is the newest page and replaces the cache, whose older pages are read again on scroll. Otherwise every entry changed or
     /// added replaces its copy or joins the cache, and every entry removed leaves it. An entry older than the oldest one held is outside
     /// the cache and is not stored: the older page brings it in its current form, so the cache never holds a gap.
+    /// Without a cached transcript (purged while the read waited), an answer that is not a `reset` holds only the changes after the
+    /// cursor, not a page: it is dropped, and the next read starts from the newest page.
     @discardableResult
     func applyTranscriptChanges(_ r: InboxTranscriptPage, ref: String, at: Date) -> Bool {
-        guard !r.reset, var st = store.transcriptState(session: ref) else {
+        if r.reset {
             try? store.purgeTranscripts(session: ref)
             let fresh = InboxTranscriptState(first: r.entries.first?.seq, last: r.entries.last?.seq, moreOlder: r.more, fetchedAt: at, cursor: r.cursor)
             try? store.putEntries(r.entries, session: ref, at: at)
             try? store.putTranscriptState(fresh, session: ref)
             return true
         }
+        guard var st = store.transcriptState(session: ref) else { return false }
         let lowest = st.first
         let kept = r.entries.filter { e in lowest.map { e.seq >= $0 } ?? true }
         let didChange = !kept.isEmpty || !r.removed.isEmpty || (r.cursor != nil && r.cursor != st.cursor)
@@ -323,6 +344,7 @@ extension InboxANetClient {
             if didChange { changed([now()]) }
             return InboxLiveRead(outcome: .fetched, changed: didChange, sessionOnly: true)
         } catch {
+            if Task.isCancelled { return InboxLiveRead(outcome: .unavailable, changed: false) }
             let o = failed(s.inbox, error)
             sessionsRefused(o, inbox: s.inbox)
             if o == .refused(InboxReason.unknownSession) { forgetSession(ref) }
@@ -333,14 +355,43 @@ extension InboxANetClient {
 
     // MARK: Presence
 
+    /// The periodic report: it wakes when the next report is due (60 s after the last one, whatever made it), so the Inbox hears from
+    /// a visible phone at least every 60 s.
     private func startPresenceTicks() {
         live.presenceTicks = Task {
             while !Task.isCancelled {
-                try? await Task.sleep(nanoseconds: UInt64(InboxPresencePlan.interval * 1_000_000_000))
+                let wait = self.presenceWait()
+                try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
                 if Task.isCancelled { return }
                 await self.presenceTick()
             }
         }
+    }
+
+    /// Seconds until the periodic report is due.
+    func presenceWait() -> TimeInterval { live.presence.untilDue(now: now()) }
+
+    /// The phone stopped being visible while waiting reads were held (given up now, or ending): the Inbox still holds them until their
+    /// wait ends, and counts their end as presence. "Not visible" is reported again once they have surely ended (`maxWaitS` and 2 s
+    /// after they started, and 1 s more), unless the app became visible again meanwhile. In the app this falls within the background
+    /// grace period that follows leaving the foreground.
+    private func scheduleTrailingPresence() {
+        let t = now()
+        let ends = live.slots.holds.map { $0.abandonedUntil ?? t.addingTimeInterval(TimeInterval(InboxWire.maxWaitS + 2)) }
+        guard let last = ends.max(), last > t else { return }
+        let wait = last.timeIntervalSince(t) + 1
+        let g = live.presenceGeneration
+        live.presenceTrail = Task {
+            await self.pause(wait)
+            if Task.isCancelled { return }
+            await self.trailingPresence(generation: g)
+        }
+    }
+
+    func trailingPresence(generation g: Int) async {
+        guard live.presenceGeneration == g, !live.visible else { return }
+        live.presenceTrail = nil
+        await sendPresence()
     }
 
     /// The periodic report, when due.

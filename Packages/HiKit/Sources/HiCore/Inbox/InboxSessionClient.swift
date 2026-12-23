@@ -389,12 +389,14 @@ extension InboxANetClient {
         try? store.put(p)
     }
 
-    /// A call failed: a transport failure marks the Inbox unreachable (the "not reachable since" line); a refusal does not.
+    /// A call failed: a transport failure marks the Inbox unreachable (the "not reachable since" line); a refusal does not. Nor does a
+    /// call the phone gave up (its task was cancelled: the screen went away, the app left the foreground), which the transport reports
+    /// as `timedOut`.
     func failed(_ aid: String, _ e: Error) -> InboxFetchOutcome {
         switch e as? InboxCallError {
         case .refused(let r)?: return .refused(r)
         default:
-            if var p = store.peer(aid) { p.lastError = Self.code(e); try? store.put(p) }
+            if !Task.isCancelled, var p = store.peer(aid) { p.lastError = Self.code(e); try? store.put(p) }
             return .unavailable
         }
     }

@@ -123,6 +123,10 @@ public actor FakeInbox: InboxTransport {
     private var counter = 0
     /// Calls that will fail without an answer (`timedOut`), to test that nothing is shown as applied.
     private var dropping = 0
+    /// A waiting read the phone gave up ends as the node's transport ends it: `timedOut` (tests of cancellation).
+    private var timesOutOnCancel = false
+    /// The deadline of every call, in the order of `calls`.
+    public private(set) var deadlines: [Date] = []
     /// Every call the phone made: (capability, op or kind).
     public private(set) var calls: [(String, String)] = []
     /// Every answer the phone sent, as received.
@@ -143,6 +147,7 @@ public actor FakeInbox: InboxTransport {
     public func setNow(_ t: Int64) { clock = t }
     public func advance(_ s: Int64) { clock += s }
     public func drop(next n: Int) { dropping = n }
+    public func setTimesOutOnCancel(_ on: Bool) { timesOutOnCancel = on }
     public var phonePaired: Bool { devices[phoneAID] != nil }
     public func queued(for device: String) -> Int { queue.filter { $0.device == device }.count }
     /// Adds a device to the group without pairing (a card, or the phone added by ANet One for the one QR code of phase 4.3).
@@ -482,6 +487,7 @@ public actor FakeInbox: InboxTransport {
     public func call(_ inbox: String, capability: String, args: Data, deadline: Date, background: Bool) async throws -> Data {
         let obj = (try? JSONSerialization.jsonObject(with: args)) as? [String: Any] ?? [:]
         calls.append((capability, (obj["op"] as? String) ?? (obj["kind"] as? String) ?? ""))
+        deadlines.append(deadline)
         if dropping > 0 { dropping -= 1; throw InboxCallError.timedOut }
         guard inbox == aid else { throw InboxCallError.refused("not_accepting") }
         switch capability {
@@ -549,6 +555,7 @@ public actor FakeInbox: InboxTransport {
         }
         if waitSlots[slot] == token { waitSlots[slot] = nil }
         waitingNow = waitSlots.count
+        if timesOutOnCancel, Task.isCancelled { throw InboxCallError.timedOut }
     }
 
     /// The newest page of a transcript (as `transcript` without bounds).
