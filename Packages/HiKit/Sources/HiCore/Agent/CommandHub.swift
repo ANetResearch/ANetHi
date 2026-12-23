@@ -25,6 +25,9 @@ public final class CommandHub: CommandCenter {
     // MARK: 可观察状态
     public private(set) var pending: [PendingItem] = []
     public private(set) var agents: [AgentInfo] = []
+    /// The computer new task drafts go to (the Send to chip of Home, ia-spec 3.5): an agent's name. Nil, or a name no paired agent has:
+    /// the first agent, as before.
+    public var preferredAgent: String?
     public private(set) var isPaired: Bool
     /// 每次数据变化 +1：视图用它在不重读整个流的情况下刷新（例如信任档位、步骤）。
     public private(set) var revision = 0
@@ -123,12 +126,18 @@ public final class CommandHub: CommandCenter {
 
     public func draftTask(from memoryID: String?, text: String) -> TaskDraft {
         let now = clock()
-        let draft = TaskDraft(sourceMemoryID: memoryID, text: text, agent: isPaired ? agents.first?.name : nil, trust: TrustLevel.askEveryStep.rawValue,
+        let draft = TaskDraft(sourceMemoryID: memoryID, text: text, agent: isPaired ? draftAgent : nil, trust: TrustLevel.askEveryStep.rawValue,
                               dueAt: DueDateDetector.detect(in: text, now: now))
         save(TaskRecord(id: draft.id, sourceMemoryID: memoryID, title: text, agent: draft.agent, trust: draft.trust, dueAt: draft.dueAt,
                         state: .draft, createdAt: now))
         reload()
         return draft
+    }
+
+    /// The agent of a new draft: the preferred one while it is paired, else the first.
+    private var draftAgent: String? {
+        if let p = preferredAgent, agents.contains(where: { $0.name == p }) { return p }
+        return agents.first?.name
     }
 
     public func setText(_ id: String, _ text: String) { mutate(id) { $0.title = text; $0.dueAt = DueDateDetector.detect(in: text, now: clock()) ?? $0.dueAt } }

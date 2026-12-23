@@ -29,14 +29,22 @@ struct HiTaskRow: Identifiable, Hashable {
     var pinned: Bool
     /// A line that replaces the detail (a task being started: "Sending…", "Not started: …").
     var note: String? = nil
+    /// A vault task queued on the phone (`TaskRecord.State.queued`): *Send all* sends it once a computer is paired (P7).
+    var queued = false
+    /// Subtasks that work or wait (contract 1.3 `children`, with the computer's `subtasks` feature).
+    var subtasksWorking = 0
 
     var state: TaskDisplayState { derived.state }
 
-    /// One detail, in the order of precedence of 2.3.2: requests, the step, Can continue; "Not sent: …" for a queued task.
+    /// One detail, in the order of precedence of 2.3.2: requests, subtasks working, the step, Can continue; "Not sent: …" for a task
+    /// queued on the phone.
     var detail: String? {
         if let note { return note }
         if let notSent { return V4.tasks("home.detail.notSent", notSent) }
         if state == .needsYou, openRequests > 0 { return openRequests == 1 ? V4.tasks("task.requests.one") : V4.tasks("task.requests", openRequests) }
+        if subtasksWorking > 0, state == .working || state == .needsYou {
+            return subtasksWorking == 1 ? V4.tasks("task.subtasksWorking.one") : V4.tasks("task.subtasksWorking", subtasksWorking)
+        }
         if let step, state == .working || state == .needsYou { return step }
         if derived.canContinue { return V4.tasks(TaskDisplayState.canContinueKey) }
         return nil
@@ -50,7 +58,7 @@ struct HiTaskRow: Identifiable, Hashable {
     /// Neutral state icons (2.3.2): Needs you, Working (static with reduced motion), Done, Failed.
     func icon(reduceMotion: Bool) -> LucideIcon {
         switch state {
-        case .needsYou: .circleAlert
+        case .needsYou: .circleDot
         case .working: reduceMotion ? .circleDashed : .loaderCircle
         case .done: .circleCheck
         case .failed: .circleX
@@ -119,15 +127,18 @@ enum TaskRowsBuilder {
             let peer = source == .inboxTask ? center?.peer(forTask: t.id) : nil
             let place = peer?.name ?? InboxMapping.nonEmptyText(t.agent) ?? V4.tasks("place.computer")
             let placeID = peer?.aid ?? InboxMapping.nonEmptyText(t.agent) ?? "computer"
+            // A task this phone is still starting is the start's row (`PendingStarts`), not a second one.
+            if source == .inboxTask, let aid = peer?.aid, PendingStarts.shared.shadows(title: t.title, inbox: aid) { continue }
             var notSent: String?
-            if t.state == .queued || t.state == .draft {
-                notSent = HiLock.isOn ? V4.tasks("home.detail.locked") : (session.isPaired ? nil : V4.tasks("home.detail.noComputer"))
-            }
+            if t.state == .queued || t.state == .draft { notSent = notSentReason(session) }
             let turnOf = turns.contains(t.id) ? center?.session(forTask: t.id)?.id : nil
-            add(HiTaskRow(id: t.id, source: source, title: t.title, place: place, placeID: placeID, project: nil, derived: derived,
+            let note = source == .inboxTask ? TaskLink.startNote(ofTask: t.id, computer: place) : nil
+            let project = source == .inboxTask ? InboxMapping.nonEmptyText(center?.taskMeta(t.id)?.project) : nil
+            add(HiTaskRow(id: t.id, source: source, title: t.title, place: place, placeID: placeID, project: project, derived: derived,
                           openRequests: open, step: stepLine(t), notSent: notSent, date: t.updatedAt,
-                          unread: marks.isUnread(t.id, state: derived.state, changedAt: t.updatedAt), pinned: marks.isPinned(t.id)),
-                turnOf: turnOf)
+                          unread: marks.isUnread(t.id, state: derived.state, changedAt: t.updatedAt), pinned: marks.isPinned(t.id),
+                          note: note, queued: t.state == .queued),
+                turnOf: turnOf, parent: source == .inboxTask ? TaskLink.parent(ofTask: t.id) : nil)
         }
 
         for s in model.sessions {
@@ -136,12 +147,19 @@ enum TaskRowsBuilder {
             if let c = center {
                 for turn in c.turns(s.id) { open += c.store.requests(taskRef: turn.id).filter { $0.state == .open && $0.expiresAt > now }.count }
             }
-            let derived = deriveTaskState(TaskStateInput.inboxSession(s.info, lastTurn: latest?.state, openRequests: open))
+            // 4.2: a subtask that works keeps its parent Working, and a subtask's open request makes it Needs you.
+            let subtasks = TaskLink.subtasks(of: s)
+            let childAsks = TaskLink.subtaskRequests(of: s)
+            var input = TaskStateInput.inboxSession(s.info, lastTurn: latest?.state, openRequests: open + childAsks)
+            if (subtasks?.working ?? 0) > 0 { input.running = true }
+            let derived = deriveTaskState(input)
             let step = s.state == .working ? (InboxMapping.nonEmptyText(s.info.last?.tool) ?? InboxMapping.nonEmptyText(s.info.last?.step)) : nil
             add(HiTaskRow(id: s.id, source: .inboxSession, title: InboxSessionText.title(s), place: InboxSessionText.computer(s), placeID: s.inbox,
-                          project: InboxMapping.nonEmptyText(s.info.label), derived: derived, openRequests: max(open, s.info.waiting?.count ?? 0),
+                          project: InboxMapping.nonEmptyText(s.info.label), derived: derived,
+                          openRequests: max(open, s.info.waiting?.count ?? 0) + childAsks,
                           step: step, notSent: nil, date: s.updatedAt,
-                          unread: marks.isUnread(s.id, state: derived.state, changedAt: s.updatedAt), pinned: marks.isPinned(s.id)),
+                          unread: marks.isUnread(s.id, state: derived.state, changedAt: s.updatedAt), pinned: marks.isPinned(s.id),
+                          subtasksWorking: subtasks?.working ?? 0),
                 parent: TaskLink.parent(of: s))
         }
 
@@ -156,6 +174,15 @@ enum TaskRowsBuilder {
 
         let merged = PendingStarts.shared.rows(now: now).filter { !marks.isArchived($0.id) } + TaskMerge.rows(candidates).compactMap { built[$0.key.id] }
         return merged.filter(\.pinned) + merged.filter { !$0.pinned }
+    }
+
+    /// Why a task queued on the phone is not sent: Hi is locked, no computer is paired, or it waits for *Send all* (P7: sending queued
+    /// tasks is the owner's act).
+    static func notSentReason(_ session: NoteSession) -> String { notSentReason(locked: HiLock.isOn, paired: session.isPaired) }
+
+    static func notSentReason(locked: Bool, paired: Bool) -> String {
+        if locked { return V4.tasks("home.detail.locked") }
+        return paired ? V4.tasks("home.detail.ready") : V4.tasks("home.detail.noComputer")
     }
 
     /// A run of Hi (4.2): asking the owner is Needs you; working, waiting or paused is Working; failed or stopped is Failed.
@@ -224,10 +251,22 @@ struct HiTaskRowView: View {
             Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
         }
         .accessibilityElement(children: .ignore)
-        .accessibilityLabel([row.title, V4.tasks(row.state.labelKey), line, time].filter { !$0.isEmpty }.joined(separator: ", "))
+        .accessibilityLabel(Self.a11yLabel(row, line: line, time: time))
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
         .accessibilityIdentifier("task.row." + row.id)
+    }
+}
+
+extension HiTaskRowView {
+    /// What VoiceOver reads for a row: the title, Unread and Pinned when they apply (the dot and the pin are not read), the state, the
+    /// place line and the time.
+    static func a11yLabel(_ row: HiTaskRow, line: String, time: String) -> String {
+        var parts = [row.title]
+        if row.unread { parts.append(V4.tasks("task.a11y.unread")) }
+        if row.pinned { parts.append(V4.tasks("task.a11y.pinned")) }
+        parts += [V4.tasks(row.state.labelKey), line, time]
+        return parts.filter { !$0.isEmpty }.joined(separator: ", ")
     }
 }
 

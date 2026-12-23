@@ -79,12 +79,12 @@ public enum TaskUnread {
 }
 
 /// The groups of All tasks (ia-spec 3.4): Working (Needs you and Working), Recent (Done and Failed of the last 7 days) and Earlier.
-public enum TaskGroup: String, Sendable, Hashable, CaseIterable {
+public enum TaskListGroup: String, Sendable, Hashable, CaseIterable {
     case working, recent, earlier
 
     public static let recentDays: Double = 7
 
-    public static func of(state: TaskDisplayState, date: Date, now: Date) -> TaskGroup {
+    public static func of(state: TaskDisplayState, date: Date, now: Date) -> TaskListGroup {
         switch state {
         case .needsYou, .working: return .working
         case .done, .failed: return now.timeIntervalSince(date) <= recentDays * 86_400 ? .recent : .earlier

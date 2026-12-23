@@ -88,11 +88,11 @@ private func cand(_ id: String, place: String = "aid1", turnOf: String? = nil, p
 
     @Test func groups() {
         let now = t0
-        #expect(TaskGroup.of(state: .needsYou, date: now.addingTimeInterval(-30 * 86_400), now: now) == .working)
-        #expect(TaskGroup.of(state: .working, date: now, now: now) == .working)
-        #expect(TaskGroup.of(state: .done, date: now.addingTimeInterval(-6 * 86_400), now: now) == .recent)
-        #expect(TaskGroup.of(state: .failed, date: now.addingTimeInterval(-7 * 86_400), now: now) == .recent)
-        #expect(TaskGroup.of(state: .done, date: now.addingTimeInterval(-8 * 86_400), now: now) == .earlier)
+        #expect(TaskListGroup.of(state: .needsYou, date: now.addingTimeInterval(-30 * 86_400), now: now) == .working)
+        #expect(TaskListGroup.of(state: .working, date: now, now: now) == .working)
+        #expect(TaskListGroup.of(state: .done, date: now.addingTimeInterval(-6 * 86_400), now: now) == .recent)
+        #expect(TaskListGroup.of(state: .failed, date: now.addingTimeInterval(-7 * 86_400), now: now) == .recent)
+        #expect(TaskListGroup.of(state: .done, date: now.addingTimeInterval(-8 * 86_400), now: now) == .earlier)
     }
 }
 

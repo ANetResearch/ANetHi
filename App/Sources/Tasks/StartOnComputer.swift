@@ -17,6 +17,8 @@ nonisolated enum TaskFeature {
     static let live = "live"
     static let subtasks = "subtasks"
     static let presence = "presence"
+    /// Not a feature of contract 1.3 (its hello lists `live`, `presence`, `subtasks`, `start` and `delegate`): the name this lane
+    /// assumes for a computer whose runtime takes a message into the running step. The integrator confirms the capability (report).
     static let steer = "steer"
 }
 
@@ -26,7 +28,7 @@ enum TaskLink {
     /// The features the computer's Inbox declared (empty when it is not paired or older than 1.3).
     static func features(of aid: String) -> Set<String> {
         guard let c = InboxWiring.center else { return [] }
-        return Set(c.features(of: aid))
+        return c.features(of: aid)
     }
 
     /// The computer takes new tasks from this phone (`task.op:"new"`) and answers the `projects` query (D8).
@@ -47,24 +49,28 @@ enum TaskLink {
         return list.map { Project(id: $0.id, name: $0.name) }
     }
 
-    enum StartResult: Equatable { case started, refused, unavailable }
+    /// How a start ended: the local id of the task the computer took, the refusal's reason code, or no answer.
+    enum StartResult: Equatable {
+        case started(String)
+        case refused(String)
+        case unavailable
+    }
 
     static func start(_ aid: String, text: String, project: String?) async -> StartResult {
         guard let c = InboxWiring.center else { return .unavailable }
         let outcome = await c.startTask(inbox: aid, text: text, project: project)
         switch outcome {
-        case .started: return .started
-        case .refused: return .refused
+        case .started(let id): return .started(id)
+        case .refused(let code): return .refused(code)
         case .unavailable: return .unavailable
-        @unknown default: return .unavailable
         }
     }
 
-    /// The task screen shows a session or task of `aid` (nil `ref`: it left). With `live` the screen follows waiting reads and shows a
-    /// new step within 5 s; without it nothing changes, and today's refresh intervals apply (0.2).
-    static func follow(_ ref: String?, inbox aid: String?) async {
-        guard let aid, isLive(aid), let c = InboxWiring.center else { return }
-        await c.watchLive(ref)
+    /// What the task screen shows: a local session or task id (nil: an overview, or a task that is not an Inbox's). The center follows
+    /// the session with waiting reads when its computer declares `live` and with today's refresh otherwise, and makes it the focus of
+    /// presence; the foreground flag stays with the scene phase (`setForeground`), so leaving a task never reports the phone as away.
+    static func follow(_ ref: String?) {
+        InboxWiring.center?.watchLive(ref)
     }
 
     /// The computer's runtime takes a message into the running step (*Stop and send*, "Will be read at the next step.", D3). No Inbox
@@ -74,24 +80,39 @@ enum TaskLink {
         return features(of: aid).contains(TaskFeature.steer)
     }
 
-    /// Tells the computers that declared `presence` what this phone shows (focus: the session or task on screen), so a result of the
-    /// task on screen does not alert the phone again.
-    static func presence(visible: Bool, focus: String?) async {
-        guard let c = InboxWiring.center, c.peers.contains(where: { features(of: $0.aid).contains(TaskFeature.presence) }) else { return }
-        await c.reportPresence(visible: visible, focus: focus)
-    }
-
-    /// Subtask counts of a session (contract 1.3 `children`), shown only when the computer declares `subtasks`. Lane ia-h4 decodes the
-    /// session's `children`; until that member exists the phone has no count, and the pill stays absent (0.2).
+    /// Subtask counts of a session (contract 1.3 `children`), shown only when the computer declares `subtasks` (0.2): the subtasks that
+    /// work or wait for the owner, and those done.
     static func subtasks(of s: InboxSession) -> (working: Int, done: Int)? {
-        guard features(of: s.inbox).contains(TaskFeature.subtasks) else { return nil }
-        return nil
+        guard features(of: s.inbox).contains(TaskFeature.subtasks), let ch = s.children, ch.total > 0 else { return nil }
+        return (working: ch.open, done: ch.done)
     }
 
-    /// The parent of a child session (contract 1.3 `parent`; rule M6). Read from the decoded session once lane ia-h4 provides it.
-    static func parent(of s: InboxSession) -> String? {
-        guard features(of: s.inbox).contains(TaskFeature.subtasks) else { return nil }
-        return nil
+    /// Open requests of a session's subtasks (they make the parent Needs you, 4.2).
+    static func subtaskRequests(of s: InboxSession) -> Int { s.children?.asks.count ?? 0 }
+
+    /// The parent of a child session (contract 1.3 `parent`, rule M6): the local id of the parent session on the same Inbox. Known
+    /// whenever the session names one, whatever the features (0.2: a child is hidden when its parent is known).
+    static func parent(of s: InboxSession) -> String? { s.parentRef }
+
+    /// The parent of an agent task of an Inbox (its task object's `parent`, kept in the task meta): such a task is a subtask (M6).
+    static func parent(ofTask ref: String) -> String? {
+        guard let m = InboxWiring.center?.taskMeta(ref), m.isSubtask else { return nil }
+        return m.parent
+    }
+
+    /// "Sending…" or "Not started: {reason}" for a task started from this phone (the task meta of lane ia-h4), nil otherwise.
+    static func startNote(ofTask ref: String, computer: String) -> String? {
+        guard let m = InboxWiring.center?.taskMeta(ref), m.startedHere else { return nil }
+        if let code = m.refusal { return V4.tasks("task.notStarted", StartRefusalCopy.reason(code, computer: computer)) }
+        return m.isSending ? V4.tasks("task.sending") : nil
+    }
+}
+
+/// The owner's words for a refusal of a start (`InboxStartRefusal`, lane ia-h4), the argument of "Not started: {reason}".
+@MainActor
+enum StartRefusalCopy {
+    static func reason(_ code: String, computer: String) -> String {
+        V4.tasks(InboxStartRefusal(code: code).copyKey, computer)
     }
 }
 
@@ -120,7 +141,7 @@ nonisolated enum SendTarget: Hashable, Sendable {
 
 @MainActor
 enum SendTargets {
-    private static let storedKey = "home.sendTo"
+    nonisolated private static let storedKey = "home.sendTo"
 
     /// The paired computers that can take a task from this phone: hub agents, and Inboxes that declare `start`. One entry per name.
     static func computers(_ session: NoteSession) -> [SendTarget] {
@@ -137,52 +158,105 @@ enum SendTargets {
 
     /// The last choice (the chip keeps it), or Hi when that computer is gone.
     static func stored(_ session: NoteSession) -> SendTarget {
-        let raw = UserDefaults.standard.string(forKey: storedKey) ?? "hi"
+        decode(UserDefaults.standard.string(forKey: storedKey), computers: computers(session))
+    }
+
+    static func store(_ t: SendTarget, defaults: UserDefaults = .standard) { defaults.set(t.storageID, forKey: storedKey) }
+
+    /// The raw value `store` keeps, as read back.
+    static func raw(_ defaults: UserDefaults = .standard) -> String? { defaults.string(forKey: storedKey) }
+
+    /// A kept value read back against the computers paired now: Note, a computer that is still there, else Hi.
+    nonisolated static func decode(_ raw: String?, computers: [SendTarget]) -> SendTarget {
+        let raw = raw ?? "hi"
         if raw == "note" { return .note }
         if raw.hasPrefix("computer:") {
             let id = String(raw.dropFirst("computer:".count))
-            if let c = computers(session).first(where: { if case .computer(let cid, _, _) = $0 { return cid == id }; return false }) { return c }
+            if let c = computers.first(where: { if case .computer(let cid, _, _) = $0 { return cid == id }; return false }) { return c }
         }
         return .hi
     }
-
-    static func store(_ t: SendTarget) { UserDefaults.standard.set(t.storageID, forKey: storedKey) }
 }
 
 // MARK: - Tasks being started
 
-/// Tasks sent to a computer over contract 1.3 until the computer lists them (3.5): "Sending…" under Working, or Failed with the reason.
+/// Tasks sent to a computer over contract 1.3 until the computer answers (3.5): "Sending…" under Working, or Failed with the reason
+/// when this phone refused before sending or the computer did not answer. The center of lane ia-h4 lists the task itself as soon as it
+/// sends (`startTask`); its local id is known only from the outcome, so until then the start is this item, and the center's row for
+/// the same text is left out (`shadows`). Once the computer answers, the item's id is an alias of the center's id: a screen pushed
+/// on `start_…` shows that task.
 @MainActor @Observable
 final class PendingStarts {
     static let shared = PendingStarts()
 
     struct Item: Identifiable, Hashable {
-        enum State: Hashable { case sending, refused, unavailable }
+        enum State: Hashable {
+            case sending
+            /// Refused before or by the computer, with the reason code.
+            case refused(String)
+            /// No answer: the task may not have arrived.
+            case unavailable
+        }
         var id: String
         var computerID: String
         var computer: String
         var text: String
         var project: String?
+        var projectID: String?
         var state: State
         var at: Date
+
+        var failed: Bool { state != .sending }
+
+        /// The title the center gives the task it lists (its first line, at most 120 characters).
+        var listedTitle: String { PendingStarts.listedTitle(text) }
     }
 
     private(set) var items: [Item] = []
+    /// `start_…` -> the local id of the task the computer took (or the hub task it went to).
+    private(set) var aliases: [String: String] = [:]
 
     func item(_ id: String) -> Item? { items.first { $0.id == id } }
     func add(_ i: Item) { items.insert(i, at: 0) }
     func set(_ id: String, _ s: Item.State) { if let i = items.firstIndex(where: { $0.id == id }) { items[i].state = s } }
     func remove(_ id: String) { items.removeAll { $0.id == id } }
 
+    /// The start `id` became the task `to`: screens on `id` show `to` from now on.
+    func resolve(_ id: String, to: String) {
+        aliases[id] = to
+        remove(id)
+    }
+
+    /// The id a screen shows for `id` (itself unless it is a start that became a task).
+    func resolved(_ id: String) -> String { aliases[id] ?? id }
+
+    /// A task the center lists while this phone is still sending it: the start's row stands for it.
+    func shadows(title: String, inbox aid: String) -> Bool {
+        items.contains { $0.state == .sending && $0.computerID == aid && $0.listedTitle == title }
+    }
+
+    nonisolated static func listedTitle(_ text: String) -> String {
+        let t = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        let first = t.split(separator: "\n", maxSplits: 1).first.map(String.init) ?? t
+        return String(first.prefix(120))
+    }
+
+    /// The reason of a failed start, for "Not started: {reason}".
+    static func reason(_ i: Item) -> String {
+        switch i.state {
+        case .sending: return ""
+        case .refused(let code): return StartRefusalCopy.reason(code, computer: i.computer)
+        case .unavailable: return V4.tasks("start.unavailable", i.computer)
+        }
+    }
+
     /// The rows of these tasks for the lists.
     func rows(now: Date) -> [HiTaskRow] {
         items.map { i in
-            let failed = i.state != .sending
-            let reason = i.state == .refused ? V4.tasks("start.refused") : V4.tasks("start.unavailable", i.computer)
-            return HiTaskRow(id: i.id, source: .inboxTask, title: i.text, place: i.computer, placeID: i.computerID, project: i.project,
-                             derived: DerivedTaskState(state: failed ? .failed : .working), openRequests: 0,
-                             step: nil, notSent: nil, date: i.at, unread: false, pinned: false,
-                             note: failed ? V4.tasks("task.notStarted", reason) : V4.tasks("task.sending"))
+            HiTaskRow(id: i.id, source: .inboxTask, title: i.text, place: i.computer, placeID: i.computerID, project: i.project,
+                      derived: DerivedTaskState(state: i.failed ? .failed : .working), openRequests: 0,
+                      step: nil, notSent: nil, date: i.at, unread: false, pinned: false,
+                      note: i.failed ? V4.tasks("task.notStarted", Self.reason(i)) : V4.tasks("task.sending"))
         }
     }
 }
@@ -198,28 +272,103 @@ enum ComputerStart {
         guard !t.isEmpty, case .computer(let id, let name, let inbox) = target else { return nil }
         if inbox, TaskLink.canStart(id) {
             let pid = "start_" + UUID().uuidString.lowercased()
-            PendingStarts.shared.add(.init(id: pid, computerID: id, computer: name, text: t, project: project?.name, state: .sending, at: session.now))
-            Task {
-                let r = await TaskLink.start(id, text: t, project: project?.id)
-                switch r {
-                case .started:
-                    await InboxWiring.center?.refreshSessions()
-                    PendingStarts.shared.remove(pid)
-                    session.refreshToday()
-                case .refused: PendingStarts.shared.set(pid, .refused); HiHaptics.error()
-                case .unavailable: PendingStarts.shared.set(pid, .unavailable); HiHaptics.error()
-                }
-            }
+            PendingStarts.shared.add(.init(id: pid, computerID: id, computer: name, text: t, project: project?.name, projectID: project?.id,
+                                           state: .sending, at: session.now))
+            run(session, pid)
             return pid
         }
+        return throughHub(session, agent: name, text: t)
+    }
+
+    /// Today's path: a task drafted for the hub agent `agent` and submitted (queued while no computer is paired).
+    static func throughHub(_ session: NoteSession, agent: String, text: String) -> String? {
         guard let hub = session.hub else { return nil }
-        let d = hub.draftTask(from: nil, text: t)
-        hub.setAgent(d.id, name)
+        let d = hub.draftTask(from: nil, text: text)
+        hub.setAgent(d.id, agent)
         Task {
             _ = await hub.submit(d)
             session.refreshToday()
         }
         return d.id
+    }
+
+    /// The hub has an agent of this name (a computer paired through the hub as well).
+    static func hubHasAgent(_ session: NoteSession, _ name: String) -> Bool {
+        guard session.isPaired, let hub = session.hub else { return false }
+        return hub.agents.contains { $0.name == name }
+    }
+
+    /// Sends the start `pid` (again, for *Retry*). `not_supported` with a project: once more without one (3.5); still refused: the hub
+    /// path when the hub knows the computer. A refusal of the computer leaves the center's Failed row (with the reason in its meta),
+    /// which the start then becomes. No answer: the sessions are read again before the start is shown as failed.
+    static func run(_ session: NoteSession, _ pid: String) {
+        guard let item = PendingStarts.shared.item(pid) else { return }
+        PendingStarts.shared.set(pid, .sending)
+        Task {
+            var r = await TaskLink.start(item.computerID, text: item.text, project: item.projectID)
+            if case .refused(let code) = r, InboxStartRefusal(code: code) == .notSupported, item.projectID != nil {
+                r = await TaskLink.start(item.computerID, text: item.text, project: nil)
+            }
+            switch r {
+            case .started(let ref):
+                PendingStarts.shared.resolve(pid, to: ref)
+                await InboxWiring.center?.refreshSessions()
+                session.refreshToday()
+            case .refused(let code):
+                if InboxStartRefusal(code: code) == .notSupported, hubHasAgent(session, item.computer),
+                   let hid = throughHub(session, agent: item.computer, text: item.text) {
+                    PendingStarts.shared.resolve(pid, to: hid)
+                    return
+                }
+                if let listed = listedFailure(session, item) {
+                    PendingStarts.shared.resolve(pid, to: listed)
+                } else {
+                    PendingStarts.shared.set(pid, .refused(code))
+                }
+                HiHaptics.error()
+            case .unavailable:
+                await InboxWiring.center?.refreshSessions()
+                PendingStarts.shared.set(pid, .unavailable)
+                HiHaptics.error()
+            }
+        }
+    }
+
+    /// The Failed row the center listed for a start the computer refused: its task started here, on that computer, with that title.
+    static func listedFailure(_ session: NoteSession, _ item: PendingStarts.Item) -> String? {
+        guard let c = InboxWiring.center else { return nil }
+        let failed = (try? session.store.vault.tasks(states: [.failed])) ?? []
+        let mine = failed.filter { t in
+            t.title == item.listedTitle && c.peer(forTask: t.id)?.aid == item.computerID && (c.taskMeta(t.id)?.refusal != nil)
+        }
+        return mine.max { $0.updatedAt < $1.updatedAt }?.id
+    }
+
+    /// *Retry* on a start that failed: the same start again, or, for a task the center lists as refused, a new start of its text
+    /// (the refused one is archived on this phone). Returns the id to show.
+    static func retry(_ session: NoteSession, _ id: String) -> String? {
+        if PendingStarts.shared.item(id) != nil {
+            run(session, id)
+            return id
+        }
+        guard let c = InboxWiring.center, let peer = c.peer(forTask: id) else { return nil }
+        let text = c.conversation(id).first(where: { $0.kind == .owner })?.text ?? session.hub?.task(id)?.title ?? ""
+        let project = c.taskMeta(id)?.project.map { TaskLink.Project(id: $0, name: $0) }
+        guard let next = send(session, to: .computer(id: peer.aid, name: peer.name, inbox: true), text: text, project: project) else { return nil }
+        TaskMarks.shared.setArchived(id, true)
+        return next
+    }
+
+    /// *Remove* on a start that failed: it leaves the lists of this phone.
+    static func remove(_ id: String) {
+        if PendingStarts.shared.item(id) != nil { PendingStarts.shared.remove(id) } else { TaskMarks.shared.setArchived(id, true) }
+    }
+
+    /// Whether the task `id` is a start that failed (a pending start, or the center's row of a refused start).
+    static func failedStart(_ id: String) -> Bool {
+        if let i = PendingStarts.shared.item(id) { return i.failed }
+        guard let m = InboxWiring.center?.taskMeta(id) else { return false }
+        return m.startedHere && m.refusal != nil
     }
 }
 
@@ -236,6 +385,7 @@ struct NewTaskScreen: View {
     @State private var choosing = false
     @State private var choosingProject = false
     @FocusState private var focused: Bool
+    @Environment(\.scenePhase) private var phase
 
     private var targets: [SendTarget] { SendTargets.computers(session) }
 
@@ -271,6 +421,10 @@ struct NewTaskScreen: View {
                             Spacer(minLength: 0)
                         }
                         ShInput(V4.tasks("newTask.placeholder"), text: $text, axis: .vertical, lines: 3...8, focus: $focused)
+                        if let reason = unavailableReason(shown) {
+                            Text(reason).hiType(.caption, script: .of(reason)).foregroundStyle(Color.sh.mutedForeground)
+                                .accessibilityIdentifier("newTask.reason")
+                        }
                         ShButton(V4.tasks("composer.send"), icon: .arrowUp, variant: .default, fill: true) { send(shown) }
                             .disabled(text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || shown == nil)
                             .accessibilityIdentifier("newTask.send")
@@ -282,6 +436,8 @@ struct NewTaskScreen: View {
         }
         .background(Color.sh.background)
         .task(id: shown?.storageID ?? "") { await loadProjects(shown) }
+        // Projects opened on the computer meanwhile appear when the app comes back.
+        .onChange(of: phase) { _, p in if p == .active { Task { await loadProjects(target ?? resolved) } } }
     }
 
     /// The computer the route names (by id or name), else the chip's last computer, else the first one.
@@ -296,6 +452,14 @@ struct NewTaskScreen: View {
         let last = SendTargets.stored(session)
         if case .computer = last { return last }
         return all.first
+    }
+
+    /// Why Send stays off: the route names a computer that takes no new task from this phone (neither contract 1.3 `start` nor a
+    /// hub agent of that name).
+    private func unavailableReason(_ shown: SendTarget?) -> String? {
+        guard shown == nil, let computer else { return nil }
+        let name = InboxWiring.center?.peers.first(where: { $0.aid == computer })?.name ?? computer
+        return V4.tasks("newTask.unavailable", name)
     }
 
     private func select(_ t: SendTarget) {

@@ -40,6 +40,8 @@ final class RequestListModel {
         for p in session.waiting where (p.kind != .approval || session.stage.localDecisions[p.id] == nil) && seen.insert(p.id).inserted {
             out.append(p)
         }
+        // The Inbox questions also when no hub lists them in the tray (the count reads the same source, so list and count agree).
+        for q in InboxWiring.center?.pendingQuestions() ?? [] where seen.insert(q.id).inserted { out.append(q) }
         out.sort { $0.since != $1.since ? $0.since < $1.since : $0.id < $1.id }
         for r in session.localAgent.runs {
             guard case .asking(let q) = r.phase, seen.insert(r.id).inserted else { continue }
@@ -48,10 +50,13 @@ final class RequestListModel {
         return out
     }
 
-    /// The Needs you count of the phone (3.2.1): `NeedsYou.phoneCount` over the three sources; queued tasks never count.
+    /// The Needs you count of the phone (3.2.1): `NeedsYou.phoneCount` over the three sources of the spec (the approvals of
+    /// `pendingApprovalsSorted`, the Inbox questions of `InboxCenter.pendingQuestions()` and of the pending tray, the runs of Hi that
+    /// ask); queued tasks never count. The one implementation: the Home tab badge (`NoteSession.needsYouCount`) and Home read it.
     static func count(_ session: NoteSession) -> Int {
         let asking = session.localAgent.runs.compactMap { r -> String? in if case .asking = r.phase { return r.id } else { return nil } }
-        return count(pending: session.pending, decided: Set(session.stage.localDecisions.keys), askingRuns: asking)
+        let questions = session.waiting.filter { $0.kind == .clarify }.map(\.id) + (InboxWiring.center?.pendingQuestions() ?? []).map(\.id)
+        return NeedsYou.phoneCount(approvals: session.pendingApprovalsSorted.map(\.id), inboxQuestions: questions, hiQuestions: asking)
     }
 
     /// The count over plain values (tested with the shared fixture's `phoneCount` case): approvals not decided here, then the
@@ -78,8 +83,17 @@ final class RequestListModel {
             } else if InboxRefs.isInbox(request: p.id), let r = center?.request(p.id) {
                 let kind: RequestInfo.Kind = !r.isApproval ? .question : (r.ask?.form == InboxAsk.formPlan ? .plan : .approval)
                 let turnSession = r.taskRef.flatMap { center?.session(forTask: $0) }
-                let taskID = turnSession?.id ?? r.taskRef
-                let title = taskID.flatMap { TaskTitle.of($0, session: session) }
+                var taskID = turnSession?.id ?? r.taskRef
+                var title = taskID.flatMap { TaskTitle.of($0, session: session) }
+                // M6: a subtask's request is listed under its parent, "{parent title} › {subtask title}".
+                if let child = turnSession, let parent = TaskLink.parent(of: child) {
+                    let parentTitle = TaskTitle.of(parent, session: session)
+                    if let pt = parentTitle, let ct = title { title = V4.tasks("request.subtaskOf", pt, ct) } else if let pt = parentTitle { title = pt }
+                    taskID = parent
+                } else if let ref = r.taskRef, let meta = center?.taskMeta(ref), meta.isSubtask, let pt = meta.parentTitle {
+                    title = title.map { V4.tasks("request.subtaskOf", pt, $0) } ?? pt
+                    if let parent = meta.parent { taskID = parent }
+                }
                 let place = turnSession.map(InboxSessionText.computer) ?? center?.peers.first(where: { $0.aid == r.inbox })?.name ?? p.agent
                 out[p.id] = RequestInfo(kind: kind, taskID: taskID, taskTitle: title, place: place)
             } else {
@@ -111,15 +125,21 @@ struct RequestCard: View {
 
     var body: some View {
         let _ = LanguageModel.shared.current
+        let age = TaskTime.short(item.since, now: session.now)
         ShItem(variant: .outline, size: .default) {
             ShItemContent {
-                HiTextStack(.caption, above: .callout) {
+                // 2.4.1: "{kind} · {task title}" with the age, then the place line, then the request itself.
+                HStack(alignment: .firstTextBaseline, spacing: 8) {
                     Text(head).hiType(.caption, strong: true, script: .of(head)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
+                    Spacer(minLength: 8)
+                    Text(verbatim: age).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
+                }
+                HiTextStack(.caption, above: .callout) {
+                    if !meta.isEmpty {
+                        Text(meta).hiType(.caption, script: .of(meta)).foregroundStyle(Color.sh.mutedForeground)
+                    }
                     Text(MarkdownPlain.line(item.title)).hiType(.callout, script: .of(item.title)).foregroundStyle(Color.sh.foreground)
                         .fixedSize(horizontal: false, vertical: true)
-                }
-                if !meta.isEmpty {
-                    Text(meta).hiType(.caption, script: .of(meta)).foregroundStyle(Color.sh.mutedForeground)
                 }
                 if let done {
                     Text(done).hiType(.caption, strong: true, script: .of(done)).foregroundStyle(Color.sh.foreground).padding(.top, 8)
@@ -130,7 +150,12 @@ struct RequestCard: View {
                     }
                     .padding(.top, 8)
                 }
-                if let error { ShFieldError(error) }
+                if let error {
+                    // 6.1: the error line is muted text, never red (red is not a state colour).
+                    Text(error).hiType(.caption, script: .of(error)).foregroundStyle(Color.sh.mutedForeground)
+                        .fixedSize(horizontal: false, vertical: true)
+                        .accessibilityIdentifier("request.error")
+                }
             }
         }
         .accessibilityElement(children: .contain)
@@ -155,10 +180,16 @@ struct RequestCard: View {
 
     // MARK: Actions
 
+    private var isPlan: Bool { info?.kind == .plan }
+
     @ViewBuilder private var actions: some View {
         if isApproval {
             if risky {
                 HoldToApproveButton(title: V4.tasks("request.hold"), menu: session.menu) { decide(true, scope: .once) }
+            } else if isPlan {
+                // A plan is accepted as a whole (6.1 *Accept plan*); it has no task scope.
+                ShButton(V4.tasks("request.acceptPlan"), variant: .default, size: .sm, loading: busy) { decide(true, scope: .once) }
+                    .accessibilityIdentifier("request.acceptPlan")
             } else {
                 ShButton(V4.tasks("request.allowOnce"), variant: .default, size: .sm, loading: busy) { decide(true, scope: .once) }
                     .accessibilityIdentifier("request.allowOnce")
@@ -176,8 +207,11 @@ struct RequestCard: View {
             ForEach(quickOptions, id: \.index) { o in
                 ShButton(o.label, variant: .outline, size: .sm, loading: busy) { choose(o.index) }
             }
-            ShButton(V4.tasks("requests.answer"), variant: quickOptions.isEmpty ? .default : .ghost, size: .sm) { session.menu.openRequest(item.id, isQuestion: true) }
-                .accessibilityIdentifier("request.answer")
+            // With options shown, the form is for another answer (6.1 *Other answer*); without, it is the way to answer.
+            ShButton(V4.tasks(quickOptions.isEmpty ? "requests.answer" : "request.otherAnswer"), variant: quickOptions.isEmpty ? .default : .ghost, size: .sm) {
+                session.menu.openRequest(item.id, isQuestion: true)
+            }
+            .accessibilityIdentifier("request.answer")
         }
     }
 
@@ -214,7 +248,7 @@ struct RequestCard: View {
                 let o = await hub.resolve(item.id, allow ? .allow : .deny, scope: allow ? scope : .once, channel: .inApp)
                 if case .refused(let r) = o {
                     ok = false
-                    error = V4.node(r == .unavailable ? "inbox.unreachable" : "inbox.refused")
+                    error = RequestRefusalCopy.text(r, place: info?.place ?? item.agent)
                 }
                 session.refreshToday()
             } else {
@@ -244,6 +278,22 @@ struct RequestCard: View {
                 HiHaptics.error()
                 error = InboxFeedback.message(o)
             }
+        }
+    }
+}
+
+/// Why an answer to a request did not apply, in the owner's terms: the same words for an approval of the phone, of a hub task and of
+/// an Inbox (only "not responding" names the computer).
+@MainActor
+enum RequestRefusalCopy {
+    static func text(_ r: ApprovalRefusal, place: String?) -> String {
+        switch r {
+        case .notFound, .notWaiting: V4.tasks("request.refused.gone")
+        case .expired: V4.tasks("request.refused.expired")
+        case .needsHold: V4.tasks("request.refused.needsHold")
+        case .scopeNotAllowed: V4.tasks("request.refused.scope")
+        case .authFailed: V4.tasks("request.refused.auth")
+        case .unavailable: V4.tasks("start.unavailable", place.flatMap { $0.isEmpty ? nil : $0 } ?? V4.tasks("place.computer"))
         }
     }
 }

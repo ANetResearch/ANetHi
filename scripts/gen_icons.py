@@ -57,6 +57,8 @@ ICONS = [
  ("hourglass","hourglass"),("cloudOff","cloud-off"),("shieldAlert","shield-alert"),
  ("calendarDays","calendar-days"),("chartNoAxesColumn","chart-no-axes-column"),("chartLine","chart-line"),
  ("table2","table-2"),("squarePen","square-pen"),
+ # ia-spec 2.3.2 and 2.5.2 (lane ia-h2): the Needs you row icon and Archive in the task menu
+ ("circleDot","circle-dot"),("archive","archive"),
 ]
 
 K = (4/3)*math.tan(math.pi/8)

@@ -62,8 +62,17 @@ enum FoldWords {
         guard !s.parts.isEmpty else { return nil }
         var words: [String] = []
         for (part, n) in s.parts { words.append(word(part, n)) }
-        var line = words.joined(separator: V4.tasks("task.fold.separator"))
-        if s.more { line += V4.tasks("task.fold.more") }
+        return join(words, more: s.more)
+    }
+
+    /// "Read 12 files, ran 3 commands": the parts after the first start in lower case, as in a sentence (Chinese has no case).
+    static func join(_ words: [String], more: Bool) -> String {
+        var parts: [String] = []
+        for (i, w) in words.enumerated() {
+            parts.append(i == 0 ? w : String(w.prefix(1)).lowercased() + String(w.dropFirst()))
+        }
+        var line = parts.joined(separator: V4.tasks("task.fold.separator"))
+        if more { line += V4.tasks("task.fold.more") }
         return line
     }
 

@@ -79,7 +79,8 @@ enum BackTitle {
 /// The title of a task by its local id, from whichever source holds it.
 @MainActor
 enum TaskTitle {
-    static func of(_ id: String, session: NoteSession) -> String? {
+    static func of(_ routeID: String, session: NoteSession) -> String? {
+        let id = PendingStarts.shared.resolved(routeID)
         if id.hasPrefix("start_") { return PendingStarts.shared.item(id)?.text }
         if id.hasPrefix("loc_") { return session.localAgent.run(id)?.text }
         if InboxRefs.isInbox(session: id) { return InboxWiring.center?.session(id).map(InboxSessionText.title) }
@@ -110,20 +111,24 @@ struct TaskMenuButton: View {
                         session.menu.back()
                     }
                 }
+                // 2.5.2: one divider, then Stop (while it works) and Archive.
+                ShDropdownMenuSeparator()
                 if canStop {
-                    ShDropdownMenuSeparator()
                     ShDropdownMenuItem(icon: .stop, title: V4.tasks("task.menu.stop")) { onStop() }
                 }
-                ShDropdownMenuSeparator()
-                ShDropdownMenuItem(icon: .download, title: V4.tasks("task.menu.archive")) { archive() }
+                ShDropdownMenuItem(icon: .archive, title: V4.tasks("task.menu.archive")) { archive() }
             }
     }
+
+    /// How long *Undo* stays after Archive (2.5.2).
+    static let undoTime: Duration = .seconds(8)
 
     /// Archive hides the task on this phone, with *Undo* in a toast for 8 s (2.5.2).
     private func archive() {
         let id = row.id
         marks.setArchived(id, true)
         session.menu.back()
-        session.model.toaster.show(V4.tasks("task.archived"), action: (V4.tasks("task.undo"), { TaskMarks.shared.setArchived(id, false) }))
+        session.model.toaster.show(ShToast(V4.tasks("task.archived"), actionTitle: V4.tasks("task.undo"), action: { TaskMarks.shared.setArchived(id, false) }),
+                                   duration: Self.undoTime)
     }
 }

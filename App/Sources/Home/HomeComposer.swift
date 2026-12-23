@@ -73,7 +73,7 @@ struct HomeComposer: View {
     }
 
     private var a11yLabel: String {
-        switch glyph { case .mic, .micOff: V4.home("a11y.primary.mic"); case .send: V4.home("a11y.primary.send"); case .stop: V4.home("a11y.primary.stop") }
+        switch glyph { case .mic, .micOff: V4.tasks("composer.voice"); case .send: V4.tasks("composer.send"); case .stop: V4.tasks("composer.stop") }
     }
 
     private var placeholder: String { askBusy ? V4.home("composer.placeholder.ask") : V4.tasks("composer.placeholder") }
@@ -82,6 +82,11 @@ struct HomeComposer: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(alignment: .leading, spacing: 8) {
+            if let blocked = compose.attachmentsBlocked(session) {
+                Text(blocked).hiType(.caption, script: .of(blocked)).foregroundStyle(Color.sh.mutedForeground)
+                    .padding(.horizontal, 8)
+                    .accessibilityIdentifier("home.attachments.blocked")
+            }
             if !session.attachments.isEmpty { attachmentRow }
             ShInputGroup(radius: .xl, focused: focused, addon: expanded ? .blockEnd : .inline) {
                 HStack(spacing: 0) {
@@ -174,7 +179,8 @@ struct HomeComposer: View {
         .dynamicTypeSize(...DynamicTypeSize.accessibility1)
         .opacity(recording ? 0 : 1)
         .allowsHitTesting(!recording)
-        .accessibilityLabel(V4.tasks("composer.sendTo.a11y", label))
+        .accessibilityLabel(V4.tasks("composer.sendTo"))
+        .accessibilityValue(label)
         .accessibilityIdentifier("home.sendTo")
     }
 
@@ -187,6 +193,8 @@ struct HomeComposer: View {
                     MorphIcon(compose.projectMenuOpen ? .chevronDown : .chevronUp, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true)
                 }
             }
+            .accessibilityLabel(V4.tasks("composer.project"))
+            .accessibilityValue(compose.project?.name ?? V4.tasks("place.noProject"))
             .accessibilityIdentifier("home.project")
         } else {
             Color.clear.frame(width: 1, height: 1)
@@ -388,6 +396,7 @@ struct HomeComposer: View {
         session.textHandle.commit()          // 组合态：先提交标记文本，再读草稿
         // ia-spec 3.5: the Send to chip decides, unless the caller chose a mode (debug scenes, Voice Control).
         if choice == nil {
+            compose.syncPreferredAgent(session)
             switch compose.target(session) {
             case .note:
                 sendRouted(ModeChoice(mode: .note)); return
@@ -406,6 +415,9 @@ struct HomeComposer: View {
                     }
                     return
                 }
+                // With a photo or a file: the router's task path, drafted for this computer (`CommandHub.preferredAgent`). A computer
+                // reached only over contract 1.3 takes text, so Send does nothing and the line above the composer says why.
+                if compose.attachmentsBlocked(session) != nil { HiHaptics.error(); return }
                 sendRouted(ModeChoice(mode: .task, place: .computer)); return
             }
         }

@@ -123,8 +123,9 @@ final class VoiceUITests: XCTestCase {
     /// A plain memo said into the mic is kept as it was (audio + transcript), with the router's receipt, not a second copy.
     func testHomeMicPlainMemoIsKept() {
         let before = sayIntoTheMic(zh ? "停车在B2-35" : "I parked on level B2, spot 35")
-        // The router's receipt ("Kept" with Change), not the stream's own "Kept: voice" line.
-        XCTAssertTrue(app.descendants(matching: .any)["home.change"].firstMatch.waitForExistence(timeout: 15), "the Keep receipt with Change: \(counts)")
+        // The router's receipt ("Kept"), not the stream's own "Kept: voice" line: the trace above Home's composer (ia-spec 3.2 removes
+        // the 5-second Change).
+        XCTAssertTrue(app.descendants(matching: .any)["home.trace"].firstMatch.waitForExistence(timeout: 15), "the Keep receipt: \(counts)")
         _ = counts
         XCTAssertTrue(text(containing: zh ? "已记下" : "Kept").exists)
         sleep(3)                     // the Stage hand-off (1.2 s) settles

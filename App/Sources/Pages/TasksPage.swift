@@ -80,6 +80,7 @@ struct TasksPage: View {
         if places.count >= 2 {
             ShButton(icon: .laptop, variant: .ghost, size: .icon) { filterOpen.toggle() }
                 .accessibilityLabel(V4.tasks("tasks.filter"))
+                .accessibilityValue(filter.flatMap { f in places.first(where: { $0.id == f })?.name } ?? V4.tasks("tasks.filter.all"))
                 .accessibilityIdentifier("tasks.filter")
                 .shDropdownMenu(isPresented: $filterOpen, anchor: .trigger, align: .end) {
                     ShDropdownMenuItem(title: V4.tasks("tasks.filter.all"), checked: filter == nil) { filter = nil; filterOpen = false }
@@ -93,9 +94,9 @@ struct TasksPage: View {
     private func content(_ all: [HiTaskRow]) -> some View {
         let now = session.now
         let rows = filter.map { f in all.filter { $0.placeID == f } } ?? all
-        let working = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .working }
-        let recent = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .recent }
-        let earlier = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .earlier }
+        let working = rows.filter { TaskListGroup.of(state: $0.state, date: $0.date, now: now) == .working }
+        let recent = rows.filter { TaskListGroup.of(state: $0.state, date: $0.date, now: now) == .recent }
+        let earlier = rows.filter { TaskListGroup.of(state: $0.state, date: $0.date, now: now) == .earlier }
         return ScrollView {
             VStack(alignment: .leading, spacing: 24) {
                 if list.loaded && rows.isEmpty {

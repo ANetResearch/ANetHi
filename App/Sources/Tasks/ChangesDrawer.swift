@@ -39,16 +39,18 @@ struct ChangesDrawer: View {
 /// The files a task changed, from the cached compact transcript of its session.
 @MainActor
 enum ChangedFiles {
-    static func fold(_ taskID: String) -> TaskFold {
-        guard let c = InboxWiring.center else { return TaskFold() }
+    static func fold(_ taskID: String) -> TaskFold { TaskFold.count(calls(taskID)) }
+
+    /// The tool calls of the cached compact transcript, oldest first: the fold sentence's counts and its lines when expanded.
+    static func calls(_ taskID: String) -> [(name: String, label: String?)] {
+        guard let c = InboxWiring.center else { return [] }
         let ref: String?
         if InboxRefs.isInbox(session: taskID) { ref = taskID } else { ref = c.session(forTask: taskID)?.id }
-        guard let ref else { return TaskFold() }
-        let calls: [(name: String, label: String?)] = c.transcript(ref).compactMap { e in
+        guard let ref else { return [] }
+        return c.transcript(ref).compactMap { e in
             guard e.role == InboxTranscriptEntry.toolRole, let t = e.tool else { return nil }
             return (name: t.name, label: t.label)
         }
-        return TaskFold.count(calls)
     }
 
     static func of(_ taskID: String) -> [String] { fold(taskID).changedFiles }
