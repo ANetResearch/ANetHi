@@ -18,6 +18,23 @@
         }
       }
     },
+    "anet" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet"
+          }
+        }
+      }
+    },
     "approval.review" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -59,7 +59,7 @@ struct V4Root: View {
         .onChange(of: menu.drawer) { _, d in if let d { shownDrawer = d } }
         .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
         .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
-        .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in session.menu.select(.settings, reduceMotion: reduce) }
+        .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in session.menu.open(.settings, reduceMotion: reduce) }
         .onReceive(NotificationCenter.default.publisher(for: IntentEngine.stateDidChange)) { _ in Task { @MainActor in session.intentEngineChanged() } }
         .onKeyPress(.escape) { if session.menu.isOpen { session.menu.close(); return .handled }; return .ignored }
         .task(id: refreshKey) { await refreshCounts() }
@@ -119,14 +119,14 @@ struct V4Root: View {
         case .closeMenu: session.menu.close(); session.routeHandled()
         case .go(let d): session.menu.open(d, reduceMotion: reduce); session.routeHandled()
         case .calendar:
-            if session.menu.destination != .memory { session.menu.go(.memory) }
+            if session.menu.destination != .memory { session.menu.openNow(.memory) }
             session.menu.present(.calendar); session.routeHandled()
         case .search(let q): session.menu.openSearch(q ?? ""); session.routeHandled()
         case .pairing: session.menu.present(.pair); session.routeHandled()
         case .memory(let day):
-            session.menu.go(.memory); session.menu.memoryDay = day; session.routeHandled()
+            session.menu.openNow(.memory); session.menu.memoryDay = day; session.routeHandled()
         case .ask, .peek, .note:      // 不在首页时先回首页；路由留给 HomeStage 出现时消费
-            if session.menu.destination != .home { session.menu.go(.home) }
+            if session.menu.destination != .home { session.menu.openNow(.home) }
         default: break      // `.peek .ask .note` 属于 HomeStage（WP2）
         }
     }
@@ -162,7 +162,7 @@ struct V4Root: View {
         let fresh = ids.filter { !menu.toastedApprovals.contains($0) }
         guard !fresh.isEmpty else { return }
         menu.toastedApprovals.formUnion(fresh)
-        model.toaster.show(V4.menu("approval.waiting"), action: (V4.menu("approval.review"), { menu.go(.approvals) }))
+        model.toaster.show(V4.menu("approval.waiting"), action: (V4.menu("approval.review"), { menu.openNow(.approvals) }))
     }
 
     #if DEBUG
@@ -173,7 +173,7 @@ struct V4Root: View {
         // `-HiE2EDraft <text>` (presence E2E, round 5): the composer starts with this text on the REAL Home (no fixture), so a UI test can
         // send a Chinese request without typing it through the simulator keyboard.
         if let d = DebugScenes.arg("-HiE2EDraft"), session.draft.isEmpty { session.draft = d; session.refreshModeWord() }
-        if let d = l.page { menu.destination = d }
+        if let d = l.page { menu.destination = MenuState.shownPage(d) }      // `-HiPage anet` shows the Agents page, as `open` does
         if let f = DebugScenes.pauseFraction("menu-open") { menu.progress = CGFloat(f) }
         else if l.menuOpen { menu.isOpen = true }
         if let dr = l.drawer {

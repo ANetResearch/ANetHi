@@ -433,7 +433,7 @@ struct AppSettingsPage: View {
     private var network: some View {
         let paired = session.isPaired
         return SettingsGroup(V4.pages("settings.network")) {
-            ShItem(variant: .default, size: .xs, action: { paired ? session.menu.go(.agents) : session.menu.present(.pair) }) {
+            ShItem(variant: .default, size: .xs, action: { paired ? session.menu.openNow(.agents) : session.menu.present(.pair) }) {
                 ShItemMedia(.icon(paired ? .wifi : .wifiOff))
                 ShItemContent {
                     ShItemTitle(paired ? V4.menu("paired.plain") : V4.menu("unpaired"))

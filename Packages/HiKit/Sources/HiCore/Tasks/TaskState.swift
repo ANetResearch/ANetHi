@@ -91,15 +91,28 @@ public extension TaskStateInput {
         }
     }
 
-    /// A session of an Inbox (contract 1.2). `waiting` counts as one open request when the session lists none of its own; `idle` and
-    /// `ended` end normally, because the session does not report an error. `resumable` is carried as *Can continue*, which the rules
-    /// show only for a Failed task.
-    static func inboxSession(_ info: InboxSessionInfo, openRequests: Int = 0) -> TaskStateInput {
+    /// A session of an Inbox (contract 1.2). `waiting` counts as one open request when the session lists none of its own. `idle` and
+    /// `ended` are Done unless the last turn did not end normally: the session itself does not report an error, so `lastTurn` carries
+    /// the state of its latest turn (the vault row of `InboxSession.latestTaskRef`, as `InboxMapping.taskState(turn:ended:)` maps
+    /// `InboxTurnInfo.state`). A failed turn is Failed (error), a cancelled turn is Failed (stopped); any other state, or none, ends
+    /// normally, because the session state says no turn runs. `resumable` is carried as *Can continue*, which the rules show only for a
+    /// Failed task.
+    static func inboxSession(_ info: InboxSessionInfo, lastTurn: TaskRecord.State? = nil, openRequests: Int = 0) -> TaskStateInput {
         let listed = max(openRequests, info.waiting?.count ?? 0)
+        let resumable = info.resumable ?? false
         switch InboxSession.State(rawValue: info.state) ?? .idle {
-        case .waiting: return TaskStateInput(openRequests: max(listed, 1), canContinue: info.resumable ?? false)
-        case .working: return TaskStateInput(openRequests: listed, running: true, canContinue: info.resumable ?? false)
-        case .idle, .ended: return TaskStateInput(openRequests: listed, outcome: .ok, canContinue: info.resumable ?? false)
+        case .waiting: return TaskStateInput(openRequests: max(listed, 1), canContinue: resumable)
+        case .working: return TaskStateInput(openRequests: listed, running: true, canContinue: resumable)
+        case .idle, .ended: return TaskStateInput(openRequests: listed, outcome: Self.endedOutcome(lastTurn), canContinue: resumable)
+        }
+    }
+
+    /// How the last turn of an idle or ended session ended, read from its vault state.
+    static func endedOutcome(_ lastTurn: TaskRecord.State?) -> TurnOutcome {
+        switch lastTurn {
+        case .some(.failed): return .error
+        case .some(.cancelled): return .stopped
+        case .some(.draft), .some(.queued), .some(.sent), .some(.running), .some(.done), .none: return .ok
         }
     }
 }

@@ -13,6 +13,6 @@ public enum MenuDestination: String, CaseIterable, Sendable, Hashable {
     public var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }
     /// `true` = 兄弟页（有页眉标题）；`home` 是 Stage。
     public var isPage: Bool { self != .home }
-    /// V4Menu 表里的标题 key（`home` `tasks` …，与枚举名一致）。
+    /// V4Menu 表里的标题 key（`home` `tasks` …，与枚举名一致）。`anet` has a key there too ("ANet"), although no menu row shows it.
     public var titleKey: String { rawValue }
 }

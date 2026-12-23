@@ -181,7 +181,14 @@ final class MenuState {
             popToRoot()
         }
         if let s = target.segment { memorySegment = s }
-        if let p = target.push { push(Route(p)) }
+        guard let p = target.push else { return }
+        let r = Route(p)
+        // On the current tab, a screen already in the path is returned to rather than pushed again (Settings under one of its pages).
+        if target.tab == nil, let i = path.firstIndex(of: r) {
+            path = Array(path.prefix(through: i))
+        } else {
+            push(r)
+        }
     }
 
     // MARK: Open functions (ia-spec 3.1)
@@ -193,7 +200,18 @@ final class MenuState {
 
     /// Opens a destination of the old menu, read as an alias (3.1). `anet` shows the Agents page until the ANet tab ships.
     func open(_ d: MenuDestination, reduceMotion: Bool = false) {
-        select(d == .anet ? .agents : d, reduceMotion: reduceMotion)
+        select(Self.shownPage(d), reduceMotion: reduceMotion)
+    }
+
+    /// Opens a destination at once, without waiting for the menu to close (toast actions, a drawer that hands over to a page, routes
+    /// consumed by the root). The same alias as `open(_:reduceMotion:)`; lane ia-h1 gives both the same body.
+    func openNow(_ d: MenuDestination) {
+        go(Self.shownPage(d))
+    }
+
+    /// The page of the current page host that shows a destination: `anet` shows the Agents page until the ANet tab ships.
+    static func shownPage(_ d: MenuDestination) -> MenuDestination {
+        d == .anet ? .agents : d
     }
 
     /// Opens a route. Until the tab navigation ships, each route opens today's page or drawer.
@@ -229,7 +247,7 @@ final class MenuState {
             drawer = .question(id)
         } else {
             drawer = nil
-            go(.approvals)
+            openNow(.approvals)
         }
     }
 

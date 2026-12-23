@@ -125,7 +125,7 @@ struct SearchDrawer: View {
     private func open(_ h: MemoryHit) {
         let menu = session.menu
         menu.dismissDrawer {
-            if menu.destination != .memory { menu.go(.memory) }
+            if menu.destination != .memory { menu.openNow(.memory) }
             menu.memoryDay = h.at
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(600))
@@ -138,7 +138,7 @@ struct SearchDrawer: View {
     private func ask(_ q: String) {
         let menu = session.menu
         menu.dismissDrawer {
-            if menu.destination != .home { menu.go(.home) }
+            if menu.destination != .home { menu.openNow(.home) }
             Task { @MainActor in
                 try? await Task.sleep(for: .milliseconds(450))
                 session.navigate(.ask(q))

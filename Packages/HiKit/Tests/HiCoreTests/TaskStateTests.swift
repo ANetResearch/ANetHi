@@ -82,8 +82,8 @@ private func loadFixture() throws -> StateFixture {
     }
 
     @Test func inboxSessions() {
-        func derive(_ state: String, waiting: [String]? = nil, resumable: Bool? = nil, open: Int = 0) -> DerivedTaskState {
-            deriveTaskState(.inboxSession(InboxSessionInfo(id: "s1", state: state, waiting: waiting, resumable: resumable), openRequests: open))
+        func derive(_ state: String, waiting: [String]? = nil, resumable: Bool? = nil, last: TaskRecord.State? = nil, open: Int = 0) -> DerivedTaskState {
+            deriveTaskState(.inboxSession(InboxSessionInfo(id: "s1", state: state, waiting: waiting, resumable: resumable), lastTurn: last, openRequests: open))
         }
         #expect(derive(InboxSessionInfo.waiting).state == .needsYou)
         #expect(derive(InboxSessionInfo.working).state == .working)
@@ -93,6 +93,24 @@ private func loadFixture() throws -> StateFixture {
         #expect(derive(InboxSessionInfo.ended, resumable: true).canContinue == false)   // Can continue is a detail of Failed only
         #expect(derive("unknown").state == .done)                                        // an unknown state reads as idle
         #expect(derive(InboxSessionInfo.idle, open: 1).state == .needsYou)
+    }
+
+    @Test func inboxSessionsReadTheLastTurn() {
+        func derive(_ state: String, resumable: Bool? = nil, last: TaskRecord.State?) -> DerivedTaskState {
+            deriveTaskState(.inboxSession(InboxSessionInfo(id: "s1", state: state, resumable: resumable), lastTurn: last))
+        }
+        // The owner stopped the turn; the session is idle and a new message resumes it.
+        #expect(derive(InboxSessionInfo.idle, resumable: true, last: .cancelled) == DerivedTaskState(state: .failed, canContinue: true))
+        #expect(derive(InboxSessionInfo.idle, last: .cancelled) == DerivedTaskState(state: .failed, canContinue: false))
+        #expect(derive(InboxSessionInfo.ended, last: .failed).state == .failed)
+        #expect(derive(InboxSessionInfo.ended, resumable: true, last: .failed).canContinue == true)
+        #expect(derive(InboxSessionInfo.ended, resumable: true, last: .done) == DerivedTaskState(state: .done))
+        #expect(derive(InboxSessionInfo.idle, last: .running).state == .done)             // the session state says no turn runs
+        #expect(derive(InboxSessionInfo.working, last: .failed).state == .working)        // a new turn runs
+        #expect(derive(InboxSessionInfo.waiting, last: .cancelled).state == .needsYou)
+        #expect(TaskStateInput.endedOutcome(InboxMapping.taskState(turn: "cancelled", ended: 1)) == .stopped)
+        #expect(TaskStateInput.endedOutcome(InboxMapping.taskState(turn: "error", ended: 1)) == .error)
+        #expect(TaskStateInput.endedOutcome(InboxMapping.taskState(turn: "done", ended: 1)) == .ok)
     }
 }
 

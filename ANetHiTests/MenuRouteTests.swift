@@ -56,6 +56,12 @@ import HiCore
         #expect(m.path == [Route.settings])
         m.apply(DestinationAlias.target(for: .settings))
         #expect(m.path == [Route.settings])
+        m.push(Route.settingsPage("privacy"))
+        m.apply(DestinationAlias.target(for: .settings))       // Settings lower in the path: returned to, not pushed again
+        #expect(m.path == [Route.settings])
+        m.setPath([Route.allTasks, Route.settings, Route.settingsPage("privacy")], for: HiTab.memory)
+        m.apply(DestinationAlias.target(for: .settings))
+        #expect(m.path == [Route.allTasks, Route.settings])
         m.apply(DestinationAlias.target(for: .agents))
         #expect(m.tab == HiTab.anet)
         #expect(m.path.isEmpty)
@@ -98,6 +104,16 @@ import HiCore
         // The tab state is not touched until the tab navigation ships.
         #expect(m.tab == HiTab.home)
         #expect(m.homePath.isEmpty)
+    }
+
+    @Test func openNowShowsThePageAtOnce() {
+        let m = MenuState()
+        m.openNow(.approvals)
+        #expect(m.destination == MenuDestination.approvals)
+        m.openNow(.anet)                                      // the ANet alias shows the Agents page until the tab ships
+        #expect(m.destination == MenuDestination.agents)
+        #expect(MenuState.shownPage(.anet) == MenuDestination.agents)
+        for d in MenuDestination.allCases where d != .anet { #expect(MenuState.shownPage(d) == d) }
     }
 
     @Test func presentWaitsForAnOpenDrawer() {

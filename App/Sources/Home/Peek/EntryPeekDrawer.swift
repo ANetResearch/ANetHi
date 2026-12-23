@@ -148,7 +148,7 @@ struct EntryPeekDrawer: View {
     private func closePeek(goHome: Bool = false) {
         stage.closeAllDrawers()
         session.menu.drawer = nil
-        if goHome, session.menu.destination != .home { session.menu.go(.home) }
+        if goHome, session.menu.destination != .home { session.menu.openNow(.home) }
     }
 
     private func looksLikeQuestion(_ t: String) -> Bool {

@@ -13,7 +13,7 @@ enum CardActions {
     static func tap(_ card: HiCard, session: NoteSession, fromMoments: Bool = false, reduceMotion: Bool = false) {
         HiHaptics.selection()
         guard fromMoments else { act(card.target, session: session); return }
-        session.menu.select(.home, reduceMotion: reduceMotion)
+        session.menu.open(.home, reduceMotion: reduceMotion)
         let target = card.target
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduceMotion ? 50 : 450))
@@ -36,7 +36,7 @@ enum CardActions {
             session.requestFocus()
         case .run(let id):
             if let raw = LocalAgent.shared.run(id)?.runID?.raw, LocalAgent.shared.focus(runID: raw) { return }
-            session.menu.select(.tasks)
+            session.menu.open(.tasks)
         }
     }
 

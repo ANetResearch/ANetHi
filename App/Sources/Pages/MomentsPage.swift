@@ -106,7 +106,7 @@ private struct MomentsContent: View {
             }
             if off || reason != nil {
                 ShEmptyContent {
-                    ShButton(V4.home("moments.off.open"), variant: .outline, size: .sm) { session.menu.select(.settings, reduceMotion: reduce) }
+                    ShButton(V4.home("moments.off.open"), variant: .outline, size: .sm) { session.menu.open(.settings, reduceMotion: reduce) }
                         .accessibilityIdentifier("moments.settings")
                 }
             }
