@@ -4,7 +4,8 @@ import SwiftUI
 
 /// Moments (doc 31, 1.7): "your own Discover". Every day with cards, newest first, one `LazyVStack` section per day (headers not pinned).
 /// A day is a small/large rhythm of squares: Block A = one large tile and a column of two small ones (mirrored on odd days),
-/// Row B = up to three small tiles. Tap and long-press as on Home (a tap first returns Home). Availability shows only in the empty state.
+/// Row B = up to three small tiles. Tap and long-press as on Home (a tap first returns Home); each tile also has a visible More. The
+/// page is the Moments segment of the Memory tab (ia-spec 3.7). Availability shows only in the empty state.
 struct MomentsPage: View {
     let session: NoteSession
 
@@ -38,6 +39,7 @@ private struct MomentsContent: View {
                         .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 96)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        privacyLine
                         ForEach(Array(days.enumerated()), id: \.element.id) { d, day in
                             Section {
                                 // Pictures do not scale; tile titles scale up to AX1 and wrap to two lines from xxxLarge (beyond AX1
@@ -58,12 +60,34 @@ private struct MomentsContent: View {
         }
         .onChange(of: scenePhase) { _, p in if p == .active { seen.activated { CardStores.shared.current?.days.flatMap(\.cards) ?? [] } } }
         .onChange(of: paintingKey, initial: true) { _, _ in seen.observe(days.flatMap(\.cards)) }
+        // The one-time privacy line leaves once the owner moves on from Moments after a card is ready (the shelf's rule, doc 31 1.6.1).
+        .onDisappear { privacyNoteSeen() }
+        .onChange(of: session.menu.tab) { _, t in if t != .memory { privacyNoteSeen() } }
         #if DEBUG
         .task(id: session.entries.count) { (store as? FixtureCardStore)?.bind(session) }
         #endif
     }
 
     private var paintingKey: [String] { days.flatMap(\.cards).filter { $0.state == .painting }.map(\.id) }
+
+    // MARK: Today's shelf (ia-spec 3.7)
+    //
+    // The shelf of Home moves here. Moments already opens on Today's cards, newest first, so the shelf adds no second row of the same
+    // pictures (`CardShelf` itself needs the Home Stage's geometry and hides off Home); it brings its one-time privacy line.
+
+    @ViewBuilder private var privacyLine: some View {
+        if store?.needsPrivacyNote == true {
+            HiText(V4.home("card.privacy.once"), .caption, ink: .muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
+                .accessibilityIdentifier("moments.privacy")
+        }
+    }
+
+    private func privacyNoteSeen() {
+        guard let s = store, s.needsPrivacyNote, s.today.contains(where: { $0.state == .ready }) else { return }
+        s.privacyNoteShown()
+    }
 
     /// Tile order of the first tile of day `d` (Texts reveal: first 12 tiles only).
     private func revealBase(_ d: Int) -> Int { days.prefix(d).reduce(0) { $0 + $1.cards.count } }
@@ -207,11 +231,17 @@ private struct MomentsDay: View {
 
     private func tile(_ c: HiCard, index i: Int, side: CGFloat, radius: CGFloat) -> some View {
         CardTile(card: c, side: side, radius: radius, titleLine: metrics.titleLine, showsTitles: true, titleLines: metrics.lines,
-                 reveals: seen.contains(c.id), animates: session.menu.progress == 0,
+                 reveals: seen.contains(c.id), animates: true,
                  identifier: "moments.card.\(dayIndex).\(i)",
                  menuOpen: Binding(get: { menuFor == c.id }, set: { menuFor = $0 ? c.id : (menuFor == c.id ? nil : menuFor) }),
                  onTap: { CardActions.tap(c, session: session, fromMoments: true, reduceMotion: reduce) },
                  onRemove: { CardActions.remove(c, session: session) })
+            .overlay(alignment: .topTrailing) {
+                // The long-press menu is also one tap away (ia-spec 3.7: no gesture is the only way to an action).
+                ShButton(icon: .ellipsis, variant: .secondary, size: .iconSm, shape: .pill) { menuFor = c.id }
+                    .accessibilityLabel(V4.shell("nav.more"))
+                    .accessibilityIdentifier("moments.more.\(dayIndex).\(i)")
+            }
             .modifier(MomentsReveal(order: revealBase + i))
     }
 }

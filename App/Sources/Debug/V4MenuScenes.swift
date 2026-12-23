@@ -4,34 +4,53 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// WP3 拥有。菜单场景（规格 12.4）：`menu-open` `menu-peek-35` `menu-approvals-badge` `menu-unpaired` `language-switch` `toast-approval-review`。
-/// 场景在根视图 `.task` 里、`session.start()` 之后执行；`scripts/shots.sh` 等 `ready` 标记再截图。
+/// Scenes of the tab navigation (ia-spec 3.1, lane ia-h1). Run after `session.start()` in the root's `.task`; `scripts/shots.sh` waits
+/// for the `ready` mark before the screenshot. The names of the retired menu scenes are kept and show the tab that replaced the menu.
 ///
-/// | 场景 | 夹具与参数 |
+/// | Scene | Fixture and arguments |
 /// |---|---|
-/// | `menu-open` | `-HiFixture typical-day`（可加 `-HiPaired 1`） |
-/// | `menu-peek-35` | `-HiFixture typical-day -HiPause menu-open:0.35` |
-/// | `menu-approvals-badge` | `-HiFixture approvals-history -HiPaired 1` |
-/// | `menu-unpaired` | `-HiFixture tasks-unpaired` |
-/// | `language-switch` | `-HiFixture typical-day -HiLangSwitch en,zh`（先英文，再实时切到中文；截最后一张） |
-/// | `toast-approval-review` | `-HiFixture approvals-history -HiPaired 1`（在 Tasks 页弹出 `Approval waiting · Review`） |
+/// | `tab-home` | `-HiFixture typical-day` (Home with the tab bar) |
+/// | `tab-memory` / `tab-moments` / `tab-insights` | `-HiFixture typical-day` (the Memory tab at a segment) |
+/// | `tab-anet` | `-HiFixture agents-3 -HiPaired 1` (computers and devices) |
+/// | `tab-anet-unpaired` | `-HiFixture tasks-unpaired` (no computer: the tab's neutral dot) |
+/// | `tab-pushed` | `-HiFixture tasks-mixed` (All tasks pushed on Home: the visible Back) |
+/// | `menu-open` / `menu-peek-35` / `menu-approvals-badge` / `menu-unpaired` | the ANet tab (paired, paired, approvals badge, unpaired) |
+/// | `language-switch` | `-HiFixture typical-day -HiLangSwitch en,zh` (English first, then Chinese live; the last shot counts) |
+/// | `toast-approval-review` | `-HiFixture approvals-history -HiPaired 1` (All tasks shows `Approval waiting · Review`) |
 enum V4MenuScenes {
     @MainActor static func register() {
-        DebugScenes.register(name: "menu-open") { session in
-            session.menu.isOpen = true
+        DebugScenes.register(name: "tab-home") { session in session.menu.selectTab(.home) }
+        DebugScenes.register(name: "tab-memory") { session in session.menu.destination = .memory }
+        DebugScenes.register(name: "tab-moments") { session in session.menu.destination = .moments }
+        DebugScenes.register(name: "tab-insights") { session in session.menu.destination = .insights }
+        DebugScenes.register(name: "tab-anet") { session in
+            session.debugPaired = true
+            await session.hub?.refreshAgents()
+            await ANetDirectory.shared.reload(session, devices: true, force: true)
+            session.menu.destination = .anet
         }
-        DebugScenes.register(name: "menu-peek-35") { _ in }          // `-HiPause menu-open:0.35` 由 V4Root 消费
+        DebugScenes.register(name: "tab-anet-unpaired") { session in
+            session.debugPaired = false
+            await ANetDirectory.shared.reload(session, force: true)
+            session.menu.destination = .anet
+        }
+        DebugScenes.register(name: "tab-pushed") { session in
+            session.debugPaired = true
+            session.menu.destination = .tasks
+        }
+        for name in ["menu-open", "menu-peek-35"] {
+            DebugScenes.register(name: name) { session in session.menu.destination = .anet }
+        }
         DebugScenes.register(name: "menu-approvals-badge") { session in
             session.debugPaired = true
             await session.hub?.refreshAgents()
-            session.menu.isOpen = true
+            session.menu.destination = .anet
         }
         DebugScenes.register(name: "menu-unpaired") { session in
             session.debugPaired = false
-            session.menu.isOpen = true
+            session.menu.destination = .anet
         }
         DebugScenes.register(name: "language-switch") { session in
-            session.menu.isOpen = true
             let langs = DebugScenes.launch.langSwitch.isEmpty ? [AppLanguage.en, .zhHans] : DebugScenes.launch.langSwitch
             for (i, l) in langs.enumerated() {
                 if i > 0 { try? await Task.sleep(for: .milliseconds(700)) }
@@ -42,7 +61,6 @@ enum V4MenuScenes {
             session.debugPaired = true
             session.menu.destination = .tasks
         }
-        // 菜单手势的功能检查入口（`MenuPanHarness`）：见 `V4PageScenes`。
     }
 }
 #endif

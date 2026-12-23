@@ -478,9 +478,7 @@ struct InboxTranscriptDrawer: View {
             .scrollIndicators(.hidden)
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            ShDrawerFooter {
-                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.drawer = .session(ref) }      // always the session of this transcript; lane ia-h1 makes it `back()`
-            }
+            // Pushed (`Route.fullConversation`): the Back bar above returns to the session screen, so the footer Back is left out.
         }
         .task(id: "\(InboxWiring.center?.revision ?? 0)") { load() }
         .task {

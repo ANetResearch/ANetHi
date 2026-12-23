@@ -4,7 +4,8 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// WP-C 拥有（规格 5.5）。夹具用 `FakeNodeControl`；启动参数 `-HiDrawer node|hub|bg|pair`。
+/// WP-C 拥有（规格 5.5）。夹具用 `FakeNodeControl`；启动参数 `-HiDrawer node|hub|bg|pair`. Since ia-spec 3.6 `node`, `hub` and `bg`
+/// open the This phone screen (at its hub or Background part).
 ///
 /// | 场景 | 夹具与参数 |
 /// |---|---|
@@ -30,18 +31,18 @@ enum V4NodeScenes {
         // WP-C C1 (spec 7.4): wake(.refresh) against FakeNodeControl with 3 inbound tasks; prints HARNESSTEST PASS/FAIL lines.
         DebugScenes.register(name: "harness-selftest") { _ in await HarnessSelfTest.run() }
 
-        scene("node-drawer", .agents, drawer: .node, paired: true) { _ in attach(.ready) }
-        scene("node-drawer-awaiting", .agents, drawer: .node, paired: true) { _ in attach(.awaitingAdmission, pairing: .awaitingTrust, polled: false) }
+        scene("node-drawer", .agents, phone: .overview, paired: true) { _ in attach(.ready) }
+        scene("node-drawer-awaiting", .agents, phone: .overview, paired: true) { _ in attach(.awaitingAdmission, pairing: .awaitingTrust, polled: false) }
         scene("agents-node", .agents, paired: true) { _ in attach(.ready) }
         scene("pair-invite", .tasks, drawer: .pair, paired: false) { _ in attach(.notSetUp, peers: false) }
         scene("pair-confirm", .tasks, drawer: .pair, paired: false) { _ in attach(.notSetUp, peers: false) }
         scene("pair-confirm-unverified", .tasks, drawer: .pair, paired: false) { _ in attach(.notSetUp, peers: false) }
         scene("pair-waiting", .tasks, drawer: .pair, paired: false) { _ in attach(.joining(.register), pairing: .invited, polled: false) }
         scene("pair-notyet", .tasks, drawer: .pair, paired: false) { _ in attach(.ready, pairing: .awaitingTrust) }
-        scene("bg-drawer", .agents, drawer: .bg, paired: true) { _ in attach(.ready) }
-        scene("bg-drawer-off", .agents, drawer: .bg, paired: true) { _ in attach(.ready, backgroundRefresh: false) }
-        scene("hub-drawer", .agents, drawer: .hub, paired: true) { _ in attach(.ready) }
-        scene("hub-drawer-invalid", .agents, drawer: .hub, paired: true) { _ in attach(.ready) }
+        scene("bg-drawer", .agents, phone: .background, paired: true) { _ in attach(.ready) }
+        scene("bg-drawer-off", .agents, phone: .background, paired: true) { _ in attach(.ready, backgroundRefresh: false) }
+        scene("hub-drawer", .agents, phone: .hub, paired: true) { _ in attach(.ready) }
+        scene("hub-drawer-invalid", .agents, phone: .hub, paired: true) { _ in attach(.ready) }
         scene("settings-network", .settings, paired: true) { _ in attach(.ready) }
         scene("settings-agents", .settings, paired: true) { _ in attach(.ready) }
         scene("settings-network-off", .settings, paired: false) { _ in NodeModel.shared.detach(); NodeModel.shared.enabled = false }
@@ -65,12 +66,14 @@ enum V4NodeScenes {
         }
     }
 
-    private static func scene(_ name: String, _ page: MenuDestination, drawer: MenuDrawer? = nil, paired: Bool, _ extra: @escaping @MainActor (NoteSession) -> Void) {
+    private static func scene(_ name: String, _ page: MenuDestination, drawer: MenuDrawer? = nil, phone: ThisPhonePart? = nil, paired: Bool,
+                              _ extra: @escaping @MainActor (NoteSession) -> Void) {
         DebugScenes.register(name: name) { session in
             session.debugPaired = paired
             session.menu.destination = page
             extra(session)
             if let drawer { session.menu.drawer = drawer }
+            if let phone { session.menu.openThisPhone(phone) }
         }
     }
 

@@ -21,7 +21,7 @@ import SwiftUI
 /// | `page-tasks-unpaired` | `-HiFixture tasks-unpaired` |
 /// | `page-approvals` | `-HiFixture approvals-history -HiPaired 1` |
 /// | `page-approvals-empty` | `-HiFixture empty` |
-/// | `page-agents` / `agent-drawer-trust` / `trust-confirm-t2` / `trust-t3-scope` | `-HiFixture agents-3`（Aria T1、Research T2、Ops T3） |
+/// | `page-agents` / `agent-drawer-trust` / `trust-confirm-t2` / `trust-t3-scope` | `-HiFixture agents-3`（Aria T1、Research T2、Ops T3）: the ANet tab and the computer screen of a hub agent |
 /// | `page-settings` / `settings-about-licences` | `-HiFixture storage-1_2gb` |
 /// | `pair-drawer` / `pair-error-shake` | `-HiFixture tasks-unpaired` |
 enum V4PageScenes {
@@ -32,6 +32,12 @@ enum V4PageScenes {
                 session.menu.destination = dest
                 await extra?(session)
             }
+        }
+
+        /// The computer screen of the hub agent with this name (ia-spec 3.6).
+        func computer(_ s: NoteSession, _ name: String) async {
+            await ANetDirectory.shared.reload(s, force: true)
+            s.menu.openComputer(ANetDirectory.shared.computers.first { $0.hubName == name }?.id ?? name)
         }
 
         page("page-memory", .memory)
@@ -53,9 +59,9 @@ enum V4PageScenes {
         page("page-approvals-empty", .approvals, paired: true)
 
         page("page-agents", .agents, paired: true)
-        page("agent-drawer-trust", .agents, paired: true) { $0.menu.openComputer("Research", inPlace: true) }
-        page("trust-confirm-t2", .agents, paired: true) { $0.menu.openComputer("Aria", inPlace: true) }      // 抽屉自己弹确认（`AgentDrawer.normalize`）
-        page("trust-t3-scope", .agents, paired: true) { $0.menu.openComputer("Aria", inPlace: true) }        // 抽屉自己进入 T3 范围步骤
+        page("agent-drawer-trust", .agents, paired: true) { await computer($0, "Research") }
+        page("trust-confirm-t2", .agents, paired: true) { await computer($0, "Aria") }      // the levels ask for the confirmation themselves (`AgentApprovals.normalize`)
+        page("trust-t3-scope", .agents, paired: true) { await computer($0, "Aria") }        // the levels enter the level 3 scope step themselves
 
         page("page-settings", .settings, paired: false)
         page("settings-about-licences", .settings, paired: false) { $0.menu.openLicences(inPlace: true) }
@@ -65,34 +71,4 @@ enum V4PageScenes {
     }
 }
 
-/// 菜单手势的功能检查（规格 12.4「`MenuPanHarness`」）：把一串合成触点喂给 `MenuPanTargets` 与同一套禁用矩阵，
-/// 返回「会不会开始」的结果表。纯函数，所以单元测试（`MenuPanTargetsTests`）与场景共用同一份数字；窗口级识别器只是它的 UIKit 外壳。
-enum MenuPanHarness {
-    struct Case { var name: String; var startX: CGFloat; var dx: CGFloat; var dy: CGFloat = 0; var isOpen = false; var onHome = true
-                  var inStage = true; var inExclusion = false; var conditions = MenuPanTargets.Conditions.none }
-
-    static func begins(_ c: Case) -> Bool {
-        MenuPanTargets.shouldBegin(startX: c.startX, translation: CGSize(width: c.dx, height: c.dy), isOpen: c.isOpen, onHome: c.onHome,
-                                   inStageZone: c.inStage, inExclusion: c.inExclusion, conditions: c.conditions)
-    }
-
-    static let cases: [(Case, Bool)] = [
-        (Case(name: "edge swipe on a page", startX: 8, dx: 40, onHome: false, inStage: false), true),
-        (Case(name: "stage-wide rightward drag on idle Home", startX: 200, dx: 40), true),
-        (Case(name: "vertical-dominant drag on Home", startX: 200, dx: 20, dy: 30), false),
-        (Case(name: "composer focused", startX: 8, dx: 40, conditions: .init(composerFocused: true)), false),
-        (Case(name: "keyboard visible", startX: 200, dx: 40, conditions: .init(keyboardVisible: true)), false),
-        (Case(name: "text selecting", startX: 200, dx: 40, conditions: .init(textSelecting: true)), false),
-        (Case(name: "recording", startX: 8, dx: 40, conditions: .init(recording: true)), false),
-        (Case(name: "hold-to-approve pressed", startX: 8, dx: 40, conditions: .init(holdingApprove: true)), false),
-        (Case(name: "drawer / dialog presented", startX: 8, dx: 40, conditions: .init(overlayPresented: true)), false),
-        (Case(name: "exclusion region away from the edge", startX: 200, dx: 40, inExclusion: true), false),
-        (Case(name: "exclusion region at the edge", startX: 20, dx: 40, inExclusion: true), true),
-        (Case(name: "page content (not the edge)", startX: 200, dx: 40, onHome: false, inStage: false), false),
-        (Case(name: "close drag on the panel", startX: 150, dx: -30, isOpen: true), true),
-    ]
-
-    /// 失败的用例名（空 = 全部符合预期）。
-    static func failures() -> [String] { cases.filter { begins($0.0) != $0.1 }.map { $0.0.name } }
-}
 #endif

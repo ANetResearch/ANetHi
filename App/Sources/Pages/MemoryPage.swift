@@ -4,7 +4,8 @@ import SwiftUI
 import UIKit
 
 /// Memory 页（规格 8.1）：搜索入口、一张 Rung Bars 总览、按天分组的手风琴（今天展开；最近 14 天按天，更早按月）。
-/// 行点按 → Peek 抽屉；长按 → Copy / Share / Forget。搜索 / 日历是抽屉，日期定位走 `.memory(day:)` 路由。
+/// 行点按 → Peek 抽屉；长按或 More → Copy / Share / Forget。The Notes segment of the Memory tab (ia-spec 3.7): Search is pushed,
+/// the calendar is a drawer, 日期定位走 `.memory(day:)` 路由。
 struct MemoryPage: View {
     let session: NoteSession
     @State private var model = PageMemoryModel()
@@ -269,12 +270,17 @@ private struct MemoryRow: View {
     }
 
     var body: some View {
-        ShItem(variant: .default, size: .xs, action: { session.menu.present(.peek(item.id)) }) {
-            ShItemMedia(.icon(PageFormat.kindIcon(item.kind)))
-            ShItemContent { ShItemTitle(PageFormat.rowTitle(item, duration: duration)) }
-            ShItemActions {
-                Text(PageFormat.time(item.capturedAt)).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+        HStack(spacing: 0) {
+            ShItem(variant: .default, size: .xs, action: { session.menu.present(.peek(item.id)) }) {
+                ShItemMedia(.icon(PageFormat.kindIcon(item.kind)))
+                ShItemContent { ShItemTitle(PageFormat.rowTitle(item, duration: duration)) }
+                ShItemActions {
+                    Text(PageFormat.time(item.capturedAt)).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                }
             }
+            // The long-press menu is also one tap away (ia-spec 3.7: no gesture is the only way to an action).
+            ShButton(icon: .ellipsis, variant: .ghost, size: .iconSm) { menu = true }
+                .accessibilityLabel(V4.shell("nav.more"))
         }
         .simultaneousGesture(LongPressGesture(minimumDuration: 0.4).onEnded { _ in menu = true })
         .shDropdownMenu(isPresented: $menu) {

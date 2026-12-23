@@ -4,7 +4,7 @@ import HiIntent
 import SwiftUI
 
 /// UX v4 Home：Stage + Trace + Composer（**WP2 拥有**；`init(session:)` 签名冻结）。
-/// 顶栏（`ShSidebarTrigger`）由 Home 自己画。版面见规格 3.1：顶栏 44、Trace 行 44、Stage 区（底部锚定）、输入区。
+/// 顶栏是 Home 标签的 `TabHeader`（标题、Search、Settings；ia-spec 3.1），由 Home 自己画。版面见规格 3.1：顶栏 44、Trace 行 44、Stage 区（底部锚定）、输入区。
 /// 静止时 Home 只显示现在（Stage）与至多一行过去（Trace）。Round 6 (owner item 5): scrolling up shows the past above the present
 /// (`HomeHistory`, `StageZone`); at rest nothing of it is in view.
 struct HomeStage: View {
@@ -69,18 +69,12 @@ struct HomeStage: View {
         .onChange(of: stage.topDrawer) { old, new in if case .peek(let id)? = old, new != old { history.revalidate(id) } }
         // Change 菜单开着时 5 秒窗口不关（否则菜单会在手指下消失）；关上之后再给一小段时间。
         .onChange(of: stage.changeMenuOpen) { _, open in session.router.holdChangeWindow(open) }
-        .accessibilityAction(named: V4.menu("trigger")) { session.menu.open() }
     }
 
     // MARK: 顶栏
 
     private var topBar: some View {
-        HStack {
-            ShSidebarTrigger(label: V4.menu("trigger"), closeLabel: V4.menu("trigger.close"), showsDot: session.unreadOrWaiting, dotLabel: V4.home("toast.approval"))
-            Spacer(minLength: 0)
-        }
-        .padding(.leading, HomeMetrics.triggerLeading)
-        .frame(height: HomeMetrics.topBarHeight)
+        TabHeader(session: session, tab: .home)
     }
 
     // MARK: Trace（唯一的一行过去）

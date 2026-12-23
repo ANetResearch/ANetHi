@@ -189,10 +189,9 @@ final class CardsUITests: XCTestCase {
     func testMomentsNavigation() {
         launch()
         XCTAssertTrue(card(0).waitForExistence(timeout: 8))
-        app.buttons[zh ? "菜单" : "Menu"].firstMatch.tap()
-        let item = app.buttons["menu.moments"]
+        app.buttons["tab.memory"].tap()                       // Moments is a segment of the Memory tab (ia-spec 3.7)
+        let item = app.buttons[zh ? "小画" : "Moments"].firstMatch
         XCTAssertTrue(item.waitForExistence(timeout: 4))
-        XCTAssertEqual(item.label, zh ? "小画" : "Moments")
         item.tap()
         let day0 = app.descendants(matching: .any)["moments.day.0"]
         XCTAssertTrue(day0.waitForExistence(timeout: 6))
