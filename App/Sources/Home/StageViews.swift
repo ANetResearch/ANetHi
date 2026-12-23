@@ -413,7 +413,7 @@ struct RecordingStage: View {
         VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 8) {
                 // The red dot means "listening to you"; it leaves the moment the recording does (no red while understanding).
-                ShDot(size: 8, pulsing: live)
+                ShDot(size: 8, pulsing: live, tone: .recording)
                     .opacity(understanding ? 0 : 1)
                     .accessibilityHidden(true)
                 ZStack(alignment: .leading) {

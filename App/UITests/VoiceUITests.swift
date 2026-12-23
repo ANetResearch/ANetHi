@@ -377,7 +377,7 @@ extension VoiceUITests {
 
     /// Settings shows the one-step Action Button guide with the exact path and the "press it now to test" check.
     func testSettingsActionButtonGuide() {
-        launch(extra: ["-HiScene", "page-settings", "-HiActionButton", "1"], resetMic: false, home: false)
+        launch(extra: ["-HiScene", "page-settings", "-HiSettingsPage", "capture", "-HiActionButton", "1"], resetMic: false, home: false)
         let row = app.descendants(matching: .any)["settings.actionButton"].firstMatch
         XCTAssertTrue(row.waitForExistence(timeout: 10), "Action Button row")
         scroll(to: row)
@@ -404,7 +404,7 @@ extension VoiceUITests {
 
     /// A phone without the Action Button (the owner's 13 Pro Max): no Action Button row, the Back Tap guide instead.
     func testSettingsBackTapGuideWithoutActionButton() {
-        launch(extra: ["-HiScene", "page-settings", "-HiActionButton", "0"], resetMic: false, home: false)
+        launch(extra: ["-HiScene", "page-settings", "-HiSettingsPage", "capture", "-HiActionButton", "0"], resetMic: false, home: false)
         // The row is one switch element whose label is the title plus the guide (the texts inside report no frame).
         let guide = zh ? "轻点背面 › 轻点两下 › 问 Hi" : "Back Tap > Double Tap > Ask Hi"
         let row = app.switches.matching(NSPredicate(format: "label BEGINSWITH %@ AND label CONTAINS %@", zh ? "背面轻点" : "Back Tap", guide)).firstMatch

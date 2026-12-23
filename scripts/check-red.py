@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""UX v4：红色只许出现在 logo、录音点、未读 / 等待点（A10）。截图检查（只依赖 Pillow）。
+"""UX v4：红色只许出现在 logo 与录音点（A10；ia-spec 3.10：未读、等待与就绪点改为中性色）。截图检查（只依赖 Pillow）。
 
 用法：scripts/check-red.py shot.png [--allow-logo] [--max-blob PX] [--max-blobs N]
 判定：把「品牌红」像素（R 高、G/B 低）按 8 邻域聚成斑点；
   - 每个斑点的外框不得超过 --max-blob（默认 3x 屏幕下 14 pt 的点 + 抗锯齿 = 60 px；--allow-logo 放宽到 130 px，对应 24 pt 的 logo）；
-  - 斑点总数不得超过 --max-blobs（默认 4：触发点、录音点、状态点、logo 各一）。
+  - 斑点总数不得超过 --max-blobs（默认 2：logo、录音点各一；ia-spec 3.10 之前为 4）。
 输出一行；违规时退出码 1。shots.sh 在图存在时自动调用（失败不阻断，只提示）。
 """
 import sys
@@ -26,7 +26,7 @@ def main():
     def opt(name, default):
         return int(args[args.index(name) + 1]) if name in args else default
     max_blob = opt("--max-blob", 130 if allow_logo else 80)   # 80 px = 24 pt logo @3x
-    max_blobs = opt("--max-blobs", 4)
+    max_blobs = opt("--max-blobs", 2)
     im = Image.open(path).convert("RGB")
     w, h = im.size
     px = im.load()

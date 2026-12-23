@@ -2,21 +2,33 @@ import HiCore
 import HiDesign
 import SwiftUI
 import UIKit
+import WidgetKit
 
-/// Settings 页（规格 8.3）。v3 `SettingsPage` / `LanguageSurfaces` 的每一行都在这里：**没有任何设置被丢掉**。
+/// Settings (ia-spec 3.8): an index of seven groups, each a page of its own. No setting is dropped; the network rows move to the ANet
+/// tab (This phone, lane ia-h1: `PhoneNetworkGroup`, `InboxSettingsGroup`, `LocalComputersGroup`).
 ///
-/// | v3 行 | v4 位置 |
+/// | Group | Rows |
 /// |---|---|
-/// | Language / Speech language / Quiet greeting | General |
-/// | Live captions / Smart fix / Faster entries（Control Center、Screenshots、Back Tap） | Capture |
-/// | Cloud answers / Model（own key + 测试连接）/ Sensitive categories / On-device model / Sent today / Permissions | Privacy |
-/// | Pair now（Tasks / Agents 的入口）| Network |
-/// | Recently deleted / Backup / 空间占用 | Storage |
-/// | About / 版本 / 许可 | About |
+/// | General | Language, speech language, greeting |
+/// | Capture | Live captions, smart fix, Action Button, faster entries (Control Center, Screenshots, Back Tap) |
+/// | Hi | Cloud answers and the model (own key, connection test), handing a task to a computer, Approvals for Hi |
+/// | Lock Screen and notifications | Lock Hi, Allow once from the Lock Screen, the task on the Lock Screen, notifications, Live Activities |
+/// | Memory | Space used, backup, cards, recently deleted |
+/// | Privacy | Sensitive categories, paint cards, on-device model, sent today, intent learning, permissions |
+/// | About | Version, build, licences |
+///
+/// `page` nil shows the index. With `pushes` (the tab navigation, lane ia-h1) a group is pushed as `Route.settingsPage(<group>)`,
+/// whose screen is `AppSettingsPage(session:page:)`; without it (the page host of today) the group opens in place with a Back row.
 ///
 /// 每次改动仍写一条 `SettingsLedger` 事件（可撤销的审计），界面只给一个 Toast `Saved · Undo`。
 struct AppSettingsPage: View {
     let session: NoteSession
+    /// The group this screen shows; nil: the index.
+    let page: SettingsSection?
+    /// Groups are pushed on the tab's path (`Route.settingsPage`) rather than opened in place.
+    let pushes: Bool
+    /// The group opened in place from the index (when `pushes` is false).
+    @State private var inline: SettingsSection?
     @State private var rev = 0
     @State private var stats = IndexStats()
     @State private var storage = PageStorageModel()
@@ -24,7 +36,6 @@ struct AppSettingsPage: View {
     @State private var testing = false
     @State private var deletedOpen = false
     @State private var purging: MemoryItem?
-    @State private var node = NodeModel.shared
     // Watercolor cards (doc 31 3.6): the key drawer and "Remove all cards".
     @State private var keyDrawer = false
     /// The Ask Hi control has started listening on this phone (`ListenCapture.controlRanKey`); updates while Settings is open.
@@ -39,25 +50,36 @@ struct AppSettingsPage: View {
     private var faster: FasterEntries { .shared }
     private var ledger: SettingsLedger { .shared }
 
+    init(session: NoteSession, page: SettingsSection? = nil, pushes: Bool = false) {
+        self.session = session
+        self.page = page
+        self.pushes = pushes
+        #if DEBUG
+        // `-HiSettingsPage <group>` and the anchors of earlier scenes (`-HiScrollTo settings-cards`, `-HiScene settings-agents`) open
+        // their group in place, so the UI tests and screenshots of those rows keep working.
+        if page == nil { _inline = State(initialValue: SettingsSection.debugLaunch(ProcessInfo.processInfo.arguments, scene: DebugScenes.launch.scene)) }
+        #endif
+    }
+
+    /// The group on screen: the pushed one, or the one opened in place.
+    private var shown: SettingsSection? { page ?? inline }
+
     var body: some View {
         let _ = LanguageModel.shared.current
         let _ = rev
-        PageScaffold(session: session, title: V4.menu("settings")) {
+        PageScaffold(session: session, title: shown.map { V4.pages($0.titleKey) } ?? V4.menu("settings")) {
             ScrollViewReader { proxy in
             ScrollView {
                 VStack(alignment: .leading, spacing: 32) {
-                    general
-                    capture
-                    privacy
-                    agents.id("settings-agents")
-                    network.id("settings-network")
-                    if node.isAvailable || InboxWiring.center?.isPaired == true { InboxSettingsGroup(session: session).id("settings-inbox") }
-                    if !LocalComputers.shared.rows.isEmpty { LocalComputersGroup(session: session).id("settings-computers") }
-                    storageGroup
-                    about
-                    #if DEBUG
-                    developer
-                    #endif
+                    if let s = shown {
+                        if page == nil { backRow }
+                        section(s)
+                    } else {
+                        index
+                        #if DEBUG
+                        developer
+                        #endif
+                    }
                 }
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 56)
             }
@@ -72,16 +94,15 @@ struct AppSettingsPage: View {
                     if args.contains("-HiCardKeyDrawer") { keyDrawer = true }
                     return
                 }
-                guard let scene = DebugScenes.launch.scene, scene.hasPrefix("settings-network") || scene == "settings-agents" else { return }
+                guard DebugScenes.launch.scene == "settings-agents" else { return }
                 try? await Task.sleep(for: .milliseconds(500))
-                proxy.scrollTo(scene == "settings-agents" ? "settings-agents" : "settings-network", anchor: .top)
+                proxy.scrollTo("settings-agents", anchor: .top)
             }
             #endif
             }
         }
         .task {
             ledger.model = session.model
-            await LocalComputers.shared.reload()
             stats.load(model: session.model)
             await perms.refresh()
             await faster.refresh(model: session.model)
@@ -107,6 +128,103 @@ struct AppSettingsPage: View {
         .onChange(of: keyDrawer) { _, open in if !open { clearKeyDraft() } }
     }
 
+    // MARK: Index and groups (ia-spec 3.8)
+
+    private var index: some View {
+        ShItem(variant: .outline, size: .xs) {
+            ShItemContent {
+                VStack(alignment: .leading, spacing: 0) {
+                    ForEach(SettingsSection.allCases, id: \.self) { s in
+                        if s != SettingsSection.allCases.first { ShSeparator() }
+                        ShItem(variant: .default, size: .xs, action: { open(s) }) {
+                            ShItemMedia(.icon(s.icon))
+                            ShItemContent { ShItemTitle(V4.pages(s.titleKey)) }
+                            ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                        }
+                        .accessibilityIdentifier("settings.group." + s.rawValue)
+                    }
+                }
+            }
+        }
+    }
+
+    private func open(_ s: SettingsSection) {
+        if pushes { session.menu.push(.settingsPage(s.rawValue)) } else { Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { inline = s } }
+    }
+
+    /// Back to the index, for a group opened in place (a pushed group has the Back of its screen).
+    private var backRow: some View {
+        ShButton(V4.pages("settings.back"), icon: .chevronLeft, variant: .ghost, size: .sm) {
+            Motion.animate(Motion.td.smoothOut(Motion.td.fast)) { inline = nil }
+        }
+        .accessibilityIdentifier("settings.back")
+    }
+
+    @ViewBuilder private func section(_ s: SettingsSection) -> some View {
+        switch s {
+        case .general: general
+        case .capture: capture
+        case .hi: hiGroup
+        case .lock: lockGroup.id("settings-agents")
+        case .memory: storageGroup
+        case .privacy: privacy
+        case .about: about
+        }
+    }
+
+    // MARK: Hi: answers and the model, handing a task to a computer, Approvals for Hi
+
+    private var hiGroup: some View {
+        let cloud = value(.cloudAsk)
+        return VStack(alignment: .leading, spacing: 32) {
+            SettingsGroup(V4.pages("settings.group.hi")) {
+                SettingsSwitch(label: V4.pages("settings.deepseek"), description: V4.pages("settings.deepseek.d"),
+                               isOn: Binding(get: { value(.cloudAsk) != "off" }, set: { set(.cloudAsk, to: $0 ? "on" : "off") }))
+                if cloud != "off" {
+                    ShSeparator()
+                    SettingsRow(V4.pages("set.model")) {
+                        ShToggleGroup(selection: Binding(get: { value(.cloudAsk) }, set: { set(.cloudAsk, to: $0) }),
+                                      items: [("on", "DeepSeek", nil), ("own", V4.pages("set.model.own.short"), nil)], variant: .outline, size: .sm)
+                        .frame(width: 196)
+                    }
+                }
+                if cloud == "own" { ownModel }
+                ShSeparator()
+                VStack(alignment: .leading, spacing: 8) {
+                    ShFieldLabel(V4.pages("settings.agents.delegation"))
+                    ShToggleGroup(selection: Binding(get: { value(.agentDelegation) }, set: { set(.agentDelegation, to: $0) }),
+                                  items: [("never", V4.pages("settings.agents.delegation.never"), nil),
+                                          ("ask", V4.pages("settings.agents.delegation.ask"), nil)],
+                                  variant: .outline, size: .sm)
+                    Text(V4.pages("settings.agents.delegation.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
+                }
+                .padding(.vertical, 8)
+            }
+            HiApprovalsSection(session: session)
+        }
+    }
+
+    // MARK: Lock Screen and notifications
+
+    private var lockGroup: some View {
+        SettingsGroup(V4.pages("settings.group.lock")) {
+            SettingsSwitch(label: V4.pages("settings.lock.hi"), description: V4.pages("settings.lock.hi.d"),
+                           isOn: Binding(get: { _ = rev; return HiLock.isOn }, set: { on in
+                               HiLock.isOn = on
+                               rev += 1
+                               ControlCenter.shared.reloadControls(ofKind: HiShared.lockKind)     // the Lock Hi control follows
+                           }))
+                .accessibilityIdentifier("settings.lockHi")
+            ShSeparator()
+            SettingsSwitch(label: V4.pages("settings.agents.allowonce"), description: V4.pages("settings.agents.allowonce.d"), isOn: flag(.agentAllowOnce))
+            ShSeparator()
+            SettingsSwitch(label: V4.pages("settings.agents.showtask"), description: V4.pages("settings.agents.showtask.d"), isOn: flag(.agentShowTask))
+            ShSeparator()
+            permissionRow(.notifications)
+            SettingsRow(V4.pages("set.perm.live")) { SettingsValue(perms.liveActivitiesOn ? V4.pages("perm.on") : V4.pages("perm.off")) }
+        }
+    }
+
     // MARK: 账本：写 SETTING 事件 + Toast `Saved · Undo`
 
     private func value(_ k: SettingKey) -> String { _ = rev; return ledger.current(k) }
@@ -128,30 +246,10 @@ struct AppSettingsPage: View {
         Binding(get: { value(k) == on }, set: { set(k, to: $0 ? on : off) })
     }
 
-    // MARK: Agents（文档 17 §12.1：锁屏上允许一次 / 锁屏显示任务 / 委派）。和其余设置一样走账本：SETTING 条 + Toast `Saved · Undo`。
-
-    private var agents: some View {
-        SettingsGroup(V4.pages("settings.agents")) {
-            SettingsSwitch(label: V4.pages("settings.agents.allowonce"), description: V4.pages("settings.agents.allowonce.d"), isOn: flag(.agentAllowOnce))
-            ShSeparator()
-            SettingsSwitch(label: V4.pages("settings.agents.showtask"), description: V4.pages("settings.agents.showtask.d"), isOn: flag(.agentShowTask))
-            ShSeparator()
-            VStack(alignment: .leading, spacing: 8) {
-                ShFieldLabel(V4.pages("settings.agents.delegation"))
-                ShToggleGroup(selection: Binding(get: { value(.agentDelegation) }, set: { set(.agentDelegation, to: $0) }),
-                              items: [("never", V4.pages("settings.agents.delegation.never"), nil),
-                                      ("ask", V4.pages("settings.agents.delegation.ask"), nil)],
-                              variant: .outline, size: .sm)
-                Text(V4.pages("settings.agents.delegation.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
-            }
-            .padding(.vertical, 8)
-        }
-    }
-
     // MARK: General
 
     private var general: some View {
-        SettingsGroup(V4.pages("settings.general")) {
+        SettingsGroup(V4.pages("settings.group.general")) {
             languageRow
             ShSeparator()
             speechRow
@@ -199,7 +297,7 @@ struct AppSettingsPage: View {
     // MARK: Capture
 
     private var capture: some View {
-        SettingsGroup(V4.pages("settings.capture")) {
+        SettingsGroup(V4.pages("settings.group.capture")) {
             SettingsSwitch(label: V4.pages("set.live"), description: V4.pages("set.live.d"), isOn: flag(.liveCaptions))
             ShSeparator()
             SettingsSwitch(label: V4.pages("set.smart"), description: V4.pages("set.smart.d"), isOn: flag(.smartFix))
@@ -239,20 +337,7 @@ struct AppSettingsPage: View {
     // MARK: Privacy
 
     private var privacy: some View {
-        let cloud = value(.cloudAsk)
-        return SettingsGroup(V4.pages("settings.privacy")) {
-            SettingsSwitch(label: V4.pages("settings.deepseek"), description: V4.pages("settings.deepseek.d"),
-                           isOn: Binding(get: { value(.cloudAsk) != "off" }, set: { set(.cloudAsk, to: $0 ? "on" : "off") }))
-            if cloud != "off" {
-                ShSeparator()
-                SettingsRow(V4.pages("set.model")) {
-                    ShToggleGroup(selection: Binding(get: { value(.cloudAsk) }, set: { set(.cloudAsk, to: $0) }),
-                                  items: [("on", "DeepSeek", nil), ("own", V4.pages("set.model.own.short"), nil)], variant: .outline, size: .sm)
-                    .frame(width: 196)
-                }
-            }
-            if cloud == "own" { ownModel }
-            ShSeparator()
+        SettingsGroup(V4.pages("settings.group.privacy")) {
             SettingsSwitch(label: V4.pages("set.sensitive"), description: V4.pages("set.sensitive.d"), isOn: flag(.sensitive))
             ShSeparator()
             paintCards.id("settings-cards")
@@ -403,20 +488,21 @@ struct AppSettingsPage: View {
     }
 
     @ViewBuilder private var permissions: some View {
-        ForEach([HiPermission.mic, .photos, .camera, .notifications], id: \.self) { p in
-            let st = perms.states[p] ?? .notDetermined
-            SettingsRow(p.name) {
-                if st == .denied || st == .limited {
-                    ShButton(permText(st), variant: .ghost, size: .sm) { st == .limited ? perms.manageLimitedPhotos() : perms.openSettings() }
-                } else {
-                    SettingsValue(permText(st))
-                }
-            }
-            ShSeparator()
-        }
-        SettingsRow(V4.pages("set.perm.live")) { SettingsValue(perms.liveActivitiesOn ? V4.pages("perm.on") : V4.pages("perm.off")) }
-        ShSeparator()
+        ForEach([HiPermission.mic, .photos, .camera], id: \.self) { p in permissionRow(p) }
         SettingsRow(V4.pages("set.perm.open")) { ShButton(icon: .externalLink, variant: .ghost, size: .iconSm) { perms.openSettings() }.accessibilityLabel(V4.pages("set.perm.open")) }
+    }
+
+    /// One permission and its state; denied or limited offers the way to the system's settings.
+    @ViewBuilder private func permissionRow(_ p: HiPermission) -> some View {
+        let st = perms.states[p] ?? .notDetermined
+        SettingsRow(p.name) {
+            if st == .denied || st == .limited {
+                ShButton(permText(st), variant: .ghost, size: .sm) { st == .limited ? perms.manageLimitedPhotos() : perms.openSettings() }
+            } else {
+                SettingsValue(permText(st))
+            }
+        }
+        ShSeparator()
     }
 
     private func permText(_ s: PermState) -> String {
@@ -425,52 +511,6 @@ struct AppSettingsPage: View {
         case .limited: V4.pages("perm.limited")
         case .denied: V4.pages("perm.off")
         case .notDetermined: V4.pages("perm.ask")
-        }
-    }
-
-    // MARK: Network
-
-    private var network: some View {
-        let paired = session.isPaired
-        return SettingsGroup(V4.pages("settings.network")) {
-            ShItem(variant: .default, size: .xs, action: { paired ? session.menu.openNow(.agents) : session.menu.present(.pair) }) {
-                ShItemMedia(.icon(paired ? .wifi : .wifiOff))
-                ShItemContent {
-                    ShItemTitle(paired ? V4.menu("paired.plain") : V4.menu("unpaired"))
-                    if !paired { ShItemDescription(V4.pages("set.network.d")) }
-                }
-                ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-            }
-            if node.isAvailable {
-                ShSeparator()
-                ShItem(variant: .default, size: .xs, action: { session.menu.openThisPhone(.hub) }) {
-                    ShItemContent {
-                        ShItemTitle(V4.node("node.hub.address"))
-                        ShItemDescription(node.hubHost.map { "\($0) · \(node.stateSentence)" } ?? V4.node("node.state.none"), lines: 2)
-                    }
-                    ShItemActions {
-                        if node.isReady { ShDot(size: 6) }
-                        Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
-                    }
-                }
-                ShSeparator()
-                SettingsSwitch(label: V4.node("node.policy.ask"), description: nil,
-                               isOn: Binding(get: { node.asksAboutNewSenders }, set: { on in Task { await node.setAsksAboutNewSenders(on) } }))
-                ShSeparator()
-                ShItem(variant: .default, size: .xs, action: { session.menu.openThisPhone(.background) }) {
-                    ShItemContent {
-                        ShItemTitle(V4.node("bg.title"))
-                        ShItemDescription(node.backgroundLine(now: session.now))
-                    }
-                    ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-                }
-            }
-            ShSeparator()
-            // Off: say where the node will connect (Release joins the default hub when none is set). On: what happens next.
-            SettingsSwitch(label: V4.node("node.enable"), description: V4.node(node.enabled ? "node.enable.d" : "node.enable.hub.d"),
-                           isOn: Binding(get: { node.enabled }, set: { on in
-                               if on { HarnessHost.shared.enable(hub: session.hub) } else { HarnessHost.shared.disable(hub: session.hub) }
-                           }))
         }
     }
 
@@ -494,7 +534,7 @@ struct AppSettingsPage: View {
                     }
                 }
             }
-            SettingsGroup(V4.pages("settings.storage")) {
+            SettingsGroup(V4.pages("settings.group.memory")) {
                 SettingsRow(V4.pages("set.backup")) { SettingsValue(V4.pages("set.backup.none")) }
                 ShSeparator()
                 SettingsRow(V4.pages("storage.cards")) {
@@ -543,7 +583,7 @@ struct AppSettingsPage: View {
 
     private var about: some View {
         let info = Bundle.main.infoDictionary
-        return SettingsGroup(V4.pages("settings.about")) {
+        return SettingsGroup(V4.pages("settings.group.about")) {
             ShTable(columns: [ShTableColumn(title: V4.pages("table.detail")), ShTableColumn(title: V4.pages("table.value"), alignment: .trailing, mono: true)]) {
                 ShTableRow([V4.pages("about.version"), info?["CFBundleShortVersionString"] as? String ?? "–"])
                 ShTableRow([V4.pages("about.build"), info?["CFBundleVersion"] as? String ?? "–"])
