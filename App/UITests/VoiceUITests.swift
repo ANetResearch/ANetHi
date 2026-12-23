@@ -103,7 +103,7 @@ final class VoiceUITests: XCTestCase {
     /// "Kept: voice"). The voice memory stays as the task's source (its recording), so the count goes up by one, not two.
     func testHomeMicResearchStartsATask() {
         let before = sayIntoTheMic(zh ? "帮我调研一下康冠科技，形成一份报告" : "Research KTC Technology and write me a report")
-        XCTAssertTrue(text(containing: zh ? "在本机" : "On this phone").waitForExistence(timeout: 15), "the task's run card is on the Stage: \(counts)")
+        XCTAssertTrue(text(containing: zh ? "在这台手机上" : "On this phone").waitForExistence(timeout: 15), "the task's run card is on the Stage: \(counts)")
         sleep(3)                     // the Stage hand-off (1.2 s) settles
         shot("mic-research-task")
         XCTAssertFalse(text(containing: zh ? "已记下：语音" : "Kept: voice").exists, "not a silent voice memo")

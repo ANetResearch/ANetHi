@@ -41,13 +41,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Hi checks your mailbox when iOS lets it, and every time you open the app. iOS decides when, usually every few hours, and not at all if you force-quit the app. Nothing is lost while it waits: messages stay on the network for up to 14 days."
+            "value" : "ANet Hi checks for new requests when iOS allows it, and each time the app opens. iOS decides when, usually every few hours, and not at all after the app is force-quit. Nothing is lost while it waits: requests stay on the network for up to 14 days."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Hi 会在 iOS 允许时、以及你每次打开 App 时检查信箱。具体时间由 iOS 决定，通常相隔数小时；如果你在后台划掉了 App，则不会检查。等待期间消息不会丢，会在网络上保留最长 14 天。"
+            "value" : "ANet Hi 会在 iOS 允许时、以及每次打开 App 时检查新请求。具体时间由 iOS 决定，通常相隔数小时；在后台划掉 App 后则不会检查。等待期间请求不会丢失，会在网络上保留最长 14 天。"
           }
         }
       }
@@ -92,13 +92,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A computer that sends you a task may give up after 15 minutes if this phone hasn't checked in."
+            "value" : "A computer that sends this phone a task may give up after 15 minutes if the phone has not checked for new requests."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "如果手机 15 分钟内没有检查信箱，发任务给你的电脑可能会放弃等待。"
+            "value" : "如果这台手机 15 分钟内没有检查新请求，发来任务的电脑可能会放弃等待。"
           }
         }
       }
@@ -364,13 +364,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "People who message you may see you as quiet when your phone hasn't checked in for an hour. They can still send; it will wait."
+            "value" : "When this phone has not checked for new requests for an hour, people who send messages see it as quiet. They can still send; the messages wait."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "手机超过一小时没有检查信箱时，给你发消息的人会看到你「安静」。他们仍然可以发，消息会等着。"
+            "value" : "这台手机超过一小时没有检查新请求时，发消息的人会看到它处于「安静」状态。他们仍然可以发送，消息会等待。"
           }
         }
       }
@@ -1418,13 +1418,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The Inbox did not answer. The computer may be offline, or this phone has not joined a hub yet."
+            "value" : "The computer did not answer. It may not be responding, or this phone is not yet connected to ANet."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Inbox 没有应答。电脑可能离线，或这台手机尚未加入 Hub。"
+            "value" : "电脑没有应答。它可能未响应，或这台手机尚未接入 ANet。"
           }
         }
       }
@@ -2676,13 +2676,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This phone could not reach the Inbox. It can be paired with its own pairing text while the computer is online."
+            "value" : "This phone could not reach the computer. It can be paired with its own pairing text while the computer is connected."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台手机无法连接 Inbox。可以在电脑在线时用它自己的配对文本另行配对。"
+            "value" : "这台手机无法联系该电脑。可以在电脑已连接时用它自己的配对文本另行配对。"
           }
         }
       }
@@ -3152,13 +3152,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starts the ANet node on this phone. Background checks begin after you reopen the app."
+            "value" : "Lets computers reach this phone. Background checks begin after the app is reopened."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台手机上启动 ANet 节点。重新打开 App 后，后台检查才会开始。"
+            "value" : "让电脑可以联系这台手机。重新打开 App 后，后台检查才会开始。"
           }
         }
       }
@@ -3169,13 +3169,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Starts the ANet node on this phone, on the ANet hub (hub.agentnetwork.org.cn) unless you set another one."
+            "value" : "Lets computers reach this phone, through hub.agentnetwork.org.cn unless another address is set."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "在这台手机上启动 ANet 节点，默认连接 ANet hub（hub.agentnetwork.org.cn），也可以换成别的。"
+            "value" : "让电脑可以联系这台手机，默认经由 hub.agentnetwork.org.cn，也可以改用其他地址。"
           }
         }
       }
@@ -3900,7 +3900,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Turning it on lets your computer send this phone tasks. Background checks begin after you reopen the app."
+            "value" : "Turning this on lets computers send this phone tasks. Background checks begin after the app is reopened."
           }
         },
         "zh-Hans" : {
@@ -3934,13 +3934,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "This phone is not set up as a node yet."
+            "value" : "Computers cannot reach this phone yet."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台手机还没有设置为节点。"
+            "value" : "电脑还不能联系这台手机。"
           }
         }
       }

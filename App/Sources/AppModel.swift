@@ -202,7 +202,7 @@ final class AppModel {
 
     func reload() {
         items = (try? vault.recent(limit: 500)) ?? []
-        LiveActivityBridge.shared.refreshSnapshot(vault: vault, pending: LiveActivityBridge.needsYouCount(commandCenter?.pending ?? []))
+        LiveActivityBridge.shared.refreshSnapshot(vault: vault, pending: LiveActivityBridge.currentNeedsYouCount(commandCenter?.pending ?? []))
     }
 
     /// 前台/被唤醒时：收 spool，补扫截屏。

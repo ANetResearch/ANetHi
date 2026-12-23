@@ -398,7 +398,7 @@ struct PairDrawer: View {
                 ShDrawerDescription(V4.node("local.pair.done.d"))
             }
             ScrollView {
-                // The Inbox is named "ANet Inbox" here: its own name is usually the computer's, which the title already says is paired.
+                // The Inbox is not named here: its own name is usually the computer's, which the title already says is paired.
                 ShAlert(V4.node("local.inbox.notjoined"), message: V4.node(key), icon: .info)
                     .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 4).padding(.bottom, 16)
             }

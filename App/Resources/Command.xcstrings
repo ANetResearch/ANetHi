@@ -13,7 +13,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "%@ Agent"
+            "value": "%@ 智能体"
           }
         }
       }
@@ -319,7 +319,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "任意可用 Agent"
+            "value": "任意可用的智能体"
           }
         }
       }
@@ -347,13 +347,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autopilot needs Face ID or a passcode on this phone."
+            "value": "Acting without asking needs Face ID or a passcode on this phone."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动档需要这部手机上的 Face ID 或密码。"
+            "value": "自动执行需要这台手机上的 Face ID 或密码。"
           }
         }
       }
@@ -364,13 +364,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Autopilot until %@"
+            "value": "Acts without asking until %@"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "自动档到 %@ 为止"
+            "value": "在 %@ 前自动执行"
           }
         }
       }
@@ -483,13 +483,13 @@
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Confirm autopilot for this task"
+            "value": "Confirm acting without asking for this task"
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "确认本任务使用自动档"
+            "value": "确认本任务自动执行"
           }
         }
       }
@@ -557,7 +557,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "没做完 · 重试，或换个 Agent"
+            "value": "未完成 · 重试，或交给另一个智能体"
           }
         }
       }
@@ -795,7 +795,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "来自 %@ Agent · 已存入记忆"
+            "value": "来自 %@ 智能体 · 已存入记忆"
           }
         }
       }
@@ -1526,7 +1526,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "下面这些记忆的原文将离开这部手机："
+            "value": "下面这些记忆的原文将离开这台手机："
           }
         }
       }
@@ -1543,7 +1543,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "未脱敏的原文将离开这部手机"
+            "value": "未脱敏的原文将离开这台手机"
           }
         }
       }
@@ -1679,7 +1679,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "要交给 Agent 做什么？"
+            "value": "要交给智能体做什么？"
           }
         }
       }

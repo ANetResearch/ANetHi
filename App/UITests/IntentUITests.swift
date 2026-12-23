@@ -172,10 +172,10 @@ final class IntentUITests: XCTestCase {
     func testTaskLineShowsTaskPhoneAndStartsARunCard() {
         launch()
         type("Turn this week's notes into a weekly report", "帮我把这周的笔记整理成周报")
-        expectMode(word("Task · phone", "任务 · 本机"))
+        expectMode(word("Task · phone", "任务 · 这台手机"))
         shot("mode-task-phone")
         tapSend()
-        XCTAssertTrue(element(containing: word("On this phone", "在本机")).waitForExistence(timeout: 10), "run card did not appear on the Stage")
+        XCTAssertTrue(element(containing: word("On this phone", "在这台手机上")).waitForExistence(timeout: 10), "run card did not appear on the Stage")
         XCTAssertTrue(keyboardGone(timeout: 4), "task dismisses the keyboard")
         shot("task-run-card")
         XCTAssertEqual(memories, 0, "a task is not a note (\(counts))")

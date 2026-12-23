@@ -130,4 +130,11 @@ private func member(_ m: Bool?, aid: String = inboxAID, name: String = "林的 M
         let offered = OfferedInbox(aid: inboxAID, name: "林的 MacBook Pro", contract: "1.1")
         #expect(LocalPairingFlow.inboxStep(offered: offered, confirmed: current, sentAID: true) == .adopt(aid: inboxAID, name: "林的 MacBook Pro"))
     }
+
+    /// ia-spec 1.2: an Inbox without a name of its own is shown under the computer's name, never as "ANet Inbox".
+    @Test func anUnnamedInboxTakesTheComputersName() {
+        let unnamed = PairedInbox(aid: inboxAID, name: "", contract: "1.1", member: true)
+        #expect(LocalPairingFlow.inboxStep(offered: nil, confirmed: unnamed, sentAID: true, computer: "ink-mac") == .adopt(aid: inboxAID, name: "ink-mac"))
+        #expect(LocalPairingFlow.inboxStep(offered: nil, confirmed: unnamed, sentAID: true) == .adopt(aid: inboxAID, name: "ANet"))
+    }
 }

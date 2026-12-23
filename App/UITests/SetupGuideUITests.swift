@@ -36,11 +36,13 @@ final class SetupGuideUITests: XCTestCase {
         element("setup.start").tap()
         XCTAssertTrue(element("setup.guide.ready").waitForNonExistence(timeout: 3), "Start closes the guide")
 
-        // Without `-HiSetupGuide` the next launch (a debug launch) shows nothing.
+        // The next launch lets the guide decide as on a real launch (`-HiSetupGuideKeep` neither suppresses it nor forgets that it
+        // was finished): a finished guide does not return. A launch without the flag would suppress it and prove nothing.
         app.terminate()
-        app.launchArguments = ["-HiFixture", "empty", "-HiLang", "en"]
+        app.launchArguments = ["-HiFixture", "empty", "-HiLang", "en", "-HiSetupGuideKeep"]
         app.launch()
-        sleep(2)
-        XCTAssertFalse(steps.contains { element($0).exists })
+        XCTAssertTrue(app.wait(for: .runningForeground, timeout: 10))
+        sleep(3)
+        XCTAssertFalse(steps.contains { element($0).exists }, "a finished guide is remembered")
     }
 }

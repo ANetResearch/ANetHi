@@ -279,7 +279,7 @@ nonisolated final class Box<T>: @unchecked Sendable { var value: T; init(_ v: T)
         #expect(IntentCopy.label(.task, place: .phone) == "Task · phone" && IntentCopy.label(.task, place: .computer) == "Task · computer")
         LanguageStore.current = .zhHans; LanguageModel.shared.refresh()
         #expect(IntentCopy.label(.note) == "记下" && IntentCopy.label(.remind) == "提醒" && IntentCopy.label(.recall) == "回忆" && IntentCopy.label(.chat) == "聊聊")
-        #expect(IntentCopy.label(.task, place: .phone) == "任务 · 本机" && IntentCopy.label(.task, place: .computer) == "任务 · 电脑")
+        #expect(IntentCopy.label(.task, place: .phone) == "任务 · 这台手机" && IntentCopy.label(.task, place: .computer) == "任务 · 电脑")
     }
 
     @Test func reminderTimeReadsLikeSpeech() {

@@ -433,7 +433,7 @@ final class StageDriver {
             switch p.state {
             case .draft:
                 apply(.notice(StageNotice(kind: .taskDraft, title: .text(title),
-                                          detail: agent.isEmpty ? .home("task.for.any", .int(p.trust)) : .home("task.for", .text(agent), .int(p.trust)),
+                                          detail: agent.isEmpty ? .home("task.for.any") : .home("task.for", .text(agent)),
                                           actions: [.init(title: .home("task.send"), id: "send:" + p.taskID), .init(title: .home("task.edit"), id: "edit:" + p.taskID)])))
             case .queued:
                 apply(.notice(StageNotice(kind: .taskQueued, title: .text(title), detail: .home("unpaired.queued"),

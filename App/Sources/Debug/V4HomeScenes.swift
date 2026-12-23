@@ -173,7 +173,7 @@ enum V4HomeScenes {
         DebugScenes.register(name: "task-draft") { s in
             await wait(250)
             let agent = "Mac mini"
-            s.stage.requestedOccupant = (.notice(StageNotice(kind: .taskDraft, title: .text(zh ? "给 Aria 写信谈合同" : "Write to Aria about the contract"), detail: .home("task.for", .text(agent), .int(1)),
+            s.stage.requestedOccupant = (.notice(StageNotice(kind: .taskDraft, title: .text(zh ? "给 Aria 写信谈合同" : "Write to Aria about the contract"), detail: .home("task.for", .text(agent)),
                                                               actions: [.init(title: .home("task.send"), id: "send"), .init(title: .home("task.edit"), id: "edit")])), [])
         }
         DebugScenes.register(name: "task-queued-unpaired") { s in

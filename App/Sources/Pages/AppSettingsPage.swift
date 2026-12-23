@@ -172,7 +172,8 @@ struct AppSettingsPage: View {
         }
     }
 
-    // MARK: Hi: answers and the model, handing a task to a computer, Approvals for Hi
+    // MARK: Hi: answers and the model, Approvals for Hi. Handing a task to a computer stays absent until a
+    // delegation service exists (ia-spec 0.2).
 
     private var hiGroup: some View {
         let cloud = value(.cloudAsk)
@@ -189,16 +190,6 @@ struct AppSettingsPage: View {
                     }
                 }
                 if cloud == "own" { ownModel }
-                ShSeparator()
-                VStack(alignment: .leading, spacing: 8) {
-                    ShFieldLabel(V4.pages("settings.agents.delegation"))
-                    ShToggleGroup(selection: Binding(get: { value(.agentDelegation) }, set: { set(.agentDelegation, to: $0) }),
-                                  items: [("never", V4.pages("settings.agents.delegation.never"), nil),
-                                          ("ask", V4.pages("settings.agents.delegation.ask"), nil)],
-                                  variant: .outline, size: .sm)
-                    Text(V4.pages("settings.agents.delegation.d")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                }
-                .padding(.vertical, 8)
             }
             HiApprovalsSection(session: session)
         }

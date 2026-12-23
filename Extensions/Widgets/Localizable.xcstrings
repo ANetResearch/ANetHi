@@ -200,7 +200,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "问一个关于你记忆的问题。原文不会未经脱敏离开这部手机。"
+            "value" : "问一个关于你记忆的问题。原文不会未经脱敏离开这台手机。"
           }
         }
       }
@@ -959,13 +959,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Revoke autopilot"
+            "value" : "Stop acting without asking"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "收回自动"
+            "value" : "停止自动执行"
           }
         }
       }
@@ -1204,6 +1204,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "开始录音。录完自动转写并存成记忆。"
+          }
+        }
+      }
+    },
+    "state.done" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Done"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "已完成"
+          }
+        }
+      }
+    },
+    "state.failed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Failed"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未完成"
           }
         }
       }
@@ -1611,7 +1645,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已保存在本机"
+            "value" : "已保存在这台手机上"
           }
         }
       }

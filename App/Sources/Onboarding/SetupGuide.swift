@@ -75,9 +75,10 @@ final class SetupGuide {
     }
 
     /// Debug and test launches (`-HiFixture`, `-HiScene` and the other `-Hi…` arguments) never show the guide, so screenshots and UI
-    /// tests see the app itself; `-HiSetupGuide` shows it anyway. Release builds pass no such arguments.
+    /// tests see the app itself; `-HiSetupGuide` shows it anyway (and forgets that it was finished), `-HiSetupGuideKeep` lets it
+    /// decide as on a real launch (shown unless finished). Release builds pass no such arguments.
     nonisolated static func suppressed(arguments: [String]) -> Bool {
-        if arguments.contains("-HiSetupGuide") { return false }
+        if arguments.contains("-HiSetupGuide") || arguments.contains("-HiSetupGuideKeep") { return false }
         return arguments.contains { $0.hasPrefix("-Hi") }
     }
 }

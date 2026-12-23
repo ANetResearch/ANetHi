@@ -103,12 +103,12 @@ nonisolated enum ForegroundNotice: Equatable, Sendable {
         }
     }
 
-    /// Where a tapped harness notice goes (ia-spec 3.9), as a `PendingRoute` string: an approval waits, so All requests opens; every
-    /// other harness notice (mail waiting, the due check) opens Home. Inbox notifications are routed by `InboxWiring`; other
+    /// Where a tapped harness notice goes (ia-spec 3.9), as a `PendingRoute` string: every harness notice (an approval, requests
+    /// waiting, the due check) opens Home. Inbox notifications are routed by `InboxWiring`; other
     /// notifications keep the system's default (the app opens where it was).
     static func tapRoute(identifier: String) -> String? {
-        if identifier == "chat.anet.hi.notify.approval" { return "inbox.approvals" }       // LocalNotifier.Id.approval
-        if identifier.hasPrefix("chat.anet.hi.notify.") { return "home" }                // LocalNotifier.Id
+        // ia-spec 3.9: every harness notice (LocalNotifier.Id: waiting, approval, floor) opens Home, where Needs you lists the request.
+        if identifier.hasPrefix("chat.anet.hi.notify.") { return "home" }
         return nil
     }
 }

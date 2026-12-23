@@ -96,8 +96,8 @@ import HiCore
     @Test func aHarnessNoticeOpensHome() {
         #expect(ForegroundNotice.tapRoute(identifier: LocalNotifier.Id.waiting) == "home")
         #expect(ForegroundNotice.tapRoute(identifier: LocalNotifier.Id.floor) == "home")
-        #expect(ForegroundNotice.tapRoute(identifier: LocalNotifier.Id.approval) == "inbox.approvals")
-        #expect(PendingRoute.shellRoute("inbox.approvals") == .request(""))   // All requests
+        #expect(ForegroundNotice.tapRoute(identifier: LocalNotifier.Id.approval) == "home")      // Home lists the request under Needs you
+        #expect(PendingRoute.shellRoute("home") == .go(.home))
         #expect(ForegroundNotice.tapRoute(identifier: "chat.anet.hi.reminder.r1") == nil)      // a reminder keeps the system's default
         #expect(ForegroundNotice.tapRoute(identifier: InboxNotifier.prefix + "inba_1") == nil)  // routed by InboxWiring
     }
@@ -141,6 +141,21 @@ import HiCore
         #expect(LiveActivityBridge.needsYouCount([]) == 0)
         #expect(hiL("widget.needsYou") != "widget.needsYou" && hiL("widget.nothing") != "widget.nothing")
     }
+
+    /// Rule C5: the widget counts what the Home tab badge counts, runs of Hi that ask included, and drops approvals decided here.
+    @Test func theWidgetCountsAskingRunsLikeTheBadge() {
+        let t = Date()
+        var asking = LocalAgent.Run(id: "loc_q", text: "Plan the trip", startedAt: t)
+        asking.phase = .asking("Which dates?")
+        var working = LocalAgent.Run(id: "loc_w", text: "Sort photos", startedAt: t)
+        working.phase = .working
+        #expect(LiveActivityBridge.askingRunIDs([asking, working]) == ["loc_q"])
+        let items = [PendingItem(id: "a1", kind: .approval, title: "Run", since: t), PendingItem(id: "a2", kind: .approval, title: "Send", since: t)]
+        #expect(LiveActivityBridge.needsYouCount([], askingRuns: ["loc_q"]) == 1)                       // a question of Hi alone
+        #expect(LiveActivityBridge.needsYouCount(items, askingRuns: ["loc_q"]) == 3)
+        #expect(LiveActivityBridge.needsYouCount(items, decided: ["a1"], askingRuns: ["loc_q"]) == 2)   // decided on this phone
+        #expect(LiveActivityBridge.needsYouCount(items, askingRuns: ["loc_q", "loc_q"]) == 3)          // each request once
+    }
 }
 
 @MainActor @Suite struct SetupGuideTests {
@@ -149,6 +164,24 @@ import HiCore
         let d = UserDefaults(suiteName: name)!
         d.removePersistentDomain(forName: name)
         return d
+    }
+
+    /// A finished guide is remembered: the next launch, with the same defaults, neither shows it nor starts it again.
+    @Test func aFinishedGuideStaysFinished() {
+        let d = defaults()
+        let g = SetupGuide(defaults: d)
+        g.start(fresh: true, notificationsDecided: true, paired: true, suppressed: false)
+        #expect(g.step == .ready)
+        g.finish()
+        let again = SetupGuide(defaults: d)
+        #expect(again.isDone)
+        again.start(fresh: true, notificationsDecided: false, paired: false, suppressed: false)
+        #expect(!again.isShowing && again.step == nil)
+    }
+
+    /// `-HiSetupGuideKeep` lets a debug launch show the guide without forgetting that it was finished (its UI test relaunch).
+    @Test func theKeepArgumentDoesNotSuppress() {
+        #expect(!SetupGuide.suppressed(arguments: ["ANetHi", "-HiFixture", "empty", "-HiSetupGuideKeep"]))
     }
 
     @Test func threeStepsOnAFreshInstall() {
@@ -215,6 +248,44 @@ import HiCore
         for l in 0...3 {
             let s = V4.pages("trust.s\(l)")
             #expect(!s.contains("T\(l)") && !s.lowercased().contains(" me "), "trust.s\(l)")
+            #expect(!s.hasSuffix(".") && !s.hasSuffix("。"), "trust.s\(l) has no closing period (ia-spec 6.13)")
         }
+    }
+
+    /// Approvals for Hi offers only what the runs of Hi can use: LocalAgent caps Hi at level 2.
+    @Test func approvalsForHiStopAtTheCapOfHi() {
+        #expect(HiApprovalsSection.cap == 2)
+        #expect(HiApprovalsSection.offered == [0, 1, 2])
+    }
+
+    /// ia-spec 0.2: no control for a service that is not there. Handing a task to a computer has no service yet, so the Hi group
+    /// shows no delegation switch.
+    @Test func theHiGroupHasNoDelegationSwitch() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let src = try String(contentsOf: root.appendingPathComponent("App/Sources/Pages/AppSettingsPage.swift"), encoding: .utf8)
+        #expect(!src.contains("settings.agents.delegation"))
+    }
+}
+
+/// Rule C7: the Live Activity of a run of Hi shows only the four states, and its button says Review.
+@MainActor @Suite struct PresenceWordsTests {
+    @Test func aRunOfHiShowsOneOfTheFourStates() {
+        let words = Set(PresenceState.allCases.map(\.labelKey))
+        #expect(words == ["Needs you", "Working", "state.done", "state.failed"])
+        #expect(PresenceState.needsAttention.labelKey == "Needs you")
+        #expect(PresenceState.paused.labelKey == "Working" && PresenceState.delegating.labelKey == "Working")
+        #expect(PresenceState.completed.labelKey == "state.done" && PresenceState.failed.labelKey == "state.failed")
+    }
+}
+
+/// ia-spec 3.9 and 6.14: the intent that checks for requests is named in the owner's words.
+@MainActor @Suite struct IntentTitleTests {
+    @Test func theIntentIsTitledCheckForNewRequests() throws {
+        #expect(DrainMailboxIntent.title.key == "Check for new requests")
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let data = try Data(contentsOf: root.appendingPathComponent("App/Resources/Localizable.xcstrings"))
+        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: [String: Any]] ?? [:]
+        let loc = strings["Check for new requests"]?["localizations"] as? [String: [String: [String: String]]]
+        #expect(loc?["zh-Hans"]?["stringUnit"]?["value"] == "检查新请求")
     }
 }

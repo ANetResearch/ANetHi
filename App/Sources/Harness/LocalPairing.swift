@@ -74,10 +74,13 @@ nonisolated struct LocalPairingFlow: Sendable {
     /// nil while the phone has no Inbox client (the node is off): an Inbox cannot be adopted then.
     var adopt: (@Sendable (_ aid: String, _ name: String) async throws -> Void)?
 
-    static func inboxStep(offered: OfferedInbox?, confirmed: PairedInbox?, sentAID: Bool) -> Step {
+    /// `computer`: the paired computer's name, the shown name of an Inbox that names itself nowhere (everyday copy never says
+    /// "ANet Inbox"; ia-spec 1.2). Without a name either, the Inbox is called ANet.
+    static func inboxStep(offered: OfferedInbox?, confirmed: PairedInbox?, sentAID: Bool, computer: String = "") -> Step {
         // An Inbox whose contract this phone does not speak counts as none, as it does in the QR code.
         let usable = confirmed.flatMap { c in c.contract.isEmpty || OfferedInbox.supports(c.contract) ? c : nil }
-        let name = usable.flatMap { InboxMapping.nonEmptyText($0.name) } ?? offered?.name ?? "ANet Inbox"
+        let fallback = InboxMapping.nonEmptyText(computer) ?? "ANet"
+        let name = usable.flatMap { InboxMapping.nonEmptyText($0.name) } ?? offered.flatMap { InboxMapping.nonEmptyText($0.name) } ?? fallback
         if let c = usable, c.member {
             return sentAID ? .adopt(aid: c.aid, name: name) : .notJoined(name: name, .noAddress)
         }
@@ -90,7 +93,7 @@ nonisolated struct LocalPairingFlow: Sendable {
         let aid = PairingOffer.isValidAID(mine) ? mine : ""
         let paired: Paired
         do { paired = try await pair(offer, aid) } catch { return .failed(Failure(error)) }
-        switch Self.inboxStep(offered: offer.inbox, confirmed: paired.inbox, sentAID: !aid.isEmpty) {
+        switch Self.inboxStep(offered: offer.inbox, confirmed: paired.inbox, sentAID: !aid.isEmpty, computer: paired.computer) {
         case .none:
             return .paired(computer: paired.computer, inbox: .none)
         case .notJoined(let name, let why):
