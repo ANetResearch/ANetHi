@@ -254,6 +254,11 @@ public final class InboxCenter: InboxDeciding {
         Task { await call() }
     }
 
+    /// As `watchLive(_:)` for a local id on screen: a session (`inbs_…`) or a task (`inbt_…`, followed through its session); an id
+    /// without a session follows nothing. `nil` literals go to the form above.
+    @_disfavoredOverload
+    public func watchLive(_ id: String?) { watchLive(id.flatMap { liveRef(for: $0) }) }
+
     /// The owner sees the app (`visible`, in the foreground) or not, showing `focus` (a local task or session id; nil for an overview).
     /// Presence is reported when this changes and every 60 s while visible; waiting reads run only while visible.
     public func reportPresence(visible: Bool, focus: String?) {

@@ -334,6 +334,14 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         rig.center.watchLive(nil)
         #expect(await eventually { await rig.client.liveSession == nil })
         #expect(await rig.client.watchedSession == nil)
+        // A screen that names the task (its local id) follows the task's session.
+        let key = InboxIDs.key(rig.inbox.aid)
+        let taskID: String? = InboxRefs.task(key, s.task)
+        rig.center.watchLive(taskID)
+        #expect(await eventually { await rig.client.liveSession == ref })
+        let none: String? = nil
+        rig.center.watchLive(none)
+        #expect(await eventually { await rig.client.liveSession == nil })
         rig.center.setForeground(false)
     }
 
