@@ -5,6 +5,9 @@ import Foundation
 public enum MenuDestination: String, CaseIterable, Sendable, Hashable {
     /// `moments`: the watercolor cards page, right after Memory (docs/design/ux-v4/31-cards-spec.md 1.7). Always present.
     case home, tasks, approvals, memory, moments, insights, agents, settings
+    /// `anet`: the ANet tab (ia-spec 3.1). Appended last, so the index of every older case stays. The tab navigation reads every case
+    /// as an alias through `DestinationAlias.target(for:)`; until it ships, `anet` shows the Agents page.
+    case anet
 
     /// 在 `allCases` 里的位置：页面切换方向（Page side-by-side 08：出向低 index、入自高 index）。
     public var index: Int { Self.allCases.firstIndex(of: self) ?? 0 }

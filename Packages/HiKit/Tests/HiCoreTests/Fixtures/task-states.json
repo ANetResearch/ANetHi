@@ -1,0 +1,50 @@
+{
+  "version": 1,
+  "states": [
+    { "name": "open request wins over running",
+      "input": { "openRequests": 1, "running": true, "outcome": null, "canContinue": false },
+      "expect": { "state": "needs-you", "canContinue": false } },
+    { "name": "open request wins over a failed last turn",
+      "input": { "openRequests": 2, "running": false, "outcome": "error", "canContinue": false },
+      "expect": { "state": "needs-you", "canContinue": false } },
+    { "name": "running",
+      "input": { "openRequests": 0, "running": true, "outcome": "ok", "canContinue": false },
+      "expect": { "state": "working", "canContinue": false } },
+    { "name": "error",
+      "input": { "openRequests": 0, "running": false, "outcome": "error", "canContinue": false },
+      "expect": { "state": "failed", "canContinue": false } },
+    { "name": "stopped, can continue",
+      "input": { "openRequests": 0, "running": false, "outcome": "stopped", "canContinue": true },
+      "expect": { "state": "failed", "canContinue": true } },
+    { "name": "interrupted by a restart",
+      "input": { "openRequests": 0, "running": false, "outcome": "interrupted", "canContinue": true },
+      "expect": { "state": "failed", "canContinue": true } },
+    { "name": "ended normally",
+      "input": { "openRequests": 0, "running": false, "outcome": "ok", "canContinue": false },
+      "expect": { "state": "done", "canContinue": false } },
+    { "name": "no turn ended yet",
+      "input": { "openRequests": 0, "running": false, "outcome": null, "canContinue": false },
+      "expect": { "state": "done", "canContinue": false } },
+    { "name": "can continue is ignored outside failed",
+      "input": { "openRequests": 0, "running": false, "outcome": "ok", "canContinue": true },
+      "expect": { "state": "done", "canContinue": false } }
+  ],
+  "desktopCount": [
+    { "name": "summary counts and own Inbox copy",
+      "local": [ { "archived": false, "permissionCount": 1, "userInputCount": 1, "pendingInteractions": 0 },
+                 { "archived": true,  "permissionCount": 3, "userInputCount": 0, "pendingInteractions": 0 },
+                 { "archived": false, "permissionCount": null, "userInputCount": null, "pendingInteractions": 1 } ],
+      "asks":  [ { "id": "a1", "open": true,  "expired": false, "inbox": "",     "thread": "anet-one:s1" },
+                 { "id": "a2", "open": true,  "expired": false, "inbox": "",     "thread": "agent-x" },
+                 { "id": "a3", "open": true,  "expired": true,  "inbox": "aid9", "thread": null },
+                 { "id": "a4", "open": false, "expired": false, "inbox": "aid9", "thread": null },
+                 { "id": "a5", "open": true,  "expired": false, "inbox": "aid9", "thread": "anet-one" } ],
+      "expect": 5 }
+  ],
+  "phoneCount": [
+    { "name": "approvals, Inbox questions and questions of Hi; queued tasks are not counted",
+      "approvals": ["v1", "inbt_q1"], "inboxQuestions": ["inbt_q1", "q2"], "hiQuestions": ["h1"],
+      "queuedTasks": 2,
+      "expect": 4 }
+  ]
+}

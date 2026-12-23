@@ -21,7 +21,8 @@ let package = Package(
         .target(name: "HiLLM", dependencies: ["HiCore"], resources: [.process("Resources")]),
         // XLM-R SentencePiece 分词器（隐私模型端侧推理用），纯 Swift。
         .target(name: "HiTokenizer"),
-        .testTarget(name: "HiCoreTests", dependencies: ["HiCore", "HiLLM"]),
+        // Fixtures/task-states.json: the shared task-state fixture (the same bytes in ANet One, `uit:fixtures/task-states.json`).
+        .testTarget(name: "HiCoreTests", dependencies: ["HiCore", "HiLLM"], resources: [.copy("Fixtures")]),
         // 金融隐私模型（Core ML）检测器：只给主 App 用。
         .target(name: "HiPrivacyModel", dependencies: ["HiCore", "HiTokenizer"]),
         .testTarget(name: "HiTokenizerTests", dependencies: ["HiTokenizer", "HiPrivacyModel", "HiCore"]),

@@ -85,6 +85,12 @@ public extension Notification.Name {
     static let appLanguageChanged = Notification.Name("chat.anet.hi.languageChanged")
 }
 
+extension Bundle {
+    /// HiCore's own resource bundle, by a name of its own: a test target with resources has a `Bundle.module` of its own, which
+    /// shadows HiCore's in the tests (`AppLanguageTests` reads HiCore's catalog).
+    static var hiCoreResources: Bundle { .module }
+}
+
 public extension Bundle {
     /// 当前所选语言的 `.lproj` 子 Bundle。只含一种语言，所以不会选错；缺 key 时返回 key 本身（= 英文源文案）。
     var hi: Bundle { hi(for: LanguageModel.shared.current) }

@@ -181,7 +181,7 @@ import Testing
 
 @Suite struct MenuDestinationTests {
     @Test func orderAndIndex() {
-        #expect(MenuDestination.allCases == [.home, .tasks, .approvals, .memory, .moments, .insights, .agents, .settings])
+        #expect(MenuDestination.allCases == [.home, .tasks, .approvals, .memory, .moments, .insights, .agents, .settings, .anet])
         for (i, d) in MenuDestination.allCases.enumerated() { #expect(d.index == i) }
     }
 
@@ -191,6 +191,6 @@ import Testing
     }
 
     @Test func titleKeysMatchMenuTable() {
-        #expect(MenuDestination.allCases.map(\.titleKey) == ["home", "tasks", "approvals", "memory", "moments", "insights", "agents", "settings"])
+        #expect(MenuDestination.allCases.map(\.titleKey) == ["home", "tasks", "approvals", "memory", "moments", "insights", "agents", "settings", "anet"])
     }
 }

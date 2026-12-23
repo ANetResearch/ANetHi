@@ -59,7 +59,7 @@ func withTestDefaults<T>(_ body: () throws -> T) rethrows -> T {
     /// 自管 lproj 查表：同一 key 在两种语言取到不同文案，与系统语言无关；缺 key 返回 key（英文源）。
     @Test func bundleLookupSwitchesLanguage() {
         withTestDefaults {
-            let b = Bundle.module
+            let b = Bundle.hiCoreResources
             LanguageModel.shared.set(.en)
             let en = String(localized: "File", bundle: b.hi, locale: .hi)
             LanguageModel.shared.set(.zhHans)
