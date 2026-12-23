@@ -1401,13 +1401,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "I keep what you tell me on this phone."
+            "value" : "What is said here is kept on this phone only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "你告诉我的内容只保存在这部手机上。"
+            "value" : "你说的内容只保存在这台手机上。"
           }
         }
       }
@@ -1588,7 +1588,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Hi. I keep what you tell me."
+            "value" : "Hi. Everything said here is kept."
           }
         },
         "zh-Hans" : {
@@ -3339,13 +3339,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remind me"
+            "value" : "Set a reminder"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "提醒我"
+            "value" : "设置提醒"
           }
         }
       }
@@ -4870,13 +4870,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "For your agent · T%lld"
+            "value" : "For a computer · T%lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给代理 · T%lld"
+            "value" : "交给电脑 · T%lld"
           }
         }
       }

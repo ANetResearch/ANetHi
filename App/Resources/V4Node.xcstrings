@@ -126,13 +126,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Checked your mailbox."
+            "value" : "Checked for new requests."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已检查信箱。"
+            "value" : "已检查新请求。"
           }
         }
       }
@@ -347,13 +347,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "When a message is waiting for this phone, including one held by a paired ANet Inbox, the hub's push service wakes the phone through Apple so that it can fetch the message. The wake carries no content: no message, sender or address. Apple and the hub's operator see only that this phone was woken. Reminders, when on, are composed on this phone after it has fetched the message."
+            "value" : "When a message is waiting for this phone, including one held by a paired computer, the hub's push service wakes the phone through Apple so that it can fetch the message. The wake carries no content: no message, sender or address. Apple and the hub's operator see only that this phone was woken. Reminders, when on, are composed on this phone after it has fetched the message."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有消息等待这台手机时（包括已配对的 ANet Inbox 为它保留的消息），hub 的推送服务会通过 Apple 唤醒手机，以便手机取回消息。唤醒信号不含任何内容：没有消息、发送者或地址。Apple 和 hub 运营方只能看到这台手机被唤醒。开启提醒时，提醒内容由这台手机在取回消息后生成。"
+            "value" : "有消息等待这台手机时（包括已配对的电脑为它保留的消息），hub 的推送服务会通过 Apple 唤醒手机，以便手机取回消息。唤醒信号不含任何内容：没有消息、发送者或地址。Apple 和 hub 运营方只能看到这台手机被唤醒。开启提醒时，提醒内容由这台手机在取回消息后生成。"
           }
         }
       }
@@ -381,13 +381,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Remind me about waiting messages"
+            "value" : "Reminders about waiting messages"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有等待处理的消息时提醒我"
+            "value" : "等待处理的消息提醒"
           }
         }
       }
@@ -398,13 +398,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With an ANet Inbox paired, ANet Hi shows reminders itself after it has fetched the messages. They may arrive later than a direct alert, because iOS limits how often it wakes an app in the background."
+            "value" : "With a computer paired, ANet Hi shows reminders itself after it has fetched the messages. They may arrive later than a direct alert, because iOS limits how often it wakes an app in the background."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已配对 ANet Inbox 时，提醒由 ANet Hi 在取回消息后自行显示。由于 iOS 会限制在后台唤醒 App 的频率，提醒可能晚于直接推送的通知。"
+            "value" : "已配对电脑时，提醒由 ANet Hi 在取回消息后自行显示。由于 iOS 会限制在后台唤醒 App 的频率，提醒可能晚于直接推送的通知。"
           }
         }
       }
@@ -466,13 +466,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent running"
+            "value" : "Task working"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理运行中"
+            "value" : "任务进行中"
           }
         }
       }
@@ -483,13 +483,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Want it more often? In Shortcuts, run \"Check ANet mailbox\" when your phone is charging."
+            "value" : "For more frequent checks, run “Check for new requests” in Shortcuts while the phone is charging."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "想更频繁一些？在「快捷指令」里设置：充电时运行「检查 ANet 信箱」。"
+            "value" : "如需更频繁地检查，可在「快捷指令」里设置：充电时运行「检查新请求」。"
           }
         }
       }
@@ -642,7 +642,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理"
+            "value" : "智能体"
           }
         }
       }
@@ -976,13 +976,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Subagent"
+            "value" : "Subtask"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "子代理"
+            "value" : "子任务"
           }
         }
       }
@@ -1163,13 +1163,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An agent asks for approval."
+            "value" : "A task asks for approval."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有代理请求批准。"
+            "value" : "有任务请求审批。"
           }
         }
       }
@@ -1180,13 +1180,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "A high-risk request is waiting. It can be approved in the app only."
+            "value" : "A high-risk approval is waiting. It can be allowed in the app only."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有一项高风险请求在等待，只能在 App 内批准。"
+            "value" : "有一项高风险审批在等待，只能在 App 内允许。"
           }
         }
       }
@@ -1197,13 +1197,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An agent sent an update."
+            "value" : "A task sent an update."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有代理发来了新消息。"
+            "value" : "有任务发来了新消息。"
           }
         }
       }
@@ -1214,13 +1214,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An agent has a question."
+            "value" : "A task has a question."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有代理提出了问题。"
+            "value" : "有任务提出了问题。"
           }
         }
       }
@@ -1231,13 +1231,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "An agent task has ended."
+            "value" : "A task has ended."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "有一项代理任务已结束。"
+            "value" : "有一项任务已结束。"
           }
         }
       }
@@ -1248,13 +1248,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "ANet"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "ANet"
           }
         }
       }
@@ -1339,7 +1339,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台手机将收到 %@ 上各个代理的请求、提问与任务进展，并在这里答复。"
+            "value" : "这台手机将收到 %@ 上各个智能体的请求、问题与任务进展，并在这里答复。"
           }
         }
       }
@@ -1469,13 +1469,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Pair with ANet Inbox"
+            "value" : "Pair with a computer"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "与 ANet Inbox 配对"
+            "value" : "与电脑配对"
           }
         }
       }
@@ -1979,13 +1979,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Not supported by this computer's ANet Inbox."
+            "value" : "Not supported by ANet on this computer."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "这台电脑的 ANet Inbox 不支持此功能。"
+            "value" : "这台电脑上的 ANet 不支持此功能。"
           }
         }
       }
@@ -2149,13 +2149,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "Requests from computers"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "来自电脑的请求"
           }
         }
       }
@@ -2274,7 +2274,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "给代理的消息"
+            "value" : "给智能体的消息"
           }
         }
       }
@@ -2404,13 +2404,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agent task"
+            "value" : "Untitled task"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理任务"
+            "value" : "未命名任务"
           }
         }
       }
@@ -2444,7 +2444,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理已撤回"
+            "value" : "智能体已撤回"
           }
         }
       }
@@ -2608,13 +2608,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "The ANet Inbox did not join"
+            "value" : "Requests were not set up"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox 未加入"
+            "value" : "请求未接入"
           }
         }
       }
@@ -2727,13 +2727,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "One pairing for the computer and its ANet Inbox."
+            "value" : "One pairing for the computer and its requests."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "一次配对，同时连接这台电脑与它的 ANet Inbox。"
+            "value" : "一次配对，同时接入这台电脑及其请求。"
           }
         }
       }
@@ -2778,13 +2778,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Paired with %@ and its ANet Inbox"
+            "value" : "Paired with %@ and its requests"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已与 %@ 及其 ANet Inbox 配对"
+            "value" : "已与 %@ 配对，并接入其请求"
           }
         }
       }
@@ -2795,13 +2795,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "Requests and task updates"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox"
+            "value" : "请求与任务进展"
           }
         }
       }
@@ -2818,7 +2818,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "随这次配对加入。这台电脑上的代理会把请求、提问与任务进展发到这台手机。"
+            "value" : "随这次配对加入。这台电脑上的智能体会把请求、问题与任务进展发到这台手机。"
           }
         }
       }
@@ -2880,13 +2880,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Also remove the ANet Inbox %@"
+            "value" : "Also remove the requests of %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "同时移除 ANet Inbox「%@」"
+            "value" : "同时移除「%@」的请求"
           }
         }
       }
@@ -2897,13 +2897,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Off: the ANet Inbox stays paired with this phone, and its requests continue to arrive here."
+            "value" : "Off: the requests of this computer continue to arrive on this phone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "关闭：ANet Inbox 仍与这台手机配对，它的请求仍会发送到这里。"
+            "value" : "关闭：这台电脑的请求仍会发送到这台手机。"
           }
         }
       }
@@ -2914,13 +2914,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "On: this phone also forgets the ANet Inbox and its requests. The Inbox lists this phone until it is removed on the computer."
+            "value" : "On: this phone also forgets the requests of this computer. The computer lists this phone until it is removed there."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "开启：这台手机同时移除 ANet Inbox 及其请求。在电脑上移除之前，ANet Inbox 仍会列出这台手机。"
+            "value" : "开启：这台手机同时移除这台电脑的请求。在电脑上移除之前，电脑仍会列出这台手机。"
           }
         }
       }
@@ -2948,13 +2948,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox: %@"
+            "value" : "Requests: %@"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ANet Inbox：%@"
+            "value" : "请求：%@"
           }
         }
       }
@@ -3135,7 +3135,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reach this phone from my computer"
+            "value" : "Let computers reach this phone"
           }
         },
         "zh-Hans" : {
@@ -3441,13 +3441,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask me about new senders"
+            "value" : "Ask before accepting new senders"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "新的发送者先问我"
+            "value" : "接受新的发送者前先询问"
           }
         }
       }

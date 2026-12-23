@@ -58,6 +58,17 @@ for n, strs in cats.items():
             fail.append(f"{n}.{k}: imperative help text")
         # same placeholder count in en and zh
         if sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", en)) != sorted(re.findall(r"%(?:\d\$)?(?:lld|@)", zh)): fail.append(f"{n}.{k}: placeholder mismatch")
+# ia-spec 1.2 and 6.14 (lane ia-h3): the V4 tables never say "代理" (an agent is 智能体), "ANet Inbox" (everyday copy says ANet or names
+# the computer), or the first person "me" in English. Allowed: text the composer is prefilled with, which the owner then sends as their own.
+ME_ALLOW = {("V4Home", "photo.remind.draft")}
+for n in V4NAMES:
+    for k, v in cats[n].items():
+        loc = v.get("localizations", {})
+        en = loc.get("en", {}).get("stringUnit", {}).get("value", "") or ""
+        zh = loc.get("zh-Hans", {}).get("stringUnit", {}).get("value", "") or ""
+        if "代理" in zh: fail.append(f"{n}.{k}: 代理 in zh-Hans (use 智能体)")
+        if "ANet Inbox" in en or "ANet Inbox" in zh: fail.append(f"{n}.{k}: ANet Inbox in everyday copy")
+        if re.search(r"\bme\b", en, re.I) and (n, k) not in ME_ALLOW: fail.append(f"{n}.{k}: first person 'me' in en")
 # V4 表必须有 key 且 en/zh 齐全（上面循环已逐 key 检查缺失）；这里检查表本身非空。
 for n in V4NAMES:
     if not cats[n]: fail.append(f"{n}: empty catalog")

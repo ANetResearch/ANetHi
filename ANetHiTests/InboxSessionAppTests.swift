@@ -70,12 +70,12 @@ private func runtime(_ client: InboxANetClient, clock: Clock) -> HarnessRuntime 
         #expect(InboxSessionText.say(.refused(InboxReason.unknownSession), computer: c)?.contains(c) == true)
         #expect(InboxSessionText.say(.resumed("t-2"), computer: c)?.contains(c) == true)
         #expect(InboxSessionText.say(.input, computer: c) == nil)
-        // Every refusal of 1.2 has its own line; `bad_op` names the computer's ANet Inbox, the switches name the owner's command.
+        // Every refusal of 1.2 has its own line; `bad_op` names ANet on the computer (ia-spec 3.6: never "ANet Inbox"), the switches name the owner's command.
         let codes = [InboxReason.noAgent, InboxReason.sessionsOff, InboxReason.badOp, InboxReason.transcriptOff, InboxReason.transcriptGone, InboxReason.unknown,
                      InboxReason.resumeOff, InboxReason.sessionBusy, InboxReason.unknownSession]
         let lines = codes.map { InboxSessionText.refusal($0, computer: c) }
         #expect(Set(lines).count == codes.count && !lines.contains(V4.node("inbox.task.refused")))
-        #expect(InboxSessionText.refusal(InboxReason.badOp, computer: c).contains("ANet Inbox"))
+        #expect(InboxSessionText.refusal(InboxReason.badOp, computer: c).contains("ANet"))
         #expect(InboxSessionText.refusal(InboxReason.transcriptOff, computer: c).contains("anet-inbox policy set transcripts compact"))
         #expect(InboxSessionText.refusal(InboxReason.resumeOff, computer: c).contains("anet-inbox policy set resume true"))
         #expect(V4.node("inbox.session.ended.noresume", c).contains("anet-inbox policy set resume true"))

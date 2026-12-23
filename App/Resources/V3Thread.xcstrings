@@ -710,7 +710,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代理：%@。信任：%@。"
+            "value": "智能体：%@。信任：%@。"
           }
         }
       }
@@ -897,7 +897,7 @@
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "代理：%@。配对完成后才会发出。"
+            "value": "智能体：%@。配对完成后才会发出。"
           }
         }
       }

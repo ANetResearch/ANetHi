@@ -234,7 +234,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理"
+            "value" : "智能体"
           }
         }
       }
@@ -296,13 +296,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Agents you pair appear here."
+            "value" : "Computers that are paired appear here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "连接的代理会出现在这里。"
+            "value" : "配对的电脑会出现在这里。"
           }
         }
       }
@@ -313,13 +313,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "No agents yet"
+            "value" : "No computers yet"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "还没有代理"
+            "value" : "还没有电脑"
           }
         }
       }
@@ -483,13 +483,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Nothing waiting."
+            "value" : "Nothing needs you."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "没有待处理事项。"
+            "value" : "没有需要你处理的事项。"
           }
         }
       }
@@ -670,7 +670,7 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Reach this phone from my computer"
+            "value" : "Let computers reach this phone"
           }
         },
         "zh-Hans" : {
@@ -1594,7 +1594,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理"
+            "value" : "智能体"
           }
         }
       }
@@ -2064,13 +2064,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Enter the code from your agent."
+            "value" : "Enter the code shown on the computer."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "输入代理上显示的代码。"
+            "value" : "输入电脑上显示的配对码。"
           }
         }
       }
@@ -3481,7 +3481,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "代理"
+            "value" : "智能体"
           }
         }
       }
@@ -3724,6 +3724,23 @@
         }
       }
     },
+    "settings.back" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Settings"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "设置"
+          }
+        }
+      }
+    },
     "settings.capture" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3826,6 +3843,142 @@
         }
       }
     },
+    "settings.group.about" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "About"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "关于"
+          }
+        }
+      }
+    },
+    "settings.group.capture" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Capture"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "采集"
+          }
+        }
+      }
+    },
+    "settings.group.general" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "General"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "通用"
+          }
+        }
+      }
+    },
+    "settings.group.hi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi"
+          }
+        }
+      }
+    },
+    "settings.group.lock" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock Screen and notifications"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定屏幕与通知"
+          }
+        }
+      }
+    },
+    "settings.group.memory" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Memory"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "记忆"
+          }
+        }
+      }
+    },
+    "settings.group.privacy" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Privacy"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "隐私"
+          }
+        }
+      }
+    },
+    "settings.hi.approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals for Hi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi 的审批方式"
+          }
+        }
+      }
+    },
     "settings.language" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3839,6 +3992,40 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "语言"
+          }
+        }
+      }
+    },
+    "settings.lock.hi" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Lock Hi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "锁定 Hi"
+          }
+        }
+      }
+    },
+    "settings.lock.hi.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi stops taking instructions and only captures."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi 不再接受指令，只进行采集。"
           }
         }
       }
@@ -4597,13 +4784,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tasks you hand to an agent appear here."
+            "value" : "Tasks for a computer appear here."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给代理的任务会出现在这里。"
+            "value" : "交给电脑的任务会出现在这里。"
           }
         }
       }
@@ -4699,13 +4886,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Tasks you hand to an agent wait here. Nothing is sent."
+            "value" : "Tasks for a computer wait here. Nothing is sent."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "交给代理的任务先留在这里，不会发出任何东西。"
+            "value" : "交给电脑的任务先留在这里，不会发出任何内容。"
           }
         }
       }
@@ -4818,13 +5005,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Sending raw text, payments and deleting are never automatic."
+            "value" : "Sending raw text, payments and deleting always ask."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "发送原文、付款和删除永远不会自动执行。"
+            "value" : "发送原文、付款和删除始终需要询问。"
           }
         }
       }
@@ -4852,13 +5039,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Ask me every time."
+            "value" : "Ask every time."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "每次都问我。"
+            "value" : "每次都询问。"
           }
         }
       }
@@ -4869,13 +5056,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Read freely. Ask before writing."
+            "value" : "Read without asking; ask before changes."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "读取不用问，写入前先问。"
+            "value" : "读取无需询问，更改前询问。"
           }
         }
       }
@@ -4886,13 +5073,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Do routine things. Ask for risky ones."
+            "value" : "Handle routine actions; ask before risky ones."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "日常操作自行处理，有风险的先问。"
+            "value" : "常规操作自动处理，有风险的先询问。"
           }
         }
       }
@@ -4903,13 +5090,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Autopilot, confirmed with Face ID."
+            "value" : "Act without asking until a set time, confirmed with Face ID."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "自动执行，由 Face ID 确认。"
+            "value" : "在设定时间前自动执行，需 Face ID 确认。"
           }
         }
       }
@@ -4937,13 +5124,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Routine things won't ask again. You can take it back any time."
+            "value" : "Routine actions are handled without asking. This can be taken back at any time."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "日常的事不再询问；你随时可以收回。"
+            "value" : "常规操作将自动处理，可随时收回。"
           }
         }
       }
