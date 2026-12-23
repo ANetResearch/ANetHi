@@ -179,6 +179,9 @@ struct PairDrawer: View {
 
     init(session: NoteSession) {
         self.session = session
+        // `anethi://pair?…` (ia-spec 3.9, lane ia-h3): the link's code fills the field (cleared when the drawer appears); nothing pairs
+        // until the owner confirms.
+        if let code = PairPrefill.peek() { _text = State(initialValue: code) }
         #if DEBUG
         if ["pair-drawer", "pair-error-shake", "inbox-pair"].contains(DebugScenes.launch.scene) { V4NodeScenes.ensureFakeNode() }
         if DebugScenes.launch.scene == "inbox-pair", let p = try? InboxPairText.parse(InboxScenes.pairText) {
@@ -215,7 +218,7 @@ struct PairDrawer: View {
                 }
             }
         }
-        .onAppear { debugStart() }
+        .onAppear { PairPrefill.clear(); debugStart() }
         .onDisappear { watching?.cancel() }
     }
 

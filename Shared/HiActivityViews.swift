@@ -53,7 +53,8 @@ struct AgentLockView: View {
 
     @ViewBuilder private var approveButtons: some View {
         if state.risk >= 2 || state.approvalID == nil {
-            Link(destination: URL(string: "anethi://approval/\(state.approvalID ?? "")")!) { Text(verbatim: hiL("Open Hi to review")) }
+            // `anethi://request/<id>` (ia-spec 3.9): the app opens the request; an empty id opens All requests.
+            Link(destination: HiLinks.request(state.approvalID)) { Text(verbatim: hiL("activity.review")) }
                 .buttonStyle(.sh(.outline, size: .sm))
         } else if let id = state.approvalID {
             HStack(spacing: 6) {
@@ -62,6 +63,19 @@ struct AgentLockView: View {
             }
         }
     }
+}
+
+/// Links the Live Activities and widgets open (ia-spec 3.9; parsed by `AppDeepLink`).
+nonisolated enum HiLinks {
+    /// `anethi://request/<id>`; without an id, `anethi://request` (All requests).
+    static func request(_ id: String?) -> URL {
+        let raw = id?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let path = raw.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? ""
+        return URL(string: path.isEmpty ? "anethi://request" : "anethi://request/" + path) ?? home
+    }
+
+    /// `anethi://home`: the widget opens Home.
+    static let home = URL(string: "anethi://home")!
 }
 
 // MARK: 灵动岛片段
@@ -126,9 +140,9 @@ struct RecentView: View {
             HStack {
                 Text(verbatim: hiL("HI")).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
                 Spacer()
-                if snapshot.pending > 0 {
-                    Text(verbatim: String(format: hiL("Waiting %lld"), locale: .hi, snapshot.pending)).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
-                }
+                // The Needs you count (ia-spec 3.9, rule C5): requests only, never queued tasks or unread results.
+                Text(verbatim: snapshot.pending > 0 ? String(format: hiL("widget.needsYou"), locale: .hi, snapshot.pending) : hiL("widget.nothing"))
+                    .hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             }
             .padding(.bottom, 8)
             if snapshot.titles.isEmpty {

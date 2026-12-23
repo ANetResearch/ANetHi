@@ -123,6 +123,9 @@ struct V4Root: View {
             session.menu.present(.calendar); session.routeHandled()
         case .search(let q): session.menu.openSearch(q ?? ""); session.routeHandled()
         case .pairing: session.menu.present(.pair); session.routeHandled()
+        // Links and notification taps (ia-spec 3.9, lane ia-h3).
+        case .open(let route): session.menu.open(route: route); session.routeHandled()
+        case .request(let id): session.menu.openRequest(id); session.routeHandled()
         case .memory(let day):
             session.menu.openNow(.memory); session.menu.memoryDay = day; session.routeHandled()
         case .ask, .peek, .note:      // 不在首页时先回首页；路由留给 HomeStage 出现时消费
