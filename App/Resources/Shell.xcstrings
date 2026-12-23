@@ -341,23 +341,6 @@
         }
       }
     },
-    "anet.thisPhone.approvals" : {
-      "extractionState" : "manual",
-      "localizations" : {
-        "en" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Approvals for Hi"
-          }
-        },
-        "zh-Hans" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Hi 的审批方式"
-          }
-        }
-      }
-    },
     "anet.thisPhone.background" : {
       "extractionState" : "manual",
       "localizations" : {

@@ -17,8 +17,9 @@ nonisolated enum TaskFeature {
     static let live = "live"
     static let subtasks = "subtasks"
     static let presence = "presence"
-    /// Not a feature of contract 1.3 (its hello lists `live`, `presence`, `subtasks`, `start` and `delegate`): the name this lane
-    /// assumes for a computer whose runtime takes a message into the running step. The integrator confirms the capability (report).
+    /// Not a feature of contract 1.3 (its hello lists `live`, `presence`, `subtasks`, `start` and `delegate`), and no Inbox declares
+    /// it: a computer whose runtime takes a message into the running step. *Stop and send* and "Will be read at the next step." stay
+    /// absent for the tasks of other computers until a contract names this capability (ia-spec 0.2: controls appear only when they work).
     static let steer = "steer"
 }
 

@@ -34,24 +34,24 @@ struct VoiceUndo: Equatable, Sendable {
 enum ShellRoute: Equatable, Sendable {
     /// 打开配对流程（`Pair now`）。
     case pairing
-    /// 回到首页并打开某条的 Peek（Memory 结果点击）。消费者：`HomeStage`。
+    /// 回到首页并打开某条的 Peek（Memory 结果点击）。消费者：`HomeList`。
     case note(jumpTo: String)
     /// Memory 页打开到某一天（日标记点击）。
     case memory(day: Date)
 
     // MARK: UX v4（WP0 加入，冻结）。消费者各自只清除自己处理的路由（`session.routeHandled()`）。
-    /// 左侧菜单。消费者：`V4Root`（WP3）。
+    /// 旧的左侧菜单（已无菜单，V4Root 直接清除）。
     case openMenu
     case closeMenu
-    /// 切到某个兄弟页 / 回首页。消费者：`V4Root`（WP3）。
+    /// 按旧菜单目的地打开（别名，ia-spec 3.1）。消费者：`V4Root`。
     case go(MenuDestination)
-    /// 打开某条的 Peek 抽屉（Trace 点按 / Memory 行）。消费者：`HomeStage`（WP2）。
+    /// 打开某条的 Peek 抽屉（Trace 点按 / Memory 行）。消费者：`HomeList`。
     case peek(String)
     /// 日历抽屉。消费者：`V4Root`（WP3）。
     case calendar
     /// 搜索抽屉（可带初始查询）。消费者：`V4Root`（WP3）。
     case search(String?)
-    /// 回首页并把这句话当作 Ask 发送（搜索里的 "Ask Hi: …"）。消费者：`HomeStage`（WP2）。
+    /// 回首页并把这句话当作 Ask 发送（搜索里的 "Ask Hi: …"）。消费者：`HomeList`。
     case ask(String)
 
     // MARK: Links and notification taps (ia-spec 3.9, lane ia-h3). Consumer: `V4Root`.

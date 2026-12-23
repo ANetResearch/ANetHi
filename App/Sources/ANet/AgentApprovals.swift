@@ -4,8 +4,8 @@ import SwiftUI
 
 /// *Approvals for its agent* (ia-spec 3.6): the four approval levels of an agent (`AgentTrust`, levels 0-3) in words, never "T0-T3".
 /// The rules of `TrustChange` hold: lowering is free, level 2 is confirmed once, level 3 takes Face ID, then a scope and an end time
-/// (at most 24 hours). Used by the computer screen for a hub agent and, with `LocalAgent.trustName`, for the agent of this phone
-/// (Settings > Hi, lane ia-h3; until then `AgentDrawer`, opened from This phone).
+/// (at most 24 hours). Used by the computer screen for a hub agent. The agent of this phone has its own levels in Settings > Hi
+/// (`HiApprovalsSection`, capped at level 2).
 struct AgentApprovals: View {
     let session: NoteSession
     /// The name the level is kept under (`AgentTrust.level(for:)`).
@@ -142,30 +142,5 @@ struct AgentApprovals: View {
         if DebugScenes.launch.scene == "trust-t3-scope" { t3Setup = true }
         if DebugScenes.launch.scene == "trust-confirm-t2" { raising = 2 }
         #endif
-    }
-}
-
-/// The agent of this phone: its state and its approval levels, in a drawer. Lane ia-h3 moves the levels to Settings > Hi
-/// (`AgentApprovals` with `LocalAgent.trustName`).
-struct AgentDrawer: View {
-    let session: NoteSession
-    let name: String
-
-    var body: some View {
-        let _ = LanguageModel.shared.current
-        VStack(spacing: 0) {
-            ShDrawerHeader {
-                ShDrawerTitle(V4.pages("local.title"))
-                ShDrawerDescription(V4.pages(session.localAgent.isAvailable ? "local.state.ready" : "local.state.needs"))
-            }
-            ScrollView {
-                VStack(alignment: .leading, spacing: 28) {
-                    Text(V4.pages("local.how")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
-                    AgentApprovals(session: session, name: name, displayName: V4.pages("local.title"), title: V4.pages("trust.title"))
-                }
-                .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 32)
-            }
-            .scrollIndicators(.hidden)
-        }
     }
 }

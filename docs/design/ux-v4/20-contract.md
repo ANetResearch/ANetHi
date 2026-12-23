@@ -1,6 +1,8 @@
 # UX v4 contract (WP0, frozen)
 
 Source of truth for design: `00-spec.md`. This file freezes what the three parallel work packages compile against.
+From ANet Hi 0.3.0 the navigation parts of this contract (sidebar, `MenuPanTargets`, `PageHost` sibling pages) no longer
+apply; see `docs/design/navigation.md`.
 Merged to `main` before WP1/WP2/WP3 start; worktrees branch from it. Ownership changes are requests in `requests.md`.
 
 ## 1. Build / run

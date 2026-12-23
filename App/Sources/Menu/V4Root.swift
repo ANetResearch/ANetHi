@@ -8,8 +8,8 @@ import UIKit
 /// .memory(day:)`, clearing only those), and the `-HiPage` / `-HiDrawer` launch arguments.
 ///
 /// Structure (ia-spec 3.1): three tabs, Home, Memory and ANet, each a `ShStack` with its own push path (`MenuState`), above the
-/// `ShTabBar`; one drawer host for the drawers that remain (`MenuDrawer`); the toast host. The tab bar hides while the keyboard is up
-/// and on the screens that have a composer or a long reading surface (a task, Full conversation).
+/// `ShTabBar`; one drawer host for the drawers that remain (`MenuDrawer`); the toast host. The Home root is `HomeList` (3.2). The tab
+/// bar hides while the keyboard is up and on the screens that have a composer or a long reading surface (a task, Full conversation).
 struct V4Root: View {
     let model: AppModel
     @State private var session: NoteSession
@@ -56,6 +56,7 @@ struct V4Root: View {
             if let r { model.pendingShellRoute = nil; session.navigate(r) }
         }
         .onChange(of: menu.tab) { _, _ in tabChanged() }
+        .onChange(of: liveFocus, initial: true) { _, ref in TaskLink.follow(ref) }
         .onChange(of: menu.drawer) { _, d in if let d { shownDrawer = d } }
         .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
         .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
@@ -79,7 +80,7 @@ struct V4Root: View {
         let menu = Bindable(session.menu)
         switch t {
         case .home:
-            ShStack(path: menu.homePath) { HomeStage(session: session) } destination: { r in RouteHost(session: session, route: r, tab: .home) }
+            ShStack(path: menu.homePath) { HomeList(session: session) } destination: { r in RouteHost(session: session, route: r, tab: .home) }
         case .memory:
             ShStack(path: menu.memoryPath) { MemoryTab(session: session) } destination: { r in RouteHost(session: session, route: r, tab: .memory) }
         case .anet:
@@ -110,13 +111,20 @@ struct V4Root: View {
         .transition(.opacity)
     }
 
-    /// The Needs you count of the Home tab (ia-spec 3.2.1): approvals, questions of the Inboxes and questions of Hi, each request once.
-    /// Lane ia-h2 moves the source to `NoteSession`.
-    private var needsYouCount: Int {
-        let hiQuestions = session.localAgent.runs.filter { if case .asking = $0.phase { true } else { false } }.map(\.id)
-        return NeedsYou.phoneCount(approvals: session.pendingApprovalsSorted.map(\.id),
-                                   inboxQuestions: (InboxWiring.center?.pendingQuestions() ?? []).map(\.id),
-                                   hiQuestions: hiQuestions)
+    /// The Needs you count of the Home tab (ia-spec 3.2.1): the one count of the phone, which Home shows too.
+    private var needsYouCount: Int { session.needsYouCount }
+
+    /// The task or conversation on top of the selected tab, as the Inbox center follows it (contract 1.3: waiting reads with `live`,
+    /// today's refresh without, and the focus of presence); nil for any other screen. One place decides it, so pushing Full
+    /// conversation over a task, going back, or switching tabs never leaves a stale watch (screens of other tabs stay mounted).
+    private var liveFocus: String? {
+        switch session.menu.path.last {
+        case .task(let id)?:
+            let shown = PendingStarts.shared.resolved(id)
+            return InboxRefs.isInbox(session: shown) || InboxRefs.isInbox(task: shown) ? shown : nil
+        case .fullConversation(let ref)?: return ref
+        default: return nil
+        }
     }
 
     private func tabChanged() {
@@ -141,7 +149,6 @@ struct V4Root: View {
         case .calendar: CalendarDrawer(session: session)
         case .pair: PairDrawer(session: session)
         case .question(let id): InboxQuestionDrawer(session: session, requestID: id)
-        case .agent(let name): AgentDrawer(session: session, name: name)
         case .changes(let id): ChangesDrawer(session: session, taskID: id)
         case .peek(let id):
             // Scrolls like the Home drawer host does: a document can be read inline (doc ux-v4/34).
@@ -167,9 +174,9 @@ struct V4Root: View {
         case .request(let id): session.menu.openRequest(id); session.routeHandled()
         case .memory(let day):
             session.menu.openNow(.memory); session.menu.memoryDay = day; session.routeHandled()
-        case .ask, .peek, .note:      // 不在首页时先回首页；路由留给 HomeStage 出现时消费
+        case .ask, .peek, .note:      // Home's own routes: return to the Home root; `HomeList` consumes them
             if session.menu.destination != .home { session.menu.openNow(.home) }
-        default: break      // `.peek .ask .note` 属于 HomeStage（WP2）
+        default: break
         }
     }
 

@@ -502,8 +502,7 @@ struct InboxTranscriptDrawer: View {
             try? await Task.sleep(for: .milliseconds(600))
             ready = true
         }
-        .onAppear { Task { await InboxWiring.center?.watch(ref) } }
-        .onDisappear { Task { await InboxWiring.center?.watch(nil) } }
+        // Followed while it is the screen on top (`V4Root.liveFocus`, `Route.fullConversation`).
     }
 
     private func load() {

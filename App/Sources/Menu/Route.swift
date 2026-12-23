@@ -42,8 +42,7 @@ nonisolated enum Route: Hashable, Sendable {
     }
 }
 
-/// The part of the This phone screen to show (ia-spec 3.6: the node, its hub address and Background in one screen). Until that screen
-/// ships, each part is today's drawer.
+/// The part of the This phone screen to scroll to (ia-spec 3.6: the node, its hub address and Background in one screen).
 nonisolated enum ThisPhonePart: Hashable, Sendable {
     case overview, hub, background
 }

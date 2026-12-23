@@ -43,10 +43,13 @@ if [[ $mode != key ]]; then
   shot trace-peek-coalesced $l light -HiFixture burst-screenshots -HiDrawer peek:last
   shot send-override-menu $l light $T
   shot attach-menu $l light $T
-  shot menu-open $l light $T -HiPaired 1
-  shot menu-peek-35 $l light $T -HiPause menu-open:0.35
+  shot tab-home $l light $T
+  shot home-tasks $l light -HiInboxFake
+  shot tab-memory $l light $T
+  shot tab-anet $l light -HiFixture agents-3 -HiPaired 1
+  shot tab-anet-unpaired $l light -HiFixture tasks-unpaired
+  shot tab-pushed $l light -HiFixture tasks-mixed
   shot menu-approvals-badge $l light -HiFixture approvals-history -HiPaired 1
-  shot menu-unpaired $l light -HiFixture tasks-unpaired
   shot language-switch $l light $T -HiLangSwitch en,zh
   shot toast-approval-review $l light -HiFixture approvals-history -HiPaired 1
   shot page-memory $l light $T
@@ -77,13 +80,13 @@ if [[ $mode != en-light ]]; then
   shot returning en $m -HiFixture returning
   shot ask-sources-open en $m $A
   shot recording-live en $m $T
-  shot menu-open en $m $T -HiPaired 1
+  shot tab-anet en $m -HiFixture agents-3 -HiPaired 1
   shot page-memory en $m $T
   shot page-settings en $m -HiFixture storage-1_2gb
   shot approval-high en $m -HiFixture approval-high
   shot page-insights en $m -HiFixture insights-full
  done
- for s in returning:-HiFixture:returning ask-sources-open:-HiFixture:ask-3-sources recording-live:-HiFixture:typical-day menu-open:-HiFixture:typical-day page-memory:-HiFixture:typical-day page-settings:-HiFixture:storage-1_2gb approval-high:-HiFixture:approval-high page-insights:-HiFixture:insights-full; do
+ for s in returning:-HiFixture:returning ask-sources-open:-HiFixture:ask-3-sources recording-live:-HiFixture:typical-day tab-home:-HiFixture:typical-day page-memory:-HiFixture:typical-day page-settings:-HiFixture:storage-1_2gb approval-high:-HiFixture:approval-high page-insights:-HiFixture:insights-full; do
   IFS=: read -r sc a b <<<"$s"; shot $sc zh-Hans light $a $b
  done
 fi

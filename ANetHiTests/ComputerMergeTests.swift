@@ -154,7 +154,7 @@ import HiCore
         #expect(ANetDirectory.stateLine(pending, now: now) == "Waiting")
         let silent = ComputerMerge.rows([ComputerMerge.hubEntry(id: "h", name: "S", seen: [], paired: true, pendingLine: nil, now: now)])[0]
         #expect(ANetDirectory.stateLine(silent, now: now) == V4.shell("anet.notResponding"))
-        for k in ["anet.connected", "anet.notResponding", "anet.computer.gone", "anet.computer.gone.d", "anet.thisPhone.approvals"] {
+        for k in ["anet.connected", "anet.notResponding", "anet.computer.gone", "anet.computer.gone.d"] {
             #expect(V4.shell(k) != k)                         // every key resolves in the catalog
         }
     }

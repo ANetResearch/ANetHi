@@ -8,21 +8,18 @@ import SwiftUI
 enum MenuDrawer: Equatable {
     case calendar
     case pair
-    /// The agent of this phone: its approval levels (`AgentDrawer`), opened from This phone (*Approvals for Hi*) until Settings > Hi
-    /// carries them (lane ia-h3).
-    case agent(String)
     /// Memory 行 / 搜索结果的 Peek（内容是 WP2 的 `EntryPeekDrawer`）。
     case peek(String)
     /// A question of an ANet Inbox (phase 4.1): the request's local id `inbq_…`.
     case question(String)
-    /// The files a task changed (ia-spec 3.3, *Changed {n} files*): the task's local id. Lane ia-h2 provides its content.
+    /// The files a task changed (ia-spec 3.3, *Changed {n} files*): the task's local id (`ChangesDrawer`).
     case changes(String)
 
     var detents: ShDrawerDetents {
         switch self {
         case .question: .large      // a question is a form with a text field: room for the keyboard
         case .calendar: .medium
-        case .pair, .agent, .peek, .changes: .mediumLarge
+        case .pair, .peek, .changes: .mediumLarge
         }
     }
 }
@@ -186,8 +183,8 @@ final class MenuState {
     // MARK: Open functions (ia-spec 3.1)
     //
     // Every place that opens a task, a request, a computer, This phone, Search or the licences goes through these. Each closes the
-    // drawer that shows and pushes its screen on the selected tab. `inPlace` is kept for the callers of lane ia-h0; a pushed screen
-    // does not wait for a drawer, so it no longer changes anything.
+    // drawer that shows and pushes its screen on the selected tab. `inPlace` is kept for the existing callers; a pushed screen does
+    // not wait for a drawer, so it no longer changes anything.
 
     /// Opens a destination of the old menu, read as an alias (3.1).
     func open(_ d: MenuDestination, reduceMotion: Bool = false) {

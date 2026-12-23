@@ -42,11 +42,12 @@ final class RequestListModel {
         }
         // The Inbox questions also when no hub lists them in the tray (the count reads the same source, so list and count agree).
         for q in InboxWiring.center?.pendingQuestions() ?? [] where seen.insert(q.id).inserted { out.append(q) }
-        out.sort { $0.since != $1.since ? $0.since < $1.since : $0.id < $1.id }
         for r in session.localAgent.runs {
             guard case .asking(let q) = r.phase, seen.insert(r.id).inserted else { continue }
             out.append(PendingItem(id: r.id, kind: .clarify, title: q, agent: nil, risk: 0, since: r.startedAt))
         }
+        // Oldest request first, whatever its source (decision 4 of the integrator): the questions of Hi take their place by age too.
+        out.sort { $0.since != $1.since ? $0.since < $1.since : $0.id < $1.id }
         return out
     }
 
@@ -61,10 +62,9 @@ final class RequestListModel {
 
     /// The count over plain values (tested with the shared fixture's `phoneCount` case): approvals not decided here, then the
     /// questions of the Inboxes, then the runs of Hi that ask; queued items are not requests.
+    /// The widget counts with the same function (`LiveActivityBridge.needsYouCount`), so the badge, Home and the widget agree.
     static func count(pending: [PendingItem], decided: Set<String>, askingRuns: [String]) -> Int {
-        let approvals = pending.filter { $0.kind == .approval && !decided.contains($0.id) }.map(\.id)
-        let questions = pending.filter { $0.kind == .clarify }.map(\.id)
-        return NeedsYou.phoneCount(approvals: approvals, inboxQuestions: questions, hiQuestions: askingRuns)
+        LiveActivityBridge.needsYouCount(pending, decided: decided, askingRuns: askingRuns)
     }
 
     func load(_ session: NoteSession, items: [PendingItem]) async {
@@ -382,6 +382,6 @@ struct HoldToApproveButton: View {
 }
 
 extension NoteSession {
-    /// The Needs you count of the phone (ia-spec 3.2.1): the badge of the Home tab (lane ia-h1 shows it) and the count on Home.
+    /// The Needs you count of the phone (ia-spec 3.2.1): the badge of the Home tab (`V4Root`) and the count on Home.
     var needsYouCount: Int { RequestListModel.count(self) }
 }

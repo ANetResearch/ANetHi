@@ -11,13 +11,15 @@ struct PushedHeader<Trailing: View>: View {
     let title: String
     let subtitle: String?
     let trailing: Trailing
+    /// The title of the screen below, as `RouteHost` reads it from the tab that holds this screen (the same label as `BackBar`).
+    @Environment(\.hiBackTitle) private var routeBackTitle
 
     init(session: NoteSession, title: String, subtitle: String? = nil, @ViewBuilder trailing: () -> Trailing) {
         self.session = session; self.title = title; self.subtitle = subtitle; self.trailing = trailing()
     }
 
     var body: some View {
-        let back = BackTitle.previous(session)
+        let back = routeBackTitle.isEmpty ? BackTitle.previous(session) : routeBackTitle
         VStack(alignment: .leading, spacing: 2) {
             HStack(spacing: 0) {
                 ShButton(variant: .ghost, size: .sm, action: { BackTitle.goBack(session) }) {
@@ -54,7 +56,8 @@ extension PushedHeader where Trailing == EmptyView {
     }
 }
 
-/// The label of Back: the title of the screen below, or the tab's name at the root of a tab.
+/// The label of Back outside `RouteHost` (a debug scene that shows a screen alone): the title of the screen below, or the tab's name at
+/// the root of a tab. Inside the tab navigation the label comes from `RouteHost` (`hiBackTitle`).
 @MainActor
 enum BackTitle {
     static func previous(_ session: NoteSession) -> String {

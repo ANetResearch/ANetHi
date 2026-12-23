@@ -2,6 +2,8 @@
 
 Status: FINAL, implementation-ready | 2026-12-02 | docs only (no code changed in this step)
 Supersedes: `docs/design/ux-v3/00-spec.md` (presentation layer only; the v3 engine is kept, section 12).
+Superseded in part (ANet Hi 0.3.0, 2026-12-23): the navigation of section 7 (left menu, swipe, sibling pages), the Home stage of
+sections 3 to 5 and the Settings page of 8.3 are replaced by tab navigation; see `docs/design/navigation.md`.
 Inputs: `01-master.md` (P1-P14), `02-aesthetic-references.md` (R2), `03-v3-audit.md` (R3), concepts A `10-concept-one-thing.md` (= "A"), B `10-concept-emptiness.md` ("B"), C `10-concept-without-thought.md` ("C"), three judge reports (owner, flows, craft).
 Target device: iPhone 13 Pro Max, 428 x 926 pt, notch, top safe inset 47, bottom safe inset 34, keyboard height 336. All point values below are for this device; layout uses safe-area-relative rules so other sizes follow.
 
@@ -761,6 +763,9 @@ Long-press on the Stage answer (>= 0.4 s) opens `ShDropdownMenu` at the touch po
 ---
 
 ## 7. The left menu (swipe right)
+
+> Superseded from ANet Hi 0.3.0: the sidebar, the swipe menu and the sibling pages were removed. The current navigation is
+> described in `docs/design/navigation.md`.
 
 Master: P1 (the thumb already swipes right), P3 (menu left, entered from the left, nothing on the right edge).
 

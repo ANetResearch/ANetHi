@@ -3,9 +3,10 @@ import HiDesign
 import SwiftUI
 
 /// This phone (ia-spec 3.6), pushed from the ANet tab. One screen for what the node, hub and Background drawers showed and for the
-/// Network group that left Settings: the phone's ANet node (switch, address, last check, the card a computer adds), its hub address,
-/// whether new senders are asked about, and what iOS lets the phone do in the background (the switches *bg.push* and *bg.remind*).
-/// `MenuState.thisPhoneAnchor` scrolls to the hub or Background part when a caller asks for it.
+/// groups that left Settings (3.8): the phone's ANet node (switch, address, last check, the card a computer adds, whether new senders
+/// are asked about), the pairing details of the paired computers (`InboxSettingsGroup`, `LocalComputersGroup`), its hub address, and
+/// what iOS lets the phone do in the background (the switches *bg.push* and *bg.remind*). The approval levels of Hi are in
+/// Settings > Hi (`HiApprovalsSection`). `MenuState.thisPhoneAnchor` scrolls to the hub or Background part when a caller asks for it.
 struct ThisPhoneScreen: View {
     let session: NoteSession
     @State private var model = NodeModel.shared
@@ -20,8 +21,9 @@ struct ThisPhoneScreen: View {
                             HiText(V4.shell("anet.thisPhone"), .title, strong: true).accessibilityAddTraits(.isHeader)
                             HiText(model.isAvailable ? model.stateSentence : V4.node("node.state.none"), .caption, ink: .muted)
                         }
-                        HiApprovalsRow(session: session)
                         NodePart(session: session)
+                        if model.isAvailable || InboxWiring.center?.isPaired == true { InboxSettingsGroup(session: session) }
+                        if !LocalComputers.shared.rows.isEmpty { LocalComputersGroup(session: session) }
                         if model.isAvailable {
                             HubPart(session: session).id(ThisPhonePart.hub)
                             BackgroundPart(session: session).id(ThisPhonePart.background)
@@ -39,32 +41,6 @@ struct ThisPhoneScreen: View {
             }
         }
         .task { await model.refresh() }
-    }
-}
-
-// MARK: - Approvals for Hi
-
-/// *Approvals for Hi*: opens the approval levels of the agent of this phone (`MenuDrawer.agent`, `AgentDrawer`). Its only way in
-/// since the agents page left. Temporary: lane ia-h3 moves the levels to Settings > Hi (`HiApprovalsSection`); the integration then
-/// removes this row, `MenuDrawer.agent` and `AgentDrawer`.
-private struct HiApprovalsRow: View {
-    let session: NoteSession
-
-    var body: some View {
-        let _ = session.menu.drawer      // re-read the level when the drawer closes (kept in the shared defaults, not observed)
-        let level = AgentTrust.level(for: LocalAgent.trustName)      // 0-3
-        ShItemGroup(spacing: 8) {
-            ShItem(variant: .outline, size: .sm, action: { session.menu.present(.agent(LocalAgent.trustName)) }) {
-                ShItemMedia(.icon(.shieldCheck))
-                ShItemContent {
-                    ShItemTitle(V4.shell("anet.thisPhone.approvals"))
-                    ShItemDescription(V4.shell("anet.trust.\(level)"))
-                }
-                ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
-            }
-            .accessibilityElement(children: .combine)
-            .accessibilityIdentifier("anet.thisPhone.approvals")
-        }
     }
 }
 

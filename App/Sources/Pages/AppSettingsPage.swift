@@ -5,7 +5,8 @@ import UIKit
 import WidgetKit
 
 /// Settings (ia-spec 3.8): an index of seven groups, each a page of its own. No setting is dropped; the network rows move to the ANet
-/// tab (This phone, lane ia-h1: `PhoneNetworkGroup`, `InboxSettingsGroup`, `LocalComputersGroup`).
+/// tab (3.6): the node, the hub address and Background are parts of This phone (`ThisPhoneScreen`), which also shows the pairing
+/// details (`InboxSettingsGroup`, `LocalComputersGroup`); the computers themselves are the rows of the ANet tab.
 ///
 /// | Group | Rows |
 /// |---|---|
@@ -17,8 +18,9 @@ import WidgetKit
 /// | Privacy | Sensitive categories, paint cards, on-device model, sent today, intent learning, permissions |
 /// | About | Version, build, licences |
 ///
-/// `page` nil shows the index. With `pushes` (the tab navigation, lane ia-h1) a group is pushed as `Route.settingsPage(<group>)`,
-/// whose screen is `AppSettingsPage(session:page:)`; without it (the page host of today) the group opens in place with a Back row.
+/// `page` nil shows the index. With `pushes` (the tab navigation, `RouteHost`) a group is pushed as `Route.settingsPage(<group>)`,
+/// whose screen is `AppSettingsPage(session:page:)`; without it (debug scenes that show the page alone) the group opens in place with
+/// a Back row.
 ///
 /// 每次改动仍写一条 `SettingsLedger` 事件（可撤销的审计），界面只给一个 Toast `Saved · Undo`。
 struct AppSettingsPage: View {

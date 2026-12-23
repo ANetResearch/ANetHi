@@ -7,8 +7,8 @@ import SwiftUI
 // of the source (T2: today's drawer bodies, embedded without their own header, request list and footer), the open requests at the end
 // (T3), the pill row (T4) and one composer (T6).
 
-/// The screens this lane registers for the routes of the tab navigation (lane ia-h1 calls it from its push destinations):
-/// `Route.task`, `.fullConversation`, `.requests`, `.allTasks` and `.newTask`. Other routes are not this lane's and draw nothing.
+/// The screens of the task routes of the tab navigation (`RouteHost` shows it for them): `Route.task`, `.fullConversation`,
+/// `.requests`, `.allTasks` and `.newTask`. `RouteHost` sends no other route here.
 struct TaskRouteScreen: View {
     let session: NoteSession
     let route: Route
@@ -69,10 +69,7 @@ struct TaskScreen: View {
         }
         .background(Color.sh.background)
         .task(id: TaskListModel.refreshKey(session)) { await reload() }
-        // The task on screen is followed (waiting reads with `live`, today's refresh without) and is the focus of presence; leaving it
-        // returns the focus to the overview. Whether the phone is in the foreground stays with the scene phase (`setForeground`).
-        .onChange(of: followRef, initial: true) { _, ref in TaskLink.follow(ref) }
-        .onDisappear { TaskLink.follow(nil) }
+        // Following the task on screen (waiting reads, presence focus) is decided by the root from the screen on top (`V4Root.liveFocus`).
         .onAppear { markOpened() }
         .onChange(of: row?.state) { _, _ in markOpened() }
         .accessibilityIdentifier("task.screen")
@@ -107,9 +104,6 @@ struct TaskScreen: View {
         if source == .inboxTask { return InboxWiring.center?.peer(forTask: taskID)?.aid ?? PendingStarts.shared.item(taskID)?.computerID }
         return nil
     }
-
-    /// The session or task the live read follows and presence names.
-    private var followRef: String? { source == .inboxSession || source == .inboxTask ? taskID : nil }
 
     /// "{place} · {project} · {state}" (T1).
     private func headerLine(_ row: HiTaskRow?) -> String? {

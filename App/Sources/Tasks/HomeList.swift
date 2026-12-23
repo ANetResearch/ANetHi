@@ -90,22 +90,9 @@ struct HomeList: View {
         .accessibilityIdentifier("home.list")
     }
 
-    // MARK: Header: the tab title, Search, Settings (3.1)
+    // MARK: Header: the tab title, Search, Settings (3.1), the same header as the other tab roots
 
-    private var header: some View {
-        HStack(spacing: 4) {
-            Text(V4.shell("tab.home")).hiType(.title, strong: true).foregroundStyle(Color.sh.foreground).accessibilityAddTraits(.isHeader)
-            Spacer(minLength: 0)
-            ShButton(icon: .search, variant: .ghost, size: .icon) { session.menu.openSearch() }
-                .accessibilityLabel(V4.tasks("nav.search"))
-                .accessibilityIdentifier("home.search")
-            ShButton(icon: .settings, variant: .ghost, size: .icon) { session.menu.open(route: .settings) }
-                .accessibilityLabel(V4.tasks("nav.settings"))
-                .accessibilityIdentifier("home.settings")
-        }
-        .frame(height: HomeMetrics.topBarHeight)
-        .padding(.leading, HomeMetrics.contentInset).padding(.trailing, 8)
-    }
+    private var header: some View { TabHeader(session: session, tab: .home) }
 
     // MARK: Needs you
 

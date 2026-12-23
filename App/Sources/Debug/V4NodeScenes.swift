@@ -18,8 +18,8 @@ import SwiftUI
 /// | `pair-notyet` | `-HiFixture tasks-unpaired`（电脑还没有接受这台手机） |
 /// | `bg-drawer` / `bg-drawer-off` | `-HiFixture agents-3`（后者：系统的后台 App 刷新已关闭） |
 /// | `hub-drawer` / `hub-drawer-invalid` | `-HiFixture agents-3` |
-/// | `settings-network` | `-HiFixture storage-1_2gb`（Settings 的 Network 组，节点已开） |
-/// | `settings-network-off` | `-HiFixture storage-1_2gb`（节点没开：只多一行开关） |
+/// | `settings-network` | `-HiFixture storage-1_2gb` (This phone on the ANet tab: the network rows that left Settings, node on) |
+/// | `settings-network-off` | `-HiFixture storage-1_2gb` (the same with the node off: only its switch) |
 /// | `tasks-inbound` | `-HiFixture tasks-mixed`（一条来自电脑的任务在运行，一条已完成） |
 /// | `approval-new-sender` | `-HiFixture approvals-history`（"New sender" 审批） |
 /// | `harness-selftest` | 无夹具 |
@@ -43,9 +43,9 @@ enum V4NodeScenes {
         scene("bg-drawer-off", .agents, phone: .background, paired: true) { _ in attach(.ready, backgroundRefresh: false) }
         scene("hub-drawer", .agents, phone: .hub, paired: true) { _ in attach(.ready) }
         scene("hub-drawer-invalid", .agents, phone: .hub, paired: true) { _ in attach(.ready) }
-        scene("settings-network", .settings, paired: true) { _ in attach(.ready) }
+        scene("settings-network", .agents, phone: .overview, paired: true) { _ in attach(.ready) }
         scene("settings-agents", .settings, paired: true) { _ in attach(.ready) }
-        scene("settings-network-off", .settings, paired: false) { _ in NodeModel.shared.detach(); NodeModel.shared.enabled = false }
+        scene("settings-network-off", .agents, phone: .overview, paired: false) { _ in NodeModel.shared.detach(); NodeModel.shared.enabled = false }
         scene("tasks-inbound", .tasks, paired: true) { s in
             attach(.ready)
             let now = s.now

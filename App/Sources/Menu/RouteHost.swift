@@ -2,18 +2,14 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// The screen of each pushed route (ia-spec 3.1). Lane ia-h2 replaces the bodies of `.task`, `.fullConversation`, `.requests`,
-/// `.allTasks` and `.newTask` with its screens; until then they are today's drawer bodies and pages inside a pushed container.
+/// The screen of each pushed route (ia-spec 3.1). The task routes (`.task`, `.fullConversation`, `.requests`, `.allTasks`,
+/// `.newTask`) are the screens of `TaskRouteScreen`, which draw their own header (`PushedHeader`); the others draw the Back bar
+/// (`PushedScreen`, `PageScaffold`). Every pushed screen reads the title below it from `hiBackTitle`.
 struct RouteHost: View {
     let session: NoteSession
     let route: Route
     /// The tab whose path holds the route (the Back title is read from it).
     let tab: HiTab
-
-    /// Whether `.newTask(computer:)` renders a screen with that computer fixed. False while it hands over to the Home composer
-    /// (`NewTaskHandover`, which cannot fix a computer), so the computer screen does not offer *New task on {name}* (ia-spec 0.2).
-    /// Integration: map `.newTask` to lane ia-h2's `TaskRouteScreen` (`NewTaskScreen`) and set this to true.
-    static let newTaskFixesComputer = false
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -35,14 +31,11 @@ struct RouteHost: View {
 
     @ViewBuilder private var screen: some View {
         switch route {
-        case .task(let id): PushedScreen(session: session) { TaskBody(session: session, id: id) }
-        case .fullConversation(let ref): PushedScreen(session: session) { InboxTranscriptDrawer(session: session, ref: ref) }
-        case .requests: ApprovalsPage(session: session)
-        case .allTasks: TasksPage(session: session)
+        case .task, .fullConversation, .requests, .allTasks, .newTask: TaskRouteScreen(session: session, route: route)
         case .computer(let id): ComputerScreen(session: session, id: id)
         case .thisPhone: ThisPhoneScreen(session: session)
-        case .newTask(let computer): NewTaskHandover(session: session, computer: computer)
-        case .settings, .settingsPage: AppSettingsPage(session: session)
+        case .settings: AppSettingsPage(session: session, pushes: true)
+        case .settingsPage(let id): AppSettingsPage(session: session, page: SettingsSection(page: id), pushes: true)
         case .search(let q): PushedScreen(session: session) { SearchDrawer(session: session, initialQuery: q) }
         case .licences: PushedScreen(session: session) { LicencesDrawer() }
         }
@@ -53,31 +46,28 @@ struct RouteHost: View {
         let p = session.menu.path(for: tab)
         guard let i = p.lastIndex(of: route) else { return V4.shell("nav.back") }
         if i == 0 { return V4.shell(tab.titleKey) }
-        return RouteTitle.title(p[i - 1]) ?? V4.shell("nav.back")
+        let below = p[i - 1]
+        if case .task(let id) = below { return TaskTitle.of(id, session: session) ?? V4.shell("nav.back") }
+        return RouteTitle.title(below) ?? V4.shell("nav.back")
     }
 }
 
 /// Titles of pushed screens for the Back of the screen above them.
 enum RouteTitle {
-    /// Nil for a screen whose title is its content (a task, a conversation): its Back says "Back".
+    /// Nil for a screen whose title is its content (a conversation, a new task): its Back says "Back". A task's title is read by
+    /// `RouteHost` (`TaskTitle`), which knows the session.
     static func title(_ r: Route) -> String? {
         switch r {
-        case .requests: catalogTitle("requests.title", else: V4.menu("approvals"))
-        case .allTasks: catalogTitle("tasks.title", else: V4.menu("tasks"))
-        case .settings, .settingsPage: V4.menu("settings")
+        case .requests: V4.tasks("requests.title")
+        case .allTasks: V4.tasks("tasks.title")
+        case .settings: V4.menu("settings")
+        case .settingsPage(let id): SettingsSection(page: id).map { V4.pages($0.titleKey) } ?? V4.menu("settings")
         case .computer(let id): ANetDirectory.shared.computer(id)?.name
         case .thisPhone: V4.shell("anet.thisPhone")
         case .search: V4.shell("nav.search")
         case .licences: V4.pages("about.licences")
         case .task, .fullConversation, .newTask: nil
         }
-    }
-
-    /// The title lane ia-h2's All requests and All tasks screens show (`Tasks.xcstrings`), so that the Back above them reads the same;
-    /// today's page title while that key is not in the catalog (`V4.text` returns the key itself).
-    private static func catalogTitle(_ key: String, else fallback: String) -> String {
-        let t = V4.tasks(key)
-        return t == key ? fallback : t
     }
 
     /// A stable name of the route for UI tests.
@@ -95,36 +85,5 @@ enum RouteTitle {
         case .search: "search"
         case .licences: "licences"
         }
-    }
-}
-
-/// Today's drawer body of each kind of task, pushed (lane ia-h2 replaces it with `TaskScreen`).
-private struct TaskBody: View {
-    let session: NoteSession
-    let id: String
-
-    var body: some View {
-        if id.hasPrefix("loc_") { LocalRunDrawer(session: session, runID: id) }
-        else if InboxRefs.isInbox(session: id) { InboxSessionDrawer(session: session, ref: id) }
-        else if InboxRefs.isInbox(task: id) { InboxTaskDrawer(session: session, taskID: id) }
-        else { TaskDrawer(session: session, taskID: id) }
-    }
-}
-
-/// A new task until lane ia-h2's screen exists (`NewTaskScreen`): the push hands over to the Home composer at once, with the keyboard
-/// up. It cannot fix a computer, so nothing pushes `.newTask` with one (`RouteHost.newTaskFixesComputer`); `computer` is not read.
-private struct NewTaskHandover: View {
-    let session: NoteSession
-    let computer: String?
-
-    var body: some View {
-        Color.sh.background
-            .task {
-                let menu = session.menu
-                menu.back()
-                menu.openNow(.home)
-                try? await Task.sleep(for: .milliseconds(450))
-                session.requestFocus()
-            }
     }
 }

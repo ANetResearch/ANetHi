@@ -55,9 +55,8 @@ final class ANetDirectory {
         return now.timeIntervalSince(last) >= reloadInterval
     }
 
-    /// Whether a paired Inbox takes new tasks from the phone (contract 1.3 `start`). False until lane ia-h2's `TaskLink.canStart(_:)`
-    /// is merged; the integration returns `TaskLink.canStart(aid)` here.
-    static func inboxTakesTasks(_ aid: String) -> Bool { false }
+    /// Whether a paired Inbox takes new tasks from the phone (contract 1.3 `start`, ia-spec 0.2).
+    static func inboxTakesTasks(_ aid: String) -> Bool { TaskLink.canStart(aid) }
 
     /// The entries of the three sources as the app holds them now.
     static func entries(session: NoteSession, agents: [PageAgentsModel.Agent]) -> [ComputerEntry] {

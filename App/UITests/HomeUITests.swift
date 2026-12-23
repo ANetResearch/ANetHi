@@ -2,8 +2,7 @@ import XCTest
 
 /// Lane ia-h2 (ia-spec 3.2, 3.3): on Home an approval is answered in its card without leaving Home; a task opens; its Full
 /// conversation opens and Back returns to the task, then to Home. Scene `home-tasks` over a fake Inbox.
-/// Run: `KB_ONLY=HomeUITests scripts/mac.sh test ui`. The task screen is pushed once the tab navigation (lane ia-h1) routes
-/// `openTask` to `Route.task`; before that a task opens today's drawer and the second test is skipped.
+/// Run: `KB_ONLY=HomeUITests scripts/mac.sh test ui`. A task row pushes the task screen (`Route.task`), which hides the tab bar.
 @MainActor
 final class HomeUITests: XCTestCase {
     var app: XCUIApplication!
@@ -34,15 +33,14 @@ final class HomeUITests: XCTestCase {
         XCTAssertTrue(element("home.list").exists, "Home stays")
     }
 
-    func testATaskOpensAndItsFullConversationReturns() throws {
+    func testATaskOpensAndItsFullConversationReturns() {
         launch()
         let rows = app.descendants(matching: .any).matching(NSPredicate(format: "identifier BEGINSWITH 'task.row.inbs_'"))
         XCTAssertTrue(rows.firstMatch.waitForExistence(timeout: 20), "a session row on Home")
         rows.firstMatch.tap()
         let screen = element("task.screen")
-        guard screen.waitForExistence(timeout: 8) else {
-            throw XCTSkip("openTask still presents a drawer: the task screen is pushed with the tab navigation (lane ia-h1)")
-        }
+        XCTAssertTrue(screen.waitForExistence(timeout: 8), "a task row pushes the task screen")
+        XCTAssertFalse(app.buttons["tab.home"].exists, "the tab bar is hidden on the task screen (integrator decision 1)")
         let full = element("task.fullConversation")
         XCTAssertTrue(full.waitForExistence(timeout: 10), "Full conversation at the end of the task")
         full.tap()

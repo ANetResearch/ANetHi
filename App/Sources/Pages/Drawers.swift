@@ -134,7 +134,7 @@ struct SearchDrawer: View {
         }
     }
 
-    /// Ask instead：关 Search → 回首页 → 当作 Ask 发出（`.ask` 路由由 HomeStage 消费）。
+    /// Ask instead：关 Search → 回首页 → 当作 Ask 发出（`.ask` 路由由 HomeList 消费）。
     private func ask(_ q: String) {
         let menu = session.menu
         menu.dismissDrawer {

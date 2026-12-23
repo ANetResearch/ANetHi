@@ -15,7 +15,7 @@ import HiCore
 /// | `inbox-pair` | the Pair drawer at the Inbox confirm step |
 /// | `local-pair` / `local-pair-old` / `local-pair-notjoined` / `local-pair-hint` | ANet Local's pairing code: the confirm step with the computer's Inbox, without it, the result when the Inbox did not join, and the invite step that follows "Pair the Inbox" |
 /// | `bg-drawer-inbox` | the Background drawer with an Inbox paired: reminders come from the app (silent wakes only) |
-/// | `settings-computers` / `settings-computers-confirm` | Settings: the paired Inbox and the paired ANet Local computer that brought it; the second opens the computer's removal confirmation (add `-HiScrollTo settings-inbox`) |
+/// | `settings-computers` / `settings-computers-confirm` | This phone: the paired Inbox and the paired ANet Local computer that brought it; the second opens the computer's removal confirmation |
 /// | `inbox-sessions` | contract 1.2: the Tasks page with Claude Code sessions, one row each (waiting for you, working) |
 /// | `inbox-session` | a session's turns: the owner's prompts, a background task's notification, steps, results, the request that waits |
 /// | `inbox-session-resume` | an ended session the Inbox lets this phone continue: "Continue on ink-mac" |
@@ -66,7 +66,8 @@ enum InboxScenes {
                 V4NodeScenes.ensureFakeNode()
                 guard let hub = s.hub, let c = await seed(vault: s.store.vault, hub: hub) else { return }
                 LocalComputers.shared = LocalPairScenes.computers(inbox: c)
-                s.menu.destination = .settings
+                s.menu.destination = .agents
+                s.menu.openThisPhone()
                 s.refreshToday()
             }
         }

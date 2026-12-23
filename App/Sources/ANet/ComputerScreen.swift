@@ -13,8 +13,8 @@ nonisolated struct ComputerTaskItem: Identifiable, Hashable, Sendable {
 
 /// The computer screen (ia-spec 3.6), pushed from the ANet tab: its state, *New task on {name}*, its tasks, *Approvals for its agent*
 /// (hub agents only) and *Remove {name}* with one confirmation. Removing forgets every source of the row: the hub peer, the Inbox and
-/// the ANet Local pairing. The computer's tasks stay on the computer. *New task on {name}* shows only when a screen with the computer
-/// fixed renders `Route.newTask` (`RouteHost.newTaskFixesComputer`) and a source of the row takes a task (`ComputerRow.taskTarget`).
+/// the ANet Local pairing. The computer's tasks stay on the computer. *New task on {name}* shows only when a source of the row takes
+/// a task (`ComputerRow.taskTarget`); it pushes `Route.newTask` with that computer fixed (`NewTaskScreen`).
 /// An id that no longer names a row (a removed computer, an old link) shows a neutral empty state.
 struct ComputerScreen: View {
     let session: NoteSession
@@ -50,7 +50,7 @@ struct ComputerScreen: View {
         ScrollView {
             VStack(alignment: .leading, spacing: 32) {
                 header(r)
-                if RouteHost.newTaskFixesComputer, let target = r.taskTarget {
+                if let target = r.taskTarget {
                     ShButton(V4.shell("anet.computer.newTask", r.name), icon: .plus, variant: .outline, fill: true) {
                         session.menu.push(.newTask(computer: target))
                     }
