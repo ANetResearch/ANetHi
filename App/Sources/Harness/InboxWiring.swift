@@ -1,6 +1,7 @@
 import Foundation
 import HiCore
 import OSLog
+import UIKit
 import UserNotifications
 
 private nonisolated let inboxLog = Logger(subsystem: "chat.anet.hi", category: "inbox")
@@ -50,6 +51,20 @@ enum InboxWiring {
         InboxNotifier.registerCategories()
         hub.reload()
         pushFollows(c, push: PushCenter.shared)
+    }
+
+    /// Contract 1.3: the center starts from the app's state, since the scene phase reaches it only on changes (`onChange` does not
+    /// fire for the first phase). A cold launch that is about to come on screen still reports `.background` for a moment, so a
+    /// background state is looked at again after a beat; a launch into the background stays not visible.
+    static func followAppState() {
+        guard let c = center else { return }
+        let inFront = UIApplication.shared.applicationState != .background
+        c.setForeground(inFront)
+        guard !inFront else { return }
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(800))
+            if UIApplication.shared.applicationState != .background { InboxWiring.center?.setForeground(true) }
+        }
     }
 
     /// The push registration follows the Inboxes (4.4, owner decision 2026-12-12): silent wakes only while one is paired. Checked once

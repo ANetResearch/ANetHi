@@ -38,6 +38,8 @@ final class HarnessLifecycle {
 
     /// First scene: `onChange` does not fire for the initial phase, so `.task` reports the launch.
     func appLaunched() {
+        // ANet Inbox contract 1.3: the first scene is on screen now, whatever the app's state said when the center was attached.
+        InboxWiring.followAppState()
         guard !launched else { return }
         launched = true
         guard HarnessHost.shared.settings.enabled, let h = ensureHost() else { return }
@@ -58,6 +60,8 @@ final class HarnessLifecycle {
         case .background: PlaceTracker.shared.raise(.sceneBackground(continuedTaskActive: continued.isActive))
         default: break
         }
+        // ANet Inbox contract 1.3: presence and the waiting reads of the task on screen follow the foreground.
+        if p == .active { InboxWiring.center?.setForeground(true) } else if p == .background { InboxWiring.center?.setForeground(false) }
         LocalAgent.shared.scenePhaseChanged(active: p == .active)         // 本机 agent 不依赖 harness.enabled
         guard launched, let h = ensureHost() else { return }
         switch p {

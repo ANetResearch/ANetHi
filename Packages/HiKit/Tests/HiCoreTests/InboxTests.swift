@@ -29,12 +29,12 @@ import Testing
         #expect(!p.isExpired(now: Date(timeIntervalSince1970: 1796803600)))
     }
 
-    @Test func helloDeclaresContract12AndTheFeatures() throws {
+    @Test func helloDeclaresContract13AndTheFeatures() throws {
         let q = InboxQuery.hello(name: "iPhone")
         let o = try #require(try JSONSerialization.jsonObject(with: JSONEncoder().encode(q)) as? [String: Any])
-        #expect(o["op"] as? String == "hello" && o["contract"] as? String == "1.2" && o["name"] as? String == "iPhone")
+        #expect(o["op"] as? String == "hello" && o["contract"] as? String == "1.3" && o["name"] as? String == "iPhone")
         let f = Set(o["features"] as? [String] ?? [])
-        #expect(f == ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume"])
+        #expect(f == ["ask", "result", "status", "task", "question", "multi", "pull", "session", "transcript", "resume", "live", "presence", "subtasks", "start"])
         #expect(o["id"] == nil && o["since"] == nil && o["session"] == nil && o["before"] == nil)       // nothing the operation does not take
     }
 

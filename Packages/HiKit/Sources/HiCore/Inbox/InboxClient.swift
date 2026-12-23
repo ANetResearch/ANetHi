@@ -3,8 +3,10 @@ import Foundation
 // `InboxANetClient`: the phone as a pull device of one or more ANet Inboxes (design 6.2, phase 4 item 4.1). It is never called: on every
 // wake it fetches what each Inbox queued for it (`inbox.query/1` op `sync`), applies it to the Vault, and answers with `message.send/1`
 // (answers with `via`, the owner's texts to a task, a task's cancellation). Pairing is the Inbox's own (`anet-inbox:1;…` text and
-// `inbox.pair/1` with the HMAC proof); `hello` declares contract 1.2 and the features. A transport failure is never shown as applied.
-// Sessions, turns, transcripts and resume (contract 1.2) are in `InboxSessionClient.swift`.
+// `inbox.pair/1` with the HMAC proof); `hello` declares contract 1.3 and the features. A transport failure is never shown as applied.
+// Sessions, turns, transcripts and resume (contract 1.2) are in `InboxSessionClient.swift`; following a task on screen with waiting
+// reads, and presence (contract 1.3), in `InboxLive.swift`; projects, starting work on a computer and the device group in
+// `InboxStart.swift`.
 
 /// How the client reaches an Inbox: capability calls through this phone's ANet node (`NodeInboxTransport`), or a fake in tests.
 public protocol InboxTransport: Sendable {
@@ -117,9 +119,15 @@ public actor InboxANetClient {
     var watched: String?
     /// The watched session was working at the last poll: one more page is fetched when its turn ends, so its last reply is not missed.
     var watchedWasWorking = false
+    /// Contract 1.3: the session followed with waiting reads, the app's visibility, presence and the waiting reads in flight.
+    var live = InboxLiveState()
+    /// This phone's AID once asked (the device group marks this phone).
+    var me: String?
 
     /// The phone's own refusal while Lock Hi is on (not an Inbox code; nothing is sent).
     public static let locked = "locked"
+    /// Whether Lock Hi is on (`HiLock`: capture only, no instruction leaves the phone). Tests replace it (`setLockCheck`).
+    var lockCheck: @Sendable () -> Bool = { HiLock.isOn }
 
     /// Per call (seconds): the longest a single call may wait for its answer.
     public static let callBudget: TimeInterval = 20
@@ -180,7 +188,9 @@ public actor InboxANetClient {
             let reply = try await call(text.aid, InboxWire.capPair, args, deadline: now().addingTimeInterval(Self.pairBudget), background: false, as: InboxPairReply.self)
             guard reply.ok else { throw PairError.refused("not_ok") }
             let name = InboxMapping.nonEmpty(reply.inbox.name) ?? InboxMapping.nonEmpty(text.name) ?? "ANet Inbox"
-            let peer = InboxPeer(aid: text.aid, name: name, info: reply.inbox, cursor: store.peer(text.aid)?.cursor ?? 0, pairedAt: now())
+            // The pairing entry declared this phone's contract and features (`InboxPairArgs.phone`).
+            let peer = InboxPeer(aid: text.aid, name: name, info: reply.inbox, cursor: store.peer(text.aid)?.cursor ?? 0, pairedAt: now(),
+                                 declared: InboxWire.declaration)
             try store.put(peer)
             _ = try? await hello(text.aid)
             await seed(text.aid)
@@ -227,13 +237,38 @@ public actor InboxANetClient {
         }
     }
 
-    /// Declares contract 1.2, the features and the name (op `hello`); records what the Inbox says about itself.
+    /// Declares contract 1.3, the features and the name (op `hello`); records what the Inbox says about itself and that it took this
+    /// declaration. `deadline`: the caller's own (a sync's), when it is nearer than the call budget. A new declaration taken changes
+    /// the features in effect, so the UI is told.
     @discardableResult
-    public func hello(_ aid: String) async throws -> InboxInfo {
-        let reply = try await call(aid, InboxWire.capQuery, InboxQuery.hello(name: deviceName()), deadline: now().addingTimeInterval(Self.callBudget), background: false,
+    public func hello(_ aid: String, background: Bool = false, deadline: Date? = nil) async throws -> InboxInfo {
+        let end = min(deadline ?? .distantFuture, now().addingTimeInterval(Self.callBudget))
+        let reply = try await call(aid, InboxWire.capQuery, InboxQuery.hello(name: deviceName()), deadline: end, background: background,
                                    as: InboxHelloReply.self)
-        if var p = store.peer(aid) { p.info = reply.inbox; p.lastError = nil; try? store.put(p) }
+        let before = store.peer(aid)
+        if var p = before { p.info = reply.inbox; p.lastError = nil; p.declared = InboxWire.declaration; try? store.put(p) }
+        if let before, before.declared != InboxWire.declaration || before.info != reply.inbox { changed([now()]) }
         return reply.inbox
+    }
+
+    /// An Inbox that has not taken this phone's current declaration (paired before an update of the app) is told it with `hello`, so
+    /// that the features of the new contract come into effect there. A refusal is recorded and not repeated for this declaration; a
+    /// call without an answer is tried again at the next sync.
+    func redeclareIfNeeded(_ aid: String, background: Bool, deadline: Date? = nil) async {
+        guard let p = store.peer(aid), p.declared != InboxWire.declaration, p.declared != "refused " + InboxWire.declaration else { return }
+        do {
+            try await hello(aid, background: background, deadline: deadline)
+        } catch InboxCallError.refused(_) {
+            if var q = store.peer(aid) { q.declared = "refused " + InboxWire.declaration; try? store.put(q) }
+            changed([now()])
+        } catch {}
+    }
+
+    /// This phone's AID (asked of the transport once).
+    func selfAID() async -> String? {
+        if let me { return me }
+        me = try? await transport.ownAID()
+        return me
     }
 
     /// Forgets an Inbox on this phone, with its tasks, requests and conversations. The Inbox keeps the phone in its group until the owner
@@ -274,7 +309,11 @@ public actor InboxANetClient {
         guard !peers.isEmpty else { return rep }
         var days: Set<Date> = []
         for p0 in peers {
-            var p = p0
+            if p0.declared != InboxWire.declaration, deadline.timeIntervalSince(now()) >= 8 {
+                // Within the sync's own deadline: a background wake must not outlast its time.
+                await redeclareIfNeeded(p0.aid, background: background, deadline: deadline.addingTimeInterval(-1))
+            }
+            var p = store.peer(p0.aid) ?? p0
             var rounds = 0
             while rounds < 8 {
                 let left = deadline.timeIntervalSince(now())
@@ -375,8 +414,26 @@ public actor InboxANetClient {
             break
         }
         noteSession(m, inbox: inbox)
+        noteSubtask(m, inbox: inbox)
         try? store.markSeen(inbox: inbox, id: m.id, at: now())
         return posted
+    }
+
+    /// Contract 1.3 (feature `subtasks`): the subtask fields of a message's task object are kept for its task (the parent, the global
+    /// reference of its session, the parent's title), so that the task is shown inside its parent and its requests with both titles.
+    func noteSubtask(_ m: InboxMessage, inbox: String) {
+        guard let t = m.task, t.isSubtask || InboxMapping.nonEmpty(t.ref) != nil, let tid = m.replyTo else { return }
+        switch m.kind {
+        case InboxKind.close, InboxKind.answer, InboxKind.read: return
+        default: break
+        }
+        let ref = InboxRefs.task(InboxIDs.key(inbox), tid)
+        var meta = store.taskMeta(ref) ?? InboxTaskMeta()
+        let before = meta
+        if let v = InboxMapping.nonEmpty(t.parent) { meta.parent = v }
+        if let v = InboxMapping.nonEmpty(t.ref) { meta.ref = v }
+        if let v = InboxMapping.nonEmpty(t.parentTitle) { meta.parentTitle = v }
+        if meta != before { try? store.put(meta, taskRef: ref, at: now()) }
     }
 
     private func shouldNotify() async -> Bool { notifier != nil ? await notifyPolicy().notify : false }

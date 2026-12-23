@@ -9,7 +9,8 @@ import Testing
 
 @Suite struct InboxSessionWireTests {
     @Test func theContractInEffectIsTheLowerOfTheTwo() {
-        #expect(InboxWire.effectiveContract("1.1") == "1.1" && InboxWire.effectiveContract("1.3") == "1.2" && InboxWire.effectiveContract(nil) == nil)
+        #expect(InboxWire.effectiveContract("1.1") == "1.1" && InboxWire.effectiveContract("1.2") == "1.2" && InboxWire.effectiveContract("1.4") == "1.3")
+        #expect(InboxWire.effectiveContract(nil) == nil)
         #expect(InboxWire.compare("1.10", "1.2") == 1 && InboxWire.compare("1.2", "1.2.0") == 0 && InboxWire.compare("1.1.9", "1.2") == -1)
         #expect(InboxWire.servesSessions(nil))                                                   // not reported yet: asked
         #expect(InboxWire.servesSessions(InboxInfo(aid: "a", name: "n", contract: "1.2")))

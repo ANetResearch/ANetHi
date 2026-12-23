@@ -241,7 +241,10 @@ nonisolated final class HarnessHost: @unchecked Sendable {
             attachModel(parts: parts, runtime: rt)
             joinDefaultHubIfNeeded(parts: parts)       // first launch: node on by default, join the default hub in the background
         }
-        if let client = inboxClient { InboxWiring.attach(client: client, hub: hub) }
+        if let client = inboxClient {
+            InboxWiring.attach(client: client, hub: hub)
+            InboxWiring.followAppState()          // contract 1.3: the center starts from the app's state (`appLaunched` looks again)
+        }
         Task { await mirror.attach(hub) }
     }
 
