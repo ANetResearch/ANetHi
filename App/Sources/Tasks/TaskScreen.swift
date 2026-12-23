@@ -72,6 +72,8 @@ struct TaskScreen: View {
         // Following the task on screen (waiting reads, presence focus) is decided by the root from the screen on top (`V4Root.liveFocus`).
         .onAppear { markOpened() }
         .onChange(of: row?.state) { _, _ in markOpened() }
+        // Returning to the task (a screen above it closed) or to its tab (the tabs stay mounted) is opening it again.
+        .onChange(of: session.menu.path) { _, _ in markOpened() }
         .accessibilityIdentifier("task.screen")
     }
 
@@ -87,8 +89,11 @@ struct TaskScreen: View {
     }
 
     /// Opening the task is the one interaction that clears unread (U3); a task that ends while it is on screen does not become unread (U1).
+    /// On screen means the top screen of the selected tab: the tabs stay mounted, so this screen lives on under another tab or under a
+    /// screen pushed above it, and a change there is not seen by the owner.
     private func markOpened() {
         guard phase == .active else { return }
+        guard session.menu.path.last == .task(routeID) else { return }
         TaskMarks.shared.opened(taskID, at: session.now)
     }
 

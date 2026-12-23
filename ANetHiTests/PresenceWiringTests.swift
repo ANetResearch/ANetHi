@@ -535,6 +535,9 @@ private typealias Prog = AgentPresenceAttributes.ContentState.Progress
         #expect(a.stageRun?.id == first); #expect(a.stageRun?.task == "First task")
         #expect(!a.focus(runID: "run_unknown"), "an unknown run stays on Home")
         #expect(a.stageRun?.id == first)
+        // A link opens the run's task screen: the harness id names the local id of its task row.
+        #expect(a.taskID(ofRun: a.run(second)!.runID!.raw) == second)
+        #expect(a.taskID(ofRun: "run_unknown") == nil)
     }
 
     @Test func aLinkThatArrivesBeforeTheJournalIsReadWaitsForIt() async {

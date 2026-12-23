@@ -143,6 +143,9 @@ final class LocalAgent {
     var stageRun: StageRun? { runs.first(where: \.onStage)?.stage }
 
     func run(_ id: String) -> Run? { runs.first { $0.id == id } }
+    /// The local id (the task's id, `HiTaskRow.id`) of the run a link names by its harness id (`hi://run/<runID>`); nil for a run this
+    /// phone does not know.
+    func taskID(ofRun raw: String) -> String? { runs.first { $0.runID?.raw == raw }?.id }
 
     /// 等用户回答的那次运行（`NoteSession.send` 把下一条文字当作回答）。
     var asking: Run? { runs.first { if case .asking = $0.phase { true } else { false } } }

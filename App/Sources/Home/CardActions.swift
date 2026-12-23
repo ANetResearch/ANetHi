@@ -35,8 +35,8 @@ enum CardActions {
             session.router.preset(ModeChoice(mode: .chat, place: nil), for: session.contextInput())
             session.requestFocus()
         case .run(let id):
-            if let raw = LocalAgent.shared.run(id)?.runID?.raw, LocalAgent.shared.focus(runID: raw) { return }
-            session.menu.open(.tasks)
+            // Home no longer shows the Stage: a run this phone knows opens its task screen (ia-spec 3.3).
+            if LocalAgent.shared.run(id) != nil { session.menu.openTask(id) } else { session.menu.open(.tasks) }
         }
     }
 

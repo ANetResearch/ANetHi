@@ -123,6 +123,8 @@ public actor FakeInbox: InboxTransport {
     private var counter = 0
     /// Calls that will fail without an answer (`timedOut`), to test that nothing is shown as applied.
     private var dropping = 0
+    /// Refusals the next `hello` queries meet, in order (tests of a declaration that is refused, or that fails in the node).
+    private var helloRefusals: [String] = []
     /// A waiting read the phone gave up ends as the node's transport ends it: `timedOut` (tests of cancellation).
     private var timesOutOnCancel = false
     /// The deadline of every call, in the order of `calls`.
@@ -147,6 +149,7 @@ public actor FakeInbox: InboxTransport {
     public func setNow(_ t: Int64) { clock = t }
     public func advance(_ s: Int64) { clock += s }
     public func drop(next n: Int) { dropping = n }
+    public func refuseHello(_ codes: [String]) { helloRefusals = codes }
     public func setTimesOutOnCancel(_ on: Bool) { timesOutOnCancel = on }
     public var phonePaired: Bool { devices[phoneAID] != nil }
     public func queued(for device: String) -> Int { queue.filter { $0.device == device }.count }
@@ -603,6 +606,7 @@ public actor FakeInbox: InboxTransport {
         }
         switch q.op {
         case "hello":
+            if !helloRefusals.isEmpty { throw InboxCallError.refused(helloRefusals.removeFirst()) }
             if let f = q.features { devices[phoneAID]?.features = f }
             if let c = q.contract { devices[phoneAID]?.contract = c }
             if let n = q.name { devices[phoneAID]?.name = n }

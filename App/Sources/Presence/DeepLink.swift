@@ -138,11 +138,16 @@ enum PendingRoute {
 }
 
 extension AppModel {
-    /// Home with the run's card on the Stage. A run this phone does not know (another device's, or old) still lands on Home.
+    /// The run's task screen on Home (ia-spec 3.9: a request of a run of Hi opens its task). A run this phone does not know (another
+    /// device's, old, or not yet read back from the log at a cold start) lands on Home; the focus is kept for when the log is read.
     func openRun(_ raw: String) {
         showMemory = false; showActivity = false
-        LocalAgent.shared.focus(runID: raw)
-        pendingShellRoute = .go(.home)
+        if let id = LocalAgent.shared.taskID(ofRun: raw) {
+            pendingShellRoute = .open(.task(id))
+        } else {
+            LocalAgent.shared.focus(runID: raw)
+            pendingShellRoute = .go(.home)
+        }
     }
 
     func open(_ link: AppDeepLink) {

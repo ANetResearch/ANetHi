@@ -593,6 +593,33 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         #expect(rig.center.transcriptState(ref)?.cursor == InboxCursor(epoch: "eaaaaaaaa", rev: 71))
     }
 
+    @Test func aFailureOfTheNodeLeavesTheDeclarationToBeToldAgain() async throws {
+        let rig = try await rig13()
+        let aid = rig.inbox.aid
+        var p = try #require(rig.store.peer(aid))
+        p.declared = nil
+        try rig.store.put(p)
+        rig.center.reload()
+        // The node fails the call once (no answer in time): nothing is recorded, and the next sync declares again.
+        await rig.inbox.refuseHello(["no_answer"])
+        let hellos = await queries(rig, "hello").count
+        await rig.sync()
+        #expect(await queries(rig, "hello").count == hellos + 1 && rig.store.peer(aid)?.declared == nil)
+        #expect(rig.center.features(of: aid).isDisjoint(with: InboxWire.features13))
+        await rig.sync()
+        #expect(await queries(rig, "hello").count == hellos + 2 && rig.store.peer(aid)?.declared == InboxWire.declaration)
+        #expect(rig.center.features(of: aid).isSuperset(of: InboxWire.features13))
+        // A refusal by the Inbox itself stands for this declaration and is not repeated.
+        var q = try #require(rig.store.peer(aid))
+        q.declared = nil
+        try rig.store.put(q)
+        await rig.inbox.refuseHello(["bad_contract"])
+        await rig.sync()
+        #expect(rig.store.peer(aid)?.declared == "refused " + InboxWire.declaration)
+        await rig.sync()
+        #expect(await queries(rig, "hello").count == hellos + 3)
+    }
+
     @Test func aNewDeclarationCountsAtOnceAndKeepsWithinTheSyncDeadline() async throws {
         let rig = try await rig13()
         let aid = rig.inbox.aid

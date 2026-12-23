@@ -251,14 +251,19 @@ public actor InboxANetClient {
         return reply.inbox
     }
 
+    /// The refusals of `hello` that come from the Inbox itself and stand for this declaration: the contract or the limits declared are
+    /// not taken, the phone is not in the owner's group, or the Inbox predates the operation. Any other refusal (the node's own, such as
+    /// `no_answer` or `failed`, or an answer that could not be read) says nothing about the declaration.
+    static let permanentHelloRefusals: Set<String> = ["bad_contract", "bad_limits", InboxReason.notOwner, InboxReason.badOp]
+
     /// An Inbox that has not taken this phone's current declaration (paired before an update of the app) is told it with `hello`, so
-    /// that the features of the new contract come into effect there. A refusal is recorded and not repeated for this declaration; a
-    /// call without an answer is tried again at the next sync.
+    /// that the features of the new contract come into effect there. A refusal by the Inbox is recorded and not repeated for this
+    /// declaration; a call without an answer, or a failure of the node, is tried again at the next sync.
     func redeclareIfNeeded(_ aid: String, background: Bool, deadline: Date? = nil) async {
         guard let p = store.peer(aid), p.declared != InboxWire.declaration, p.declared != "refused " + InboxWire.declaration else { return }
         do {
             try await hello(aid, background: background, deadline: deadline)
-        } catch InboxCallError.refused(_) {
+        } catch InboxCallError.refused(let code) where Self.permanentHelloRefusals.contains(code) {
             if var q = store.peer(aid) { q.declared = "refused " + InboxWire.declaration; try? store.put(q) }
             changed([now()])
         } catch {}

@@ -3,6 +3,7 @@ import XCTest
 /// Lane ia-h3 (ia-spec 3.10): the setup guide of the first launch. `-HiSetupGuide` shows it as on a new installation (debug builds
 /// suppress it for every other `-Hi…` launch). The steps already settled on this simulator (notifications decided) are left out, so the
 /// test walks whatever steps are shown, with the second action of each, and ends with Start.
+@MainActor
 final class SetupGuideUITests: XCTestCase {
     private var app: XCUIApplication!
 
