@@ -12,6 +12,8 @@ nonisolated enum V4Table: String, Sendable {
     case home = "V4Home", menu = "V4Menu", pages = "V4Pages", node = "V4Node"
     /// Note documents: Peek and the full-screen viewer (doc ux-v4/34).
     case docs = "V4Docs"
+    /// The tab navigation (ia-spec 6.11, 6.13) and the task screens, requests and tasks (ia-spec 6.1, 6.12).
+    case shell = "Shell", tasks = "Tasks"
 }
 
 nonisolated enum V4 {
@@ -33,11 +35,15 @@ nonisolated enum V4 {
     static func pages(_ key: String) -> String { text(key, .pages) }
     static func node(_ key: String) -> String { text(key, .node) }
     static func docs(_ key: String) -> String { text(key, .docs) }
+    static func shell(_ key: String) -> String { text(key, .shell) }
+    static func tasks(_ key: String) -> String { text(key, .tasks) }
     static func home(_ key: String, _ args: CVarArg...) -> String { format(key, .home, arguments: args) }
     static func menu(_ key: String, _ args: CVarArg...) -> String { format(key, .menu, arguments: args) }
     static func pages(_ key: String, _ args: CVarArg...) -> String { format(key, .pages, arguments: args) }
     static func node(_ key: String, _ args: CVarArg...) -> String { format(key, .node, arguments: args) }
     static func docs(_ key: String, _ args: CVarArg...) -> String { format(key, .docs, arguments: args) }
+    static func shell(_ key: String, _ args: CVarArg...) -> String { format(key, .shell, arguments: args) }
+    static func tasks(_ key: String, _ args: CVarArg...) -> String { format(key, .tasks, arguments: args) }
 
     /// 一句 `V4Sentence`（key + 参数 / 原文）→ 当前语言的字符串。
     static func render(_ s: V4Sentence) -> String {

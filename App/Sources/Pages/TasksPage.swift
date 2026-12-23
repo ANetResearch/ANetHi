@@ -122,9 +122,9 @@ struct TasksPage: View {
             ShItemGroup(spacing: 8) {
                 ForEach(rows) { item in
                     switch item {
-                    case .anet(let t): TaskRow(task: t) { session.menu.present(.task(t.id)) }
-                    case .local(let r): LocalTaskRow(run: r) { session.menu.present(.task(r.id)) }
-                    case .session(let s): InboxSessionRow(record: s, now: session.now) { session.menu.present(.session(s.id)) }
+                    case .anet(let t): TaskRow(task: t) { session.menu.openTask(t.id) }
+                    case .local(let r): LocalTaskRow(run: r) { session.menu.openTask(r.id) }
+                    case .session(let s): InboxSessionRow(record: s, now: session.now) { session.menu.openTask(s.id) }
                     }
                 }
             }

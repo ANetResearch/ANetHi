@@ -93,7 +93,7 @@ struct AgentsPage: View {
                 PageLabel(V4.pages("local.runs")).padding(.top, 4)
                 ShItemGroup(spacing: 4) {
                     ForEach(recent) { r in
-                        ShItem(variant: .default, size: .xs, action: { session.menu.present(.task(r.id)) }) {
+                        ShItem(variant: .default, size: .xs, action: { session.menu.openTask(r.id) }) {
                             ShItemMedia(.icon(r.v4Icon))
                             ShItemContent { ShItemTitle(r.text) }
                             ShItemActions { ShBadge(V4.pages(r.v4StateKey), variant: r.v4BadgeVariant) }
@@ -107,7 +107,7 @@ struct AgentsPage: View {
 
     /// "This phone" (spec 5.1). Only exists while the node does; with the harness off the page is exactly as before.
     private var thisPhone: some View {
-        ShItem(variant: .outline, size: .sm, action: { session.menu.present(.node) }) {
+        ShItem(variant: .outline, size: .sm, action: { session.menu.openThisPhone() }) {
             ShItemMedia(.icon(.smartphone))
             ShItemContent {
                 ShItemTitle(V4.node("node.title"))
@@ -131,7 +131,7 @@ struct AgentsPage: View {
         ShItemGroup(spacing: 8) {
             ForEach(agents) { a in
                 let level = AgentTrust.level(for: a.name)
-                ShItem(variant: .outline, size: .sm, action: { session.menu.present(.agent(a.name)) }) {
+                ShItem(variant: .outline, size: .sm, action: { session.menu.openComputer(a.name) }) {
                     ShAvatar(size: 32) { Icon(.bot, size: 16).foregroundStyle(Color.sh.mutedForeground) }
                     ShItemContent {
                         ShItemTitle(a.name)

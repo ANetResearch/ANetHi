@@ -251,7 +251,7 @@ struct InboxSessionDrawer: View {
             Text(InboxSessionText.shown(InboxSessionText.refusal(r, computer: InboxSessionText.computer(s)))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
                 .fixedSize(horizontal: false, vertical: true)
         } else if s.transcriptAllowed {
-            ShButton(V4.node("inbox.session.show"), icon: .quote, variant: .outline, size: .sm) { session.menu.drawer = .transcript(ref) }
+            ShButton(V4.node("inbox.session.show"), icon: .quote, variant: .outline, size: .sm) { session.menu.openFullConversation(ref, inPlace: true) }
                 .frame(maxWidth: .infinity, alignment: .leading)
         } else {
             Text(InboxSessionText.shown(V4.node("inbox.session.off", InboxSessionText.computer(s)))).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
@@ -278,8 +278,7 @@ struct InboxSessionDrawer: View {
     }
 
     private func openRequest(_ r: InboxRequest) {
-        if r.isApproval { session.menu.drawer = nil; session.menu.go(.approvals) }
-        else { session.menu.drawer = .question(r.id) }
+        session.menu.openRequest(r.id, isQuestion: !r.isApproval)
     }
 
     // MARK: A turn
@@ -480,7 +479,7 @@ struct InboxTranscriptDrawer: View {
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
             ShDrawerFooter {
-                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.drawer = .session(ref) }
+                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.openTask(ref, inPlace: true) }
             }
         }
         .task(id: "\(InboxWiring.center?.revision ?? 0)") { load() }

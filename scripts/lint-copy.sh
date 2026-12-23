@@ -9,7 +9,7 @@ import json, re, glob, sys, os
 fail = []
 cats = {n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in ("V3Thread", "V3Composer", "V3Strip")}
 EMOJI = re.compile("[\U0001F300-\U0001FAFF\U0001F000-\U0001F2FF☀-➿⌚-⏿⬀-⯿〰〽㊗㊙️]")
-V4NAMES = ("V4Home", "V4Menu", "V4Pages", "V4Node", "V4Docs")
+V4NAMES = ("V4Home", "V4Menu", "V4Pages", "V4Node", "V4Docs", "Shell", "Tasks")      # Shell, Tasks: the tab navigation and the task screens (ia-spec 6.11, 6.12)
 cats.update({n: json.load(open(f"App/Resources/{n}.xcstrings"))["strings"] for n in V4NAMES})
 # 命令式帮助白名单（A9）：这些 V4Home key 本来就是按钮 / 占位符。
 IMPERATIVE = re.compile(r"^(Swipe|Tap|Press|Drag|Long.?press|Hold|Click|Try|Use|Slide|Pull)\b", re.I)
@@ -79,7 +79,9 @@ newdirs = ["Packages/HiDesign/Sources/HiDesign/Conversation", "App/Sources/Shell
            # 文档 31：水彩卡片
            "App/Sources/Cards", "Packages/HiKit/Sources/HiCore/Cards",
            # 文档 34：笔记文档（Markdown / HTML）
-           "App/Sources/Documents", "Packages/HiKit/Sources/HiCore/Documents"]
+           "App/Sources/Documents", "Packages/HiKit/Sources/HiCore/Documents",
+           # ia-spec 7.3: tasks and the ANet tab
+           "App/Sources/Tasks", "App/Sources/ANet", "Packages/HiKit/Sources/HiCore/Tasks"]
 files = [f for d in newdirs for f in glob.glob(d + "/**/*.swift", recursive=True)]
 bans = [(r"Locale\.current\b", "Locale.current (use .hi)"), (r"systemName:|systemImage:|Image\(systemName", "SF Symbol"),
         (r"AppleLanguages", "AppleLanguages write"), (r"NSLocalizedString", "NSLocalizedString")]

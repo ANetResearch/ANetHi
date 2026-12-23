@@ -117,7 +117,7 @@ struct MenuSidebar: View {
         menu.isOpen = false
         Task { @MainActor in
             try? await Task.sleep(for: .milliseconds(reduce ? 0 : 250))
-            menu.present(.search(""))
+            menu.openSearch()
         }
     }
 

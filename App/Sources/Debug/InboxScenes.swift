@@ -58,7 +58,7 @@ enum InboxScenes {
             s.debugPaired = true
             guard let hub = s.hub, await seed(vault: s.store.vault, hub: hub) != nil else { return }
             s.menu.destination = .agents
-            s.menu.drawer = .bg
+            s.menu.openThisPhone(.background, inPlace: true)
         }
         // Phase 4.4: the computer paired through ANet Local, with the Inbox it brought, beside the paired Inboxes.
         for name in ["settings-computers", "settings-computers-confirm"] {
@@ -84,7 +84,7 @@ enum InboxScenes {
             switch drawer {
             case "question": if let q = c.questions.first(where: { ($0.ask?.freeBytes ?? 0) > 0 && $0.ask?.form != InboxAsk.formQuestions }) { s.menu.drawer = .question(q.id) }
             case "form": if let q = c.questions.first(where: { $0.ask?.form == InboxAsk.formQuestions }) { s.menu.drawer = .question(q.id) }
-            case "task": if let t = c.taskRefs().first { s.menu.drawer = .task(t) }
+            case "task": if let t = c.taskRefs().first { s.menu.openTask(t, inPlace: true) }
             case "conversation":
                 // The owner allowed the test run in the app and answered the question: the decisions join the conversation.
                 guard let t = c.taskRefs().first else { break }
@@ -92,7 +92,7 @@ enum InboxScenes {
                     if r.isApproval { _ = await hub.resolve(r.id, .allow, scope: .once, channel: .inApp) }
                     else { _ = await c.answer(r.id, .choose(choice: 0, choices: nil, text: nil, values: nil)) }
                 }
-                s.menu.drawer = .task(t)
+                s.menu.openTask(t, inPlace: true)
             default: break
             }
             s.refreshToday()
@@ -106,9 +106,9 @@ enum InboxScenes {
             guard let hub = s.hub, let seeded = await seedSessions(vault: s.store.vault, hub: hub, transcripts: transcripts) else { return }
             let refs = seeded.1
             switch drawer {
-            case "session": s.menu.drawer = .session(refs.waiting)
-            case "resume": s.menu.drawer = .session(refs.ended)
-            case "transcript": s.menu.drawer = .transcript(refs.waiting)
+            case "session": s.menu.openTask(refs.waiting, inPlace: true)
+            case "resume": s.menu.openTask(refs.ended, inPlace: true)
+            case "transcript": s.menu.openFullConversation(refs.waiting, inPlace: true)
             default: break
             }
             s.refreshToday()

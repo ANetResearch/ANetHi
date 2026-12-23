@@ -107,7 +107,7 @@ enum AgentScenes {
             s.debugPaired = true
             await seedRuns(s, e)
             s.menu.destination = .tasks
-            if let id = s.localAgent.runs.first(where: { $0.phase == .done })?.id { s.menu.drawer = .task(id) }
+            if let id = s.localAgent.runs.first(where: { $0.phase == .done })?.id { s.menu.openTask(id, inPlace: true) }
         }
         DebugScenes.register(name: "agent-live") { s in
             // 真实模型、真实内核（需要构建里有 key）：一段无害的合成文字，等它做完（最多 90 秒）再让截图脚本动手。

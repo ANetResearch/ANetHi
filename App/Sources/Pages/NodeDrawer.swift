@@ -58,7 +58,7 @@ struct NodeDrawer: View {
     }
 
     private var hubRow: some View {
-        ShItem(variant: .outline, size: .xs, action: { session.menu.present(.hub) }) {
+        ShItem(variant: .outline, size: .xs, action: { session.menu.openThisPhone(.hub) }) {
             ShItemContent { ShItemTitle(model.hubHost ?? V4.node("node.state.none")) }
             ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
         }

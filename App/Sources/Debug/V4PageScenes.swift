@@ -38,27 +38,27 @@ enum V4PageScenes {
         page("page-memory-six-months", .memory)
         page("memory-row-menu", .memory)
         page("calendar-drawer", .memory) { $0.menu.drawer = .calendar }
-        page("search-drawer", .memory) { $0.menu.drawer = .search("quote") }
-        page("search-ask-instead", .memory) { $0.menu.drawer = .search("what did Mia decide") }
-        page("search-empty", .memory) { $0.menu.drawer = .search("zzqx") }
+        page("search-drawer", .memory) { $0.menu.openSearch("quote", inPlace: true) }
+        page("search-ask-instead", .memory) { $0.menu.openSearch("what did Mia decide", inPlace: true) }
+        page("search-empty", .memory) { $0.menu.openSearch("zzqx", inPlace: true) }
 
         page("page-insights", .insights)
         page("page-moments", .moments)          // -HiCards fixture (or none: the "No cards yet" empty state)
 
         page("page-tasks", .tasks, paired: true)
         page("page-tasks-unpaired", .tasks, paired: false)
-        page("task-drawer", .tasks, paired: true) { $0.menu.drawer = .task("fx_task_run1") }
+        page("task-drawer", .tasks, paired: true) { $0.menu.openTask("fx_task_run1", inPlace: true) }
 
         page("page-approvals", .approvals, paired: true)
         page("page-approvals-empty", .approvals, paired: true)
 
         page("page-agents", .agents, paired: true)
-        page("agent-drawer-trust", .agents, paired: true) { $0.menu.drawer = .agent("Research") }
-        page("trust-confirm-t2", .agents, paired: true) { $0.menu.drawer = .agent("Aria") }      // 抽屉自己弹确认（`AgentDrawer.normalize`）
-        page("trust-t3-scope", .agents, paired: true) { $0.menu.drawer = .agent("Aria") }        // 抽屉自己进入 T3 范围步骤
+        page("agent-drawer-trust", .agents, paired: true) { $0.menu.openComputer("Research", inPlace: true) }
+        page("trust-confirm-t2", .agents, paired: true) { $0.menu.openComputer("Aria", inPlace: true) }      // 抽屉自己弹确认（`AgentDrawer.normalize`）
+        page("trust-t3-scope", .agents, paired: true) { $0.menu.openComputer("Aria", inPlace: true) }        // 抽屉自己进入 T3 范围步骤
 
         page("page-settings", .settings, paired: false)
-        page("settings-about-licences", .settings, paired: false) { $0.menu.drawer = .licences }
+        page("settings-about-licences", .settings, paired: false) { $0.menu.openLicences(inPlace: true) }
 
         page("pair-drawer", .tasks, paired: false) { $0.menu.drawer = .pair }
         page("pair-error-shake", .tasks, paired: false) { $0.menu.drawer = .pair }

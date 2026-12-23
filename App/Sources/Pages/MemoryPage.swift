@@ -49,7 +49,7 @@ struct MemoryPage: View {
     // MARK: 搜索入口（只读输入组；点按打开 Search Drawer）
 
     private var searchField: some View {
-        ShButton(variant: .outline, size: .lg, fill: true, action: { session.menu.present(.search("")) }) {
+        ShButton(variant: .outline, size: .lg, fill: true, action: { session.menu.openSearch() }) {
             HStack(spacing: 8) {
                 Icon(.search, size: 16).foregroundStyle(Color.sh.mutedForeground)
                 Text(V4.pages("memory.search")).hiType(.callout).foregroundStyle(Color.sh.mutedForeground)

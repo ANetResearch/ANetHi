@@ -330,7 +330,7 @@ struct InboxTaskDrawer: View {
                         VStack(alignment: .leading, spacing: 24) {
                             // A turn of a Claude Code session (contract 1.2): the session shows it with the turns around it.
                             if let s = InboxWiring.center?.session(forTask: taskID) {
-                                ShButton(V4.node("inbox.session.open"), icon: .chevronRight, variant: .outline, size: .sm) { session.menu.drawer = .session(s.id) }
+                                ShButton(V4.node("inbox.session.open"), icon: .chevronRight, variant: .outline, size: .sm) { session.menu.openTask(s.id, inPlace: true) }
                             }
                             if !open.isEmpty { requests }
                             if !t.steps.isEmpty { steps(t) }
@@ -400,8 +400,7 @@ struct InboxTaskDrawer: View {
     }
 
     private func openRequest(_ r: InboxRequest) {
-        if r.isApproval { session.menu.drawer = nil; session.menu.go(.approvals) }
-        else { session.menu.drawer = .question(r.id) }
+        session.menu.openRequest(r.id, isQuestion: !r.isApproval)
     }
 
     private func steps(_ t: TaskRecord) -> some View {

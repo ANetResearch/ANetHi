@@ -39,7 +39,7 @@ struct PageHost: View {
         case .insights: InsightsPage(session: session)
         case .tasks: TasksPage(session: session)
         case .approvals: ApprovalsPage(session: session)
-        case .agents: AgentsPage(session: session)
+        case .agents, .anet: AgentsPage(session: session)      // `anet` (ia-spec 3.1) shows the Agents page until the ANet tab ships
         case .settings: AppSettingsPage(session: session)
         }
     }

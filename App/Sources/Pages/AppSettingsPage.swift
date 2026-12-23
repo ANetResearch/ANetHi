@@ -443,7 +443,7 @@ struct AppSettingsPage: View {
             }
             if node.isAvailable {
                 ShSeparator()
-                ShItem(variant: .default, size: .xs, action: { session.menu.present(.hub) }) {
+                ShItem(variant: .default, size: .xs, action: { session.menu.openThisPhone(.hub) }) {
                     ShItemContent {
                         ShItemTitle(V4.node("node.hub.address"))
                         ShItemDescription(node.hubHost.map { "\($0) · \(node.stateSentence)" } ?? V4.node("node.state.none"), lines: 2)
@@ -457,7 +457,7 @@ struct AppSettingsPage: View {
                 SettingsSwitch(label: V4.node("node.policy.ask"), description: nil,
                                isOn: Binding(get: { node.asksAboutNewSenders }, set: { on in Task { await node.setAsksAboutNewSenders(on) } }))
                 ShSeparator()
-                ShItem(variant: .default, size: .xs, action: { session.menu.present(.bg) }) {
+                ShItem(variant: .default, size: .xs, action: { session.menu.openThisPhone(.background) }) {
                     ShItemContent {
                         ShItemTitle(V4.node("bg.title"))
                         ShItemDescription(node.backgroundLine(now: session.now))
@@ -551,7 +551,7 @@ struct AppSettingsPage: View {
                 ShTableRow([V4.pages("about.answers"), answersName])
             }
             ShSeparator()
-            ShItem(variant: .default, size: .xs, action: { session.menu.present(.licences) }) {
+            ShItem(variant: .default, size: .xs, action: { session.menu.openLicences() }) {
                 ShItemContent { ShItemTitle(V4.pages("about.licences")) }
                 ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
             }

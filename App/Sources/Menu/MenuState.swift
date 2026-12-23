@@ -24,6 +24,8 @@ enum MenuDrawer: Equatable {
     /// A Claude Code session of an ANet Inbox (contract 1.2): its turns (`inbs_…`), and its conversation (the compact transcript).
     case session(String)
     case transcript(String)
+    /// The files a task changed (ia-spec 3.3, *Changed {n} files*): the task's local id. Lane ia-h2 provides its content.
+    case changes(String)
 
     var detents: ShDrawerDetents {
         switch self {
@@ -32,6 +34,7 @@ enum MenuDrawer: Equatable {
         case .pair: .mediumLarge
         case .task, .agent, .licences, .peek, .node, .bg: .mediumLarge
         case .hub: .medium
+        case .changes: .mediumLarge
         }
     }
 }
@@ -105,5 +108,156 @@ final class MenuState {
             try? await Task.sleep(for: .milliseconds(400))
             work()
         }
+    }
+
+    // MARK: Tabs and push paths (ia-spec 3.1)
+    //
+    // Lane ia-h0 adds the state and its operations; lane ia-h1 renders them (`ShTabBar`, one `ShStack` per tab). Until then nothing
+    // reads them on screen: the sidebar pages and the drawers above still show.
+
+    /// The selected tab.
+    var tab: HiTab = .home
+    /// One push path per tab, root first.
+    var homePath: [Route] = []
+    var memoryPath: [Route] = []
+    var anetPath: [Route] = []
+    /// The segment the Memory tab shows.
+    var memorySegment: DestinationAlias.MemorySegment = .notes
+
+    /// The push path of a tab.
+    func path(for t: HiTab) -> [Route] {
+        switch t {
+        case .home: return homePath
+        case .memory: return memoryPath
+        case .anet: return anetPath
+        }
+    }
+
+    func setPath(_ p: [Route], for t: HiTab) {
+        switch t {
+        case .home: homePath = p
+        case .memory: memoryPath = p
+        case .anet: anetPath = p
+        }
+    }
+
+    /// The push path of the selected tab.
+    var path: [Route] {
+        get { path(for: tab) }
+        set { setPath(newValue, for: tab) }
+    }
+
+    /// Selects a tab. Selecting the tab that is already selected returns it to its root.
+    func selectTab(_ t: HiTab) {
+        if t == tab { popToRoot() } else { tab = t }
+    }
+
+    /// Pushes a screen on the selected tab. A screen already on top is not pushed twice.
+    func push(_ r: Route) {
+        var p = path
+        if p.last == r { return }
+        p.append(r)
+        path = p
+    }
+
+    /// Returns to the previous screen of the selected tab.
+    func back() {
+        var p = path
+        guard !p.isEmpty else { return }
+        p.removeLast()
+        path = p
+    }
+
+    /// Returns the selected tab to its root.
+    func popToRoot() {
+        if !path.isEmpty { path = [] }
+    }
+
+    /// Applies an alias of 3.1 (`DestinationAlias.target(for:)`) to the tab state: selects the tab at its root, the Memory segment,
+    /// and pushes the screen. Lane ia-h1 calls it from `open(_:reduceMotion:)`.
+    func apply(_ target: DestinationAlias.Target) {
+        if let t = target.tab {
+            tab = HiTab(t)
+            popToRoot()
+        }
+        if let s = target.segment { memorySegment = s }
+        if let p = target.push { push(Route(p)) }
+    }
+
+    // MARK: Open functions (ia-spec 3.1)
+    //
+    // Every place that opens a task, a request, a computer, This phone, Search or the licences goes through these. In lane ia-h0
+    // they present today's pages and drawers, so nothing changes on screen; lane ia-h1 changes only their bodies to push routes.
+    // `inPlace`: replace the drawer that shows at once (a drawer that leads to another drawer), as those call sites did; otherwise
+    // `present(_:)`, which first closes a drawer that shows.
+
+    /// Opens a destination of the old menu, read as an alias (3.1). `anet` shows the Agents page until the ANet tab ships.
+    func open(_ d: MenuDestination, reduceMotion: Bool = false) {
+        select(d == .anet ? .agents : d, reduceMotion: reduceMotion)
+    }
+
+    /// Opens a route. Until the tab navigation ships, each route opens today's page or drawer.
+    func open(route r: Route) {
+        switch r {
+        case .task(let id): openTask(id)
+        case .fullConversation(let ref): openFullConversation(ref)
+        case .requests: open(.approvals)
+        case .allTasks: open(.tasks)
+        case .computer(let id): openComputer(id)
+        case .thisPhone: openThisPhone()
+        case .newTask: open(.home)
+        case .settings, .settingsPage: open(.settings)
+        case .search(let q): openSearch(q)
+        case .licences: openLicences()
+        }
+    }
+
+    /// Opens a task by its local id: an Inbox session (`inbs_…`) or any other task (vault task, Inbox task `inbt_…`, run of Hi `loc_…`).
+    func openTask(_ id: String, inPlace: Bool = false) {
+        showDrawer(InboxRefs.isInbox(session: id) ? .session(id) : .task(id), inPlace: inPlace)
+    }
+
+    /// Opens the Full conversation of an Inbox session.
+    func openFullConversation(_ ref: String, inPlace: Bool = false) {
+        showDrawer(.transcript(ref), inPlace: inPlace)
+    }
+
+    /// Opens a request: a question of an Inbox opens its form; an approval opens the approvals page. `isQuestion`: what the caller
+    /// knows of the request; `nil` reads it from the id (`inbq_…`).
+    func openRequest(_ id: String, isQuestion: Bool? = nil) {
+        if isQuestion ?? InboxRefs.isQuestion(id) {
+            drawer = .question(id)
+        } else {
+            drawer = nil
+            go(.approvals)
+        }
+    }
+
+    /// Opens a computer: today the drawer of the hub agent with this name.
+    func openComputer(_ id: String, inPlace: Bool = false) {
+        showDrawer(.agent(id), inPlace: inPlace)
+    }
+
+    /// Opens This phone, at one of its parts.
+    func openThisPhone(_ part: ThisPhonePart = .overview, inPlace: Bool = false) {
+        switch part {
+        case .overview: showDrawer(.node, inPlace: inPlace)
+        case .hub: showDrawer(.hub, inPlace: inPlace)
+        case .background: showDrawer(.bg, inPlace: inPlace)
+        }
+    }
+
+    /// Opens Search, with an initial query.
+    func openSearch(_ query: String = "", inPlace: Bool = false) {
+        showDrawer(.search(query), inPlace: inPlace)
+    }
+
+    /// Opens the licences.
+    func openLicences(inPlace: Bool = false) {
+        showDrawer(.licences, inPlace: inPlace)
+    }
+
+    private func showDrawer(_ d: MenuDrawer, inPlace: Bool) {
+        if inPlace { drawer = d } else { present(d) }
     }
 }

@@ -102,6 +102,7 @@ struct V4Root: View {
         case .transcript(let ref): InboxTranscriptDrawer(session: session, ref: ref)
         case .agent(let name): AgentDrawer(session: session, name: name)
         case .licences: LicencesDrawer()
+        case .changes: EmptyView()      // lane ia-h2 provides the changed files of a task (`ChangesDrawer`)
         case .peek(let id):
             // Scrolls like the Home drawer host does: a document can be read inline (doc ux-v4/34).
             ScrollView { EntryPeekDrawer(session: session, entryID: id).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.hidden)
@@ -116,11 +117,11 @@ struct V4Root: View {
         switch r {
         case .openMenu: session.menu.open(); session.routeHandled()
         case .closeMenu: session.menu.close(); session.routeHandled()
-        case .go(let d): session.menu.select(d, reduceMotion: reduce); session.routeHandled()
+        case .go(let d): session.menu.open(d, reduceMotion: reduce); session.routeHandled()
         case .calendar:
             if session.menu.destination != .memory { session.menu.go(.memory) }
             session.menu.present(.calendar); session.routeHandled()
-        case .search(let q): session.menu.present(.search(q ?? "")); session.routeHandled()
+        case .search(let q): session.menu.openSearch(q ?? ""); session.routeHandled()
         case .pairing: session.menu.present(.pair); session.routeHandled()
         case .memory(let day):
             session.menu.go(.memory); session.menu.memoryDay = day; session.routeHandled()
@@ -177,20 +178,20 @@ struct V4Root: View {
         else if l.menuOpen { menu.isOpen = true }
         if let dr = l.drawer {
             switch dr.kind {
-            case "search": menu.drawer = .search(dr.arg ?? "")
+            case "search": menu.openSearch(dr.arg ?? "", inPlace: true)
             case "calendar": menu.drawer = .calendar
             case "pair": menu.drawer = .pair
-            case "node": menu.drawer = .node
-            case "hub": menu.drawer = .hub
-            case "bg": menu.drawer = .bg
-            case "task": menu.drawer = .task(dr.arg ?? "")
-            case "agent": menu.drawer = .agent(dr.arg ?? "")
-            case "licences": menu.drawer = .licences
+            case "node": menu.openThisPhone(inPlace: true)
+            case "hub": menu.openThisPhone(.hub, inPlace: true)
+            case "bg": menu.openThisPhone(.background, inPlace: true)
+            case "task": menu.openTask(dr.arg ?? "", inPlace: true)
+            case "agent": menu.openComputer(dr.arg ?? "", inPlace: true)
+            case "licences": menu.openLicences(inPlace: true)
             // ANet Inbox scenes: the first open question, or the first agent task of an Inbox.
             case "question": menu.drawer = .question(dr.arg ?? (InboxWiring.center?.questions.first?.id ?? ""))
-            case "inboxtask": menu.drawer = .task(dr.arg ?? (InboxWiring.center?.taskRefs().first ?? ""))
-            case "session": menu.drawer = .session(dr.arg ?? (InboxWiring.center?.sessions().first?.id ?? ""))
-            case "transcript": menu.drawer = .transcript(dr.arg ?? (InboxWiring.center?.sessions().first?.id ?? ""))
+            case "inboxtask": menu.openTask(dr.arg ?? (InboxWiring.center?.taskRefs().first ?? ""), inPlace: true)
+            case "session": menu.drawer = .session(dr.arg ?? (InboxWiring.center?.sessions().first?.id ?? ""))      // the session drawer even without a session
+            case "transcript": menu.openFullConversation(dr.arg ?? (InboxWiring.center?.sessions().first?.id ?? ""), inPlace: true)
             default: break      // peek / source / sent / marker 属于 WP2
             }
         }
