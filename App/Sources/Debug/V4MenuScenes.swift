@@ -26,12 +26,12 @@ enum V4MenuScenes {
         DebugScenes.register(name: "tab-anet") { session in
             session.debugPaired = true
             await session.hub?.refreshAgents()
-            await ANetDirectory.shared.reload(session, devices: true)
+            await ANetDirectory.shared.reload(session, devices: true, force: true)
             session.menu.destination = .anet
         }
         DebugScenes.register(name: "tab-anet-unpaired") { session in
             session.debugPaired = false
-            await ANetDirectory.shared.reload(session)
+            await ANetDirectory.shared.reload(session, force: true)
             session.menu.destination = .anet
         }
         DebugScenes.register(name: "tab-pushed") { session in

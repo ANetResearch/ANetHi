@@ -265,7 +265,7 @@ struct LocalRunDrawer: View {
             }
         } else if case .failed = r.phase {
             ShDrawerFooter {
-                ShButton(V4.home("retry"), variant: .outline) { session.menu.drawer = nil; session.startTask(r.text, place: .phone) }
+                ShButton(V4.home("retry"), variant: .outline) { session.menu.close(.task(runID)); session.startTask(r.text, place: .phone) }      // pushed: the failed run's screen closes
             }
         }
     }
@@ -387,7 +387,7 @@ struct TaskDrawer: View {
                 ShButton(V4.pages("task.cancel"), variant: .ghost) {
                     Task {
                         if t.isLive { await session.hub?.cancel(taskID: t.id) } else { session.hub?.withdraw(t.id) }
-                        session.menu.drawer = nil
+                        session.menu.close(.task(taskID))      // pushed: the cancelled task's screen closes, on whichever tab holds it
                     }
                 }
             }

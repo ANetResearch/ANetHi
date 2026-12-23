@@ -5,7 +5,7 @@ import SwiftUI
 /// *Approvals for its agent* (ia-spec 3.6): the four approval levels of an agent (`AgentTrust`, levels 0-3) in words, never "T0-T3".
 /// The rules of `TrustChange` hold: lowering is free, level 2 is confirmed once, level 3 takes Face ID, then a scope and an end time
 /// (at most 24 hours). Used by the computer screen for a hub agent and, with `LocalAgent.trustName`, for the agent of this phone
-/// (Settings > Hi, lane ia-h3; until then `AgentDrawer`).
+/// (Settings > Hi, lane ia-h3; until then `AgentDrawer`, opened from This phone).
 struct AgentApprovals: View {
     let session: NoteSession
     /// The name the level is kept under (`AgentTrust.level(for:)`).

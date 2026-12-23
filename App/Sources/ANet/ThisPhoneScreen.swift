@@ -20,6 +20,7 @@ struct ThisPhoneScreen: View {
                             HiText(V4.shell("anet.thisPhone"), .title, strong: true).accessibilityAddTraits(.isHeader)
                             HiText(model.isAvailable ? model.stateSentence : V4.node("node.state.none"), .caption, ink: .muted)
                         }
+                        HiApprovalsRow(session: session)
                         NodePart(session: session)
                         if model.isAvailable {
                             HubPart(session: session).id(ThisPhonePart.hub)
@@ -38,6 +39,32 @@ struct ThisPhoneScreen: View {
             }
         }
         .task { await model.refresh() }
+    }
+}
+
+// MARK: - Approvals for Hi
+
+/// *Approvals for Hi*: opens the approval levels of the agent of this phone (`MenuDrawer.agent`, `AgentDrawer`). Its only way in
+/// since the agents page left. Temporary: lane ia-h3 moves the levels to Settings > Hi (`HiApprovalsSection`); the integration then
+/// removes this row, `MenuDrawer.agent` and `AgentDrawer`.
+private struct HiApprovalsRow: View {
+    let session: NoteSession
+
+    var body: some View {
+        let _ = session.menu.drawer      // re-read the level when the drawer closes (kept in the shared defaults, not observed)
+        let level = AgentTrust.level(for: LocalAgent.trustName)      // 0-3
+        ShItemGroup(spacing: 8) {
+            ShItem(variant: .outline, size: .sm, action: { session.menu.present(.agent(LocalAgent.trustName)) }) {
+                ShItemMedia(.icon(.shieldCheck))
+                ShItemContent {
+                    ShItemTitle(V4.shell("anet.thisPhone.approvals"))
+                    ShItemDescription(V4.shell("anet.trust.\(level)"))
+                }
+                ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+            }
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("anet.thisPhone.approvals")
+        }
     }
 }
 

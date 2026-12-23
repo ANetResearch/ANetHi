@@ -39,6 +39,7 @@ private struct MomentsContent: View {
                         .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 96)
                 } else {
                     LazyVStack(alignment: .leading, spacing: 0) {
+                        privacyLine
                         ForEach(Array(days.enumerated()), id: \.element.id) { d, day in
                             Section {
                                 // Pictures do not scale; tile titles scale up to AX1 and wrap to two lines from xxxLarge (beyond AX1
@@ -59,12 +60,34 @@ private struct MomentsContent: View {
         }
         .onChange(of: scenePhase) { _, p in if p == .active { seen.activated { CardStores.shared.current?.days.flatMap(\.cards) ?? [] } } }
         .onChange(of: paintingKey, initial: true) { _, _ in seen.observe(days.flatMap(\.cards)) }
+        // The one-time privacy line leaves once the owner moves on from Moments after a card is ready (the shelf's rule, doc 31 1.6.1).
+        .onDisappear { privacyNoteSeen() }
+        .onChange(of: session.menu.tab) { _, t in if t != .memory { privacyNoteSeen() } }
         #if DEBUG
         .task(id: session.entries.count) { (store as? FixtureCardStore)?.bind(session) }
         #endif
     }
 
     private var paintingKey: [String] { days.flatMap(\.cards).filter { $0.state == .painting }.map(\.id) }
+
+    // MARK: Today's shelf (ia-spec 3.7)
+    //
+    // The shelf of Home moves here. Moments already opens on Today's cards, newest first, so the shelf adds no second row of the same
+    // pictures (`CardShelf` itself needs the Home Stage's geometry and hides off Home); it brings its one-time privacy line.
+
+    @ViewBuilder private var privacyLine: some View {
+        if store?.needsPrivacyNote == true {
+            HiText(V4.home("card.privacy.once"), .caption, ink: .muted)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding(.bottom, 24)
+                .accessibilityIdentifier("moments.privacy")
+        }
+    }
+
+    private func privacyNoteSeen() {
+        guard let s = store, s.needsPrivacyNote, s.today.contains(where: { $0.state == .ready }) else { return }
+        s.privacyNoteShown()
+    }
 
     /// Tile order of the first tile of day `d` (Texts reveal: first 12 tiles only).
     private func revealBase(_ d: Int) -> Int { days.prefix(d).reduce(0) { $0 + $1.cards.count } }

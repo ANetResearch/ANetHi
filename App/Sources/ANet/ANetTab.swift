@@ -22,14 +22,19 @@ struct ANetTab: View {
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
             }
             .scrollIndicators(.hidden)
-            .refreshable { await reload() }
+            .refreshable { await reload(force: true) }
         }
-        .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") { await reload() }
+        // The three tabs stay mounted: the sources and the device groups are read only while this tab is selected, and at most once
+        // per `ANetDirectory.reloadInterval` (the root keeps the rows current from memory for the tab dot).
+        .task(id: "\(session.menu.tab == .anet)-\(session.entries.count)-\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") {
+            guard session.menu.tab == .anet else { return }
+            await reload(force: false)
+        }
     }
 
-    private func reload() async {
+    private func reload(force: Bool) async {
         await node.refresh()
-        await directory.reload(session, devices: true)
+        await directory.reload(session, devices: true, force: force)
     }
 
     // MARK: Computers

@@ -162,6 +162,24 @@ import HiCore
         #expect(MenuState.page(tab: .home, top: .search(""), segment: notes) == .memory)
     }
 
+    @Test func closeRemovesTheScreenFromTheTabThatHoldsIt() {
+        let m = MenuState()
+        m.selectTab(HiTab.anet)
+        m.push(Route.computer("aid1"))
+        m.push(Route.settings)
+        m.selectTab(HiTab.home)                               // the owner switched tabs while the removal ran
+        m.push(Route.allTasks)
+        m.close(Route.computer("aid1"))
+        #expect(m.anetPath.isEmpty)                           // the screen and the one above it leave the ANet tab
+        #expect(m.homePath == [Route.allTasks])               // the selected tab is untouched
+        #expect(m.tab == HiTab.home)
+        m.close(Route.task("absent"))                         // a screen no path holds: nothing changes
+        #expect(m.homePath == [Route.allTasks])
+        m.push(Route.task("t1"))
+        m.close(Route.task("t1"))
+        #expect(m.homePath == [Route.allTasks])
+    }
+
     @Test func presentWaitsForAnOpenDrawer() {
         let m = MenuState()
         m.present(.calendar)

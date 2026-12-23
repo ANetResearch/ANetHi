@@ -18,6 +18,40 @@
         }
       }
     },
+    "anet.computer.gone" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Not paired"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "未配对"
+          }
+        }
+      }
+    },
+    "anet.computer.gone.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "This computer is no longer paired with this phone."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "这台电脑已不再与这台手机配对。"
+          }
+        }
+      }
+    },
     "anet.computer.newTask" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -303,6 +337,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "这台手机"
+          }
+        }
+      }
+    },
+    "anet.thisPhone.approvals" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Approvals for Hi"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hi 的审批方式"
           }
         }
       }

@@ -102,7 +102,7 @@ struct V4Root: View {
             ShTabBarItem(id: HiTab.home, title: V4.shell("tab.home"), icon: .home, badge: count,
                          badgeLabel: count == 1 ? V4.shell("tab.home.badge.one") : V4.shell("tab.home.badge", count), identifier: "tab.home"),
             ShTabBarItem(id: HiTab.memory, title: V4.shell("tab.memory"), icon: .memory, identifier: "tab.memory"),
-            ShTabBarItem(id: HiTab.anet, title: V4.shell("tab.anet"), icon: .network, dot: directory.loaded && !directory.anyConnected,
+            ShTabBarItem(id: HiTab.anet, title: V4.shell("tab.anet"), icon: .network, dot: directory.loaded && directory.noneConnected,
                          dotLabel: V4.shell("tab.anet.noComputer"), identifier: "tab.anet"),
         ], selection: session.menu.tab) { t in
             session.menu.selectTab(t)
@@ -178,7 +178,7 @@ struct V4Root: View {
         let vault = session.store.vault
         let n = await Task.detached { ((try? vault.tasks(states: [.draft, .queued, .sent, .running])) ?? []).filter { !$0.isHarnessInternal }.count }.value
         if session.menu.activeTasks != n { session.menu.activeTasks = n }
-        await directory.reload(session)
+        directory.refresh(session)      // memory only: the tab dot; the ANet tab reads the vault, Keychain and Inboxes while it shows
     }
 
     // MARK: 审批永不漏（规格 8.2 (4)）：不在首页时，每条新审批一次 `Approval waiting · Review`

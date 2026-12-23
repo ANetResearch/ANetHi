@@ -8,7 +8,8 @@ import SwiftUI
 enum MenuDrawer: Equatable {
     case calendar
     case pair
-    /// The agent of this phone: its approval levels (`AgentDrawer`), until Settings > Hi carries them (lane ia-h3).
+    /// The agent of this phone: its approval levels (`AgentDrawer`), opened from This phone (*Approvals for Hi*) until Settings > Hi
+    /// carries them (lane ia-h3).
     case agent(String)
     /// Memory 行 / 搜索结果的 Peek（内容是 WP2 的 `EntryPeekDrawer`）。
     case peek(String)
@@ -123,6 +124,15 @@ final class MenuState {
     /// Returns the selected tab to its root.
     func popToRoot() {
         if !path.isEmpty { path = [] }
+    }
+
+    /// Closes a pushed screen on whichever tab holds it: the screen and every screen above it leave that tab's path, and the other
+    /// paths stay as they are. For work that ends after the owner may have switched tabs (removing a computer, cancelling a task).
+    func close(_ r: Route) {
+        for t in HiTab.allCases {
+            let p = path(for: t)
+            if let i = p.lastIndex(of: r) { setPath(Array(p.prefix(upTo: i)), for: t) }
+        }
     }
 
     /// Applies an alias of 3.1 (`DestinationAlias.target(for:)`) to the tab state: selects the tab at its root, the Memory segment,

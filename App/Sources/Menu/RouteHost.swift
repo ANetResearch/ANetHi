@@ -10,6 +10,11 @@ struct RouteHost: View {
     /// The tab whose path holds the route (the Back title is read from it).
     let tab: HiTab
 
+    /// Whether `.newTask(computer:)` renders a screen with that computer fixed. False while it hands over to the Home composer
+    /// (`NewTaskHandover`, which cannot fix a computer), so the computer screen does not offer *New task on {name}* (ia-spec 0.2).
+    /// Integration: map `.newTask` to lane ia-h2's `TaskRouteScreen` (`NewTaskScreen`) and set this to true.
+    static let newTaskFixesComputer = false
+
     var body: some View {
         let _ = LanguageModel.shared.current
         screen
@@ -57,8 +62,8 @@ enum RouteTitle {
     /// Nil for a screen whose title is its content (a task, a conversation): its Back says "Back".
     static func title(_ r: Route) -> String? {
         switch r {
-        case .requests: V4.menu("approvals")
-        case .allTasks: V4.menu("tasks")
+        case .requests: catalogTitle("requests.title", else: V4.menu("approvals"))
+        case .allTasks: catalogTitle("tasks.title", else: V4.menu("tasks"))
         case .settings, .settingsPage: V4.menu("settings")
         case .computer(let id): ANetDirectory.shared.computer(id)?.name
         case .thisPhone: V4.shell("anet.thisPhone")
@@ -66,6 +71,13 @@ enum RouteTitle {
         case .licences: V4.pages("about.licences")
         case .task, .fullConversation, .newTask: nil
         }
+    }
+
+    /// The title lane ia-h2's All requests and All tasks screens show (`Tasks.xcstrings`), so that the Back above them reads the same;
+    /// today's page title while that key is not in the catalog (`V4.text` returns the key itself).
+    private static func catalogTitle(_ key: String, else fallback: String) -> String {
+        let t = V4.tasks(key)
+        return t == key ? fallback : t
     }
 
     /// A stable name of the route for UI tests.
@@ -99,8 +111,8 @@ private struct TaskBody: View {
     }
 }
 
-/// *New task on {computer}* until lane ia-h2's screen exists (`StartOnComputer`): the push hands over to the Home composer at once,
-/// with the keyboard up.
+/// A new task until lane ia-h2's screen exists (`NewTaskScreen`): the push hands over to the Home composer at once, with the keyboard
+/// up. It cannot fix a computer, so nothing pushes `.newTask` with one (`RouteHost.newTaskFixesComputer`); `computer` is not read.
 private struct NewTaskHandover: View {
     let session: NoteSession
     let computer: String?

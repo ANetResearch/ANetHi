@@ -66,13 +66,37 @@ final class TabNavigationUITests: XCTestCase {
         XCTAssertTrue(atRoot())
     }
 
+    /// Pushes screens that do not take focus: Search raises the keyboard, which hides the tab bar (see the next test).
     func testSelectingTheTabAgainReturnsToItsRoot() {
+        launch()
+        app.buttons["nav.settings"].firstMatch.tap()
+        XCTAssertTrue(back.waitForExistence(timeout: 5))
+        XCTAssertEqual(screen.value as? String, "settings")
+        XCTAssertTrue(tab("home").isHittable, "the tab bar shows on Settings")
+        tab("home").tap()
+        XCTAssertTrue(atRoot(), "the selected tab again pops to its root")
+
+        tab("anet").tap()
+        XCTAssertTrue(app.buttons["anet.thisPhone"].waitForExistence(timeout: 5))
+        app.buttons["anet.thisPhone"].tap()
+        XCTAssertTrue(waitFor(5) { (self.screen.value as? String) == "thisPhone" })
+        tab("anet").tap()
+        XCTAssertTrue(atRoot(), "the ANet tab again pops This phone")
+        XCTAssertTrue(app.buttons["anet.thisPhone"].waitForExistence(timeout: 3))
+    }
+
+    /// Search takes focus at once; while the software keyboard is up the tab bar leaves, and Back is the way out. Skipped when the
+    /// simulator types on a hardware keyboard (no software keyboard shows).
+    func testTabBarHidesWhileSearchHasFocus() throws {
         launch()
         app.buttons["nav.search"].firstMatch.tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertEqual(screen.value as? String, "search")
-        tab("home").tap()
-        XCTAssertTrue(atRoot(), "the selected tab again pops to its root")
+        guard app.keyboards.firstMatch.waitForExistence(timeout: 4) else { throw XCTSkip("no software keyboard") }
+        XCTAssertTrue(waitFor(3) { !self.tab("home").exists }, "the tab bar leaves while the keyboard is up")
+        back.tap()
+        XCTAssertTrue(atRoot(), "Back returns to Home")
+        XCTAssertTrue(tab("home").waitForExistence(timeout: 4), "the tab bar returns with the keyboard down")
     }
 
     func testLeftEdgeSwipeReturns() {

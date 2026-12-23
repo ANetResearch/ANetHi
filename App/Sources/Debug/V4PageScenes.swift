@@ -36,7 +36,7 @@ enum V4PageScenes {
 
         /// The computer screen of the hub agent with this name (ia-spec 3.6).
         func computer(_ s: NoteSession, _ name: String) async {
-            await ANetDirectory.shared.reload(s)
+            await ANetDirectory.shared.reload(s, force: true)
             s.menu.openComputer(ANetDirectory.shared.computers.first { $0.hubName == name }?.id ?? name)
         }
 
