@@ -1,0 +1,46 @@
+import XCTest
+
+/// Lane ia-h3 (ia-spec 3.10): the setup guide of the first launch. `-HiSetupGuide` shows it as on a new installation (debug builds
+/// suppress it for every other `-Hi…` launch). The steps already settled on this simulator (notifications decided) are left out, so the
+/// test walks whatever steps are shown, with the second action of each, and ends with Start.
+final class SetupGuideUITests: XCTestCase {
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = false
+        app = XCUIApplication()
+        app.launchArguments = ["-HiFixture", "empty", "-HiLang", "en", "-HiSetupGuide"]
+        app.launch()
+    }
+
+    private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
+
+    func testTheGuideWalksToStartAndDoesNotReturn() {
+        let steps = ["setup.guide.notifications", "setup.guide.pair", "setup.guide.ready"]
+        var shown = false
+        for _ in 0..<40 {
+            if steps.contains(where: { element($0).exists }) { shown = true; break }
+            usleep(500_000)
+        }
+        XCTAssertTrue(shown, "a step of the guide")
+
+        if element("setup.guide.notifications").exists {
+            XCTAssertTrue(app.staticTexts["Requests and results arrive as notifications."].exists)
+            element("setup.notNow").tap()
+        }
+        if element("setup.guide.pair").waitForExistence(timeout: 3) {
+            XCTAssertTrue(app.staticTexts["In ANet One, open ANet > Pair a device and scan the code."].exists)
+            element("setup.pair.later").tap()
+        }
+        XCTAssertTrue(element("setup.guide.ready").waitForExistence(timeout: 3), "the Ready step is always last")
+        element("setup.start").tap()
+        XCTAssertTrue(element("setup.guide.ready").waitForNonExistence(timeout: 3), "Start closes the guide")
+
+        // Without `-HiSetupGuide` the next launch (a debug launch) shows nothing.
+        app.terminate()
+        app.launchArguments = ["-HiFixture", "empty", "-HiLang", "en"]
+        app.launch()
+        sleep(2)
+        XCTAssertFalse(steps.contains { element($0).exists })
+    }
+}
