@@ -125,6 +125,7 @@ enum DebugScenes {
         V4GalleryScenes.register()    // WP1
         V4NodeScenes.register()       // WP-C
         InboxScenes.register()        // ANet Inbox (phase 4.1)
+        HomeTaskScenes.register()     // Home, tasks and requests (ia-spec 3.2, lane ia-h2)
         JevBench.register()           // RUNTIME：意图模型基准
         AgentScenes.register()        // 本机 agent（意图规格 11）
         HistoryScenes.register()      // Home history and folded results (round 6)

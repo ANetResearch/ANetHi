@@ -142,6 +142,10 @@ struct InboxSessionRow: View {
 struct InboxSessionDrawer: View {
     let session: NoteSession
     let ref: String
+    /// Shown inside the task screen (ia-spec 3.3): no header, request list or composer of its own (the screen has them); `extra`
+    /// follows the turns.
+    var embedded = false
+    var extra: AnyView? = nil
     @State private var record: InboxSession?
     @State private var blocks: [TurnBlock] = []
     @State private var open: [InboxRequest] = []
@@ -169,10 +173,12 @@ struct InboxSessionDrawer: View {
             if let s = record {
                 // The header stays: the title, where and how the session is, and the way to its conversation. The turns open at the
                 // newest, next to the composer, with what waits for the owner under them.
-                ShDrawerHeader {
-                    ShDrawerTitle(InboxSessionText.title(s)).lineLimit(3)
-                    ShDrawerDescription(statusLine(s))
-                    conversationEntry(s).padding(.top, 4)
+                if !embedded {
+                    ShDrawerHeader {
+                        ShDrawerTitle(InboxSessionText.title(s)).lineLimit(3)
+                        ShDrawerDescription(statusLine(s))
+                        conversationEntry(s).padding(.top, 4)
+                    }
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
@@ -181,13 +187,15 @@ struct InboxSessionDrawer: View {
                                 .padding(.leading, -12)
                         }
                         ForEach(blocks) { b in turnView(b, s, latest: b.id == blocks.last?.id) }
-                        if !open.isEmpty { requests }
+                        if !open.isEmpty && !embedded { requests }
+                        if embedded, let r = refused, r != InboxReason.transcriptOff { conversationEntry(s) }
+                        if let extra { extra }
                     }
                     .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 16)
                 }
                 .scrollIndicators(.hidden)
                 .defaultScrollAnchor(.bottom)
-                footer(s)
+                if !embedded { footer(s) }
             } else {
                 ShEmpty {
                     ShEmptyHeader {
@@ -444,8 +452,11 @@ struct InboxTranscriptDrawer: View {
     @State private var detailOutcome: [Int64: InboxFetchOutcome] = [:]
     @State private var fetching: Set<Int64> = []
 
-    init(session: NoteSession, ref: String) {
-        self.session = session; self.ref = ref
+    /// Shown as the pushed Full conversation (ia-spec 3.3): no header and no Back of its own (the screen has them).
+    let embedded: Bool
+
+    init(session: NoteSession, ref: String, embedded: Bool = false) {
+        self.session = session; self.ref = ref; self.embedded = embedded
         #if DEBUG
         // `inbox-transcript-edit`: the last Edit opened, with its diff (the scene's evidence of an opened tool entry).
         if DebugScenes.launch.scene == "inbox-transcript-edit", let c = InboxWiring.center,
@@ -458,9 +469,11 @@ struct InboxTranscriptDrawer: View {
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
-            ShDrawerHeader {
-                ShDrawerTitle(record.map(InboxSessionText.title) ?? V4.node("inbox.task.conversation")).lineLimit(2)
-                ShDrawerDescription(statusLine)
+            if !embedded {
+                ShDrawerHeader {
+                    ShDrawerTitle(record.map(InboxSessionText.title) ?? V4.node("inbox.task.conversation")).lineLimit(2)
+                    ShDrawerDescription(statusLine)
+                }
             }
             ScrollView {
                 LazyVStack(alignment: .leading, spacing: 16) {
@@ -478,8 +491,10 @@ struct InboxTranscriptDrawer: View {
             .scrollIndicators(.hidden)
             .defaultScrollAnchor(.bottom)
             .defaultScrollAnchor(.bottom, for: .sizeChanges)
-            ShDrawerFooter {
-                ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.drawer = .session(ref) }      // always the session of this transcript; lane ia-h1 makes it `back()`
+            if !embedded {
+                ShDrawerFooter {
+                    ShButton(V4.node("inbox.conv.back"), icon: .chevronLeft, variant: .ghost, fill: true) { session.menu.drawer = .session(ref) }      // always the session of this transcript; lane ia-h1 makes it `back()`
+                }
             }
         }
         .task(id: "\(InboxWiring.center?.revision ?? 0)") { load() }

@@ -29,7 +29,7 @@ extension TaskRecord {
         switch state {
         case .draft, .queued, .cancelled: .outline
         case .sent, .running, .done: .secondary
-        case .failed: .destructive
+        case .failed: .outline      // ia-spec 3.4: red means "needs you" only
         }
     }
 
@@ -45,90 +45,75 @@ extension TaskRecord {
     }
 }
 
-/// Tasks 页（规格 8.2）：未配对时先说实话；Active | Done 两个标签；一行一个任务，点开是 Task Drawer。
+/// All tasks (ia-spec 3.4): every task the phone knows, in the groups Working (Needs you and Working), Recent (ended within 7 days)
+/// and Earlier, newest first, with the computer filter when two or more computers have tasks. Pushed from *All tasks* on Home; also
+/// the menu destination of the old shell. The rows are Home's rows (`TaskRowsBuilder`), so both lists say the same thing.
 struct TasksPage: View {
     let session: NoteSession
-    @State private var model = PageTasksModel()
-    @State private var tab: Tab = .active
-
-    enum Tab: Hashable { case active, done }
-
-    private var queuedCount: Int { model.active.filter { $0.state == .queued || $0.state == .draft }.count }
+    /// Pushed from Home in the tab navigation: Back in the header instead of the menu trigger.
+    var pushed = false
+    @State private var list = TaskListModel()
+    @State private var filter: String?
+    @State private var filterOpen = false
 
     var body: some View {
         let _ = LanguageModel.shared.current
-        PageScaffold(session: session, title: V4.menu("tasks")) {
-            ScrollView {
-                VStack(alignment: .leading, spacing: 20) {
-                    notice
-                    ShTabs(selection: $tab, items: [.init(.active, V4.pages("tasks.active")), .init(.done, V4.pages("tasks.done"))])
-                    list
+        let rows = TaskRowsBuilder.rows(session: session, model: list)
+        let places = TaskRowsBuilder.places(rows)
+        Group {
+            if pushed {
+                VStack(spacing: 0) {
+                    PushedHeader(session: session, title: V4.tasks("tasks.title")) { filterButton(places) }
+                    content(rows)
                 }
-                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
+                .background(Color.sh.background)
+                .accessibilityIdentifier("tasks.screen")
+            } else {
+                PageScaffold(session: session, title: V4.tasks("tasks.title")) { filterButton(places) } content: { content(rows) }
             }
-            .scrollIndicators(.hidden)
         }
-        .task(id: "\(session.entries.count)-\(session.hub?.revision ?? 0)-\(InboxWiring.center?.revision ?? 0)") { await model.load(session) }
+        .task(id: TaskListModel.refreshKey(session)) { await list.load(session) }
         .task { await InboxWiring.center?.refreshSessions() }      // contract 1.2: the list shown fetches the recent sessions (history)
     }
 
-    // MARK: 配对说明（未配对：排队，不是已发出）
-
-    @ViewBuilder private var notice: some View {
-        if !session.isPaired {
-            VStack(alignment: .trailing, spacing: 8) {
-                ShAlert(V4.pages("tasks.unpaired.t"),
-                        message: queuedCount > 0 ? V4.pages("tasks.unpaired.d", queuedCount) : V4.pages("tasks.unpaired.d0"),
-                        icon: .circleDashed)
-                ShButton(V4.menu("pair"), variant: .outline, size: .sm) { session.menu.present(.pair) }
-            }
-        } else if queuedCount > 0 {
-            VStack(alignment: .trailing, spacing: 8) {
-                ShAlert(V4.pages("tasks.paired.t"), message: V4.pages("tasks.paired.d", queuedCount), icon: .info)
-                ShButton(V4.pages("tasks.sendall"), variant: .outline, size: .sm) {
-                    Task { await session.hub?.sendAllQueued(); await model.load(session) }
-                }
-            }
-        }
-    }
-
-    // MARK: 列表
-
-    /// 本机运行和 ANet 任务放在一起，按最近动静排；每一行标明在哪儿做（本机 / 电脑）。
-    /// An ANet Inbox's Claude Code session is one row (contract 1.2): its turns are not listed on their own. Active: working or waiting
-    /// for the owner; Done: idle or ended within the week.
-    private var merged: [TaskListItem] {
-        let anet = (tab == .active ? model.active : model.done).filter { !$0.isHarnessInternal && !model.turns.contains($0.id) }  // hrun_ pseudo tasks only carry approvals (D6)
-        let weekAgo = session.now.addingTimeInterval(-7 * 86_400)
-        let local = session.localAgent.runs.filter { r in
-            tab == .active ? r.isActive : (!r.isActive && (r.endedAt ?? r.startedAt) > weekAgo)
-        }
-        let sessions = model.sessions.filter { tab == .active ? $0.isActive : (!$0.isActive && $0.updatedAt > weekAgo) }
-        return (anet.map(TaskListItem.anet) + local.map(TaskListItem.local) + sessions.map(TaskListItem.session)).sorted { $0.date > $1.date }
-    }
-
-    @ViewBuilder private var list: some View {
-        let rows = merged
-        if model.loaded && rows.isEmpty {
-            ShEmpty {
-                ShEmptyHeader {
-                    ShEmptyMedia(.icon(.listTodo))
-                    ShEmptyTitle(tab == .active ? V4.pages("tasks.empty.t") : V4.pages("tasks.done.empty"))
-                    if tab == .active { ShEmptyDescription(V4.pages("tasks.empty.d")) }
-                }
-            }
-            .frame(maxWidth: .infinity).padding(.top, 32)
-        } else {
-            ShItemGroup(spacing: 8) {
-                ForEach(rows) { item in
-                    switch item {
-                    case .anet(let t): TaskRow(task: t) { session.menu.openTask(t.id) }
-                    case .local(let r): LocalTaskRow(run: r) { session.menu.openTask(r.id) }
-                    case .session(let s): InboxSessionRow(record: s, now: session.now) { session.menu.openTask(s.id) }
+    @ViewBuilder private func filterButton(_ places: [(id: String, name: String)]) -> some View {
+        if places.count >= 2 {
+            ShButton(icon: .laptop, variant: .ghost, size: .icon) { filterOpen.toggle() }
+                .accessibilityLabel(V4.tasks("tasks.filter"))
+                .accessibilityIdentifier("tasks.filter")
+                .shDropdownMenu(isPresented: $filterOpen, anchor: .trigger, align: .end) {
+                    ShDropdownMenuItem(title: V4.tasks("tasks.filter.all"), checked: filter == nil) { filter = nil; filterOpen = false }
+                    ForEach(places, id: \.id) { p in
+                        ShDropdownMenuItem(title: p.name, checked: filter == p.id) { filter = p.id; filterOpen = false }
                     }
                 }
-            }
         }
+    }
+
+    private func content(_ all: [HiTaskRow]) -> some View {
+        let now = session.now
+        let rows = filter.map { f in all.filter { $0.placeID == f } } ?? all
+        let working = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .working }
+        let recent = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .recent }
+        let earlier = rows.filter { TaskGroup.of(state: $0.state, date: $0.date, now: now) == .earlier }
+        return ScrollView {
+            VStack(alignment: .leading, spacing: 24) {
+                if list.loaded && rows.isEmpty {
+                    ShEmpty {
+                        ShEmptyHeader {
+                            ShEmptyMedia(.icon(.listTodo))
+                            ShEmptyTitle(V4.tasks("tasks.empty"))
+                        }
+                    }
+                    .frame(maxWidth: .infinity).padding(.top, 32)
+                }
+                if !working.isEmpty { TaskRowSection(session: session, title: V4.tasks("home.working"), rows: working) }
+                if !recent.isEmpty { TaskRowSection(session: session, title: V4.tasks("home.recent"), rows: recent) }
+                if !earlier.isEmpty { TaskRowSection(session: session, title: V4.tasks("tasks.earlier"), rows: earlier) }
+            }
+            .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
+        }
+        .scrollIndicators(.hidden)
     }
 }
 
@@ -218,14 +203,19 @@ private struct LocalTaskRow: View {
 struct LocalRunDrawer: View {
     let session: NoteSession
     let runID: String
+    /// Shown inside the task screen (ia-spec 3.3): no header and no footer of its own; `extra` follows the content.
+    var embedded = false
+    var extra: AnyView? = nil
 
     var body: some View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             if let r = session.localAgent.run(runID) {
-                ShDrawerHeader {
-                    ShDrawerTitle(r.text)
-                    ShDrawerDescription([V4.pages("task.local.desc"), V4.pages(r.v4StateKey)].joined(separator: " · "))
+                if !embedded {
+                    ShDrawerHeader {
+                        ShDrawerTitle(r.text)
+                        ShDrawerDescription([V4.pages("task.local.desc"), V4.pages(r.v4StateKey)].joined(separator: " · "))
+                    }
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
@@ -242,15 +232,21 @@ struct LocalRunDrawer: View {
                                     .overlay(alignment: .leading) { ShSeparator(vertical: true) }
                             }
                         }
+                        if let extra { extra }
                     }
                     .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 24)
                 }
                 .scrollIndicators(.hidden)
-                footer(r)
+                if embedded { embeddedFooter(r) } else { footer(r) }
             } else {
                 ShEmpty { ShEmptyHeader { ShEmptyMedia(.icon(.listTodo)); ShEmptyTitle(V4.pages("tasks.empty.t")) } }.frame(maxHeight: .infinity)
             }
         }
+    }
+
+    /// In the task screen the composer stops and answers; what stays is Keep and Copy of a finished result, and Retry.
+    @ViewBuilder private func embeddedFooter(_ r: LocalAgent.Run) -> some View {
+        if !r.isActive { footer(r) }
     }
 
     @ViewBuilder private func footer(_ r: LocalAgent.Run) -> some View {
@@ -276,6 +272,9 @@ struct LocalRunDrawer: View {
 struct TaskDrawer: View {
     let session: NoteSession
     let taskID: String
+    /// Shown inside the task screen (ia-spec 3.3): no header of its own; `extra` follows the content.
+    var embedded = false
+    var extra: AnyView? = nil
     @State private var task: TaskRecord?
     @State private var resultText: String?
     @State private var stepsOpen = true
@@ -284,15 +283,18 @@ struct TaskDrawer: View {
         let _ = LanguageModel.shared.current
         VStack(spacing: 0) {
             if let t = task {
-                ShDrawerHeader {
-                    ShDrawerTitle(t.title)
-                    ShDrawerDescription(statusLine(t))
+                if !embedded {
+                    ShDrawerHeader {
+                        ShDrawerTitle(t.title)
+                        ShDrawerDescription(statusLine(t))
+                    }
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
                         if !t.steps.isEmpty { gauge(t) }
                         if !t.steps.isEmpty { steps(t) }
                         if let r = resultText, !r.isEmpty { result(r) }
+                        if let extra { extra }
                     }
                     .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 24)
                 }

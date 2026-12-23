@@ -33,7 +33,7 @@ struct PageHost: View {
 
     @ViewBuilder private var page: some View {
         switch destination {
-        case .home: HomeStage(session: session)
+        case .home: HomeList(session: session)      // ia-spec 3.2 (lane ia-h2); `HomeStage` stays for the debug scenes until it is removed
         case .memory: MemoryPage(session: session)
         case .moments: MomentsPage(session: session)
         case .insights: InsightsPage(session: session)

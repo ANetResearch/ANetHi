@@ -302,6 +302,10 @@ struct InboxQuestionDrawer: View {
 struct InboxTaskDrawer: View {
     let session: NoteSession
     let taskID: String
+    /// Shown inside the task screen (ia-spec 3.3): no header, request list or composer of its own (the screen has them); `extra`
+    /// follows the conversation.
+    var embedded = false
+    var extra: AnyView? = nil
     @State private var task: TaskRecord?
     @State private var lines: [InboxLogEntry] = []
     @State private var open: [InboxRequest] = []
@@ -323,18 +327,21 @@ struct InboxTaskDrawer: View {
                 // Only the owner's own message scrolls the drawer, to show it.
                 ScrollViewReader { proxy in
                     ScrollView {
-                        ShDrawerHeader {
-                            ShDrawerTitle(t.title)
-                            ShDrawerDescription(statusLine(t))
+                        if !embedded {
+                            ShDrawerHeader {
+                                ShDrawerTitle(t.title)
+                                ShDrawerDescription(statusLine(t))
+                            }
                         }
                         VStack(alignment: .leading, spacing: 24) {
                             // A turn of a Claude Code session (contract 1.2): the session shows it with the turns around it.
                             if let s = InboxWiring.center?.session(forTask: taskID) {
                                 ShButton(V4.node("inbox.session.open"), icon: .chevronRight, variant: .outline, size: .sm) { session.menu.openTask(s.id, inPlace: true) }
                             }
-                            if !open.isEmpty { requests }
+                            if !open.isEmpty && !embedded { requests }
                             if !t.steps.isEmpty { steps(t) }
                             if !lines.isEmpty { conversation(t) }
+                            if let extra { extra }
                             Color.clear.frame(height: 1).id(Self.end)
                         }
                         .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 16)
@@ -346,7 +353,7 @@ struct InboxTaskDrawer: View {
                         withAnimation(Motion.td.smoothOut(Motion.td.fast)) { proxy.scrollTo(Self.end, anchor: .bottom) }
                     }
                 }
-                footer(t)
+                if !embedded { footer(t) }
             } else {
                 ShEmpty {
                     ShEmptyHeader {
