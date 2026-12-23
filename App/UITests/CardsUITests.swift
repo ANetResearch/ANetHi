@@ -11,6 +11,15 @@ final class CardsUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = false }
 
+    /// ia-spec 3.2 (ANet Hi 0.3.0) removes the card shelf from Home (Home is the task list); the cards stay in Memory > Moments. The
+    /// tests of the shelf on Home are skipped; the Moments tests that open Moments directly still run.
+    override func setUpWithError() throws {
+        let momentsOnly = ["testMomentsXXXLargeBlockA", "testMomentsFailedCardLabel", "testMomentsManyScrollsOffMain", "testMomentsEmptyByAvailability"]
+        if !momentsOnly.contains(where: { name.contains($0) }) {
+            throw XCTSkip("ia-spec 3.2 removes the card shelf from Home; the cards are in Memory > Moments")
+        }
+    }
+
     private func launch(_ scene: String = "cards-home", cards: String = "fixture", fixture: String = "typical-day", extra: [String] = [], home: Bool = true) {
         app = XCUIApplication()
         app.launchArguments = ["-HiFixture", fixture, "-HiScene", scene, "-HiLang", lang, "-HiCards", cards] + extra

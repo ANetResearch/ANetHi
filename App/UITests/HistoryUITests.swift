@@ -13,6 +13,14 @@ final class HistoryUITests: XCTestCase {
 
     override func setUp() { continueAfterFailure = true }
 
+    /// ia-spec 3.2 (ANet Hi 0.3.0) removes the scroll-up history and the Stage's folded results from Home: Home is the task list, and
+    /// Memory and Search cover the past. Only the check that no gesture is needed to reach Memory still applies.
+    override func setUpWithError() throws {
+        if !name.contains("testTabBarReachesMemoryFromHistory") {
+            throw XCTSkip("ia-spec 3.2 removes the scroll-up history from Home (Memory and Search cover it)")
+        }
+    }
+
     private func launch(scene: String, fixture: String, extra: [String] = []) {
         app = XCUIApplication()
         app.launchArguments = ["-HiFixture", fixture, "-HiScene", scene, "-HiLang", lang] + extra
