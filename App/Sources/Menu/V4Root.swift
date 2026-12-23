@@ -142,7 +142,7 @@ struct V4Root: View {
         case .pair: PairDrawer(session: session)
         case .question(let id): InboxQuestionDrawer(session: session, requestID: id)
         case .agent(let name): AgentDrawer(session: session, name: name)
-        case .changes: EmptyView()      // lane ia-h2 provides the changed files of a task (`ChangesDrawer`)
+        case .changes(let id): ChangesDrawer(session: session, taskID: id)
         case .peek(let id):
             // Scrolls like the Home drawer host does: a document can be read inline (doc ux-v4/34).
             ScrollView { EntryPeekDrawer(session: session, entryID: id).frame(maxWidth: .infinity, alignment: .leading) }.scrollIndicators(.hidden)

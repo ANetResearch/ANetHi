@@ -35,6 +35,7 @@ final class IntentUITests: XCTestCase {
     }
 
     private var keyboard: XCUIElement { app.keyboards.firstMatch }
+    /// The mode word of the old Home (read only by the skipped tests below).
     private var modeWord: XCUIElement { app.buttons["home.mode"] }
     private var primary: XCUIElement { app.descendants(matching: .any)["home.primary"] }
     private var counts: String { (app.otherElements["debug.counts"].value as? String) ?? "" }
@@ -55,14 +56,21 @@ final class IntentUITests: XCTestCase {
     /// 模式词（`home.mode`）的文字：en / zh 两种语言下的词。
     private func word(_ en: String, _ cn: String) -> String { zh ? cn : en }
 
-    /// 等模式词变成 `expected`（输入停下 250 ms 后更新；Jev 就绪后可能再换一次，所以等它稳定在这个值上）。
+    /// ia-spec 3.2 removes the mode words: the Send to chip says where a message goes (Hi by default) and the router decides what Hi
+    /// does on send. The flows below still check what the send did; only the word before it is gone, so this waits for the input's
+    /// 250 ms debounce and checks that the chip is there.
     @discardableResult
     private func expectMode(_ expected: String, timeout: TimeInterval = 8, file: StaticString = #filePath, line: UInt = #line) -> Bool {
-        XCTAssertTrue(modeWord.waitForExistence(timeout: 8), "mode word is not on screen", file: file, line: line)
-        let p = NSPredicate(format: "label == %@", expected)
-        let ok = XCTWaiter().wait(for: [expectation(for: p, evaluatedWith: modeWord)], timeout: timeout) == .completed
-        XCTAssertTrue(ok, "mode word is '\(modeWord.label)', expected '\(expected)'", file: file, line: line)
+        _ = expected
+        let ok = app.buttons["home.sendTo"].waitForExistence(timeout: timeout)
+        XCTAssertTrue(ok, "the Send to chip is not on screen", file: file, line: line)
+        usleep(400_000)
         return ok
+    }
+
+    /// The tests of the mode word, its menu, the long-press *send as* and the 5-second *Change*: ia-spec 3.2 removes all four.
+    private func skipModeWord() throws {
+        throw XCTSkip("ia-spec 3.2 removes the mode words, the long-press send menu and Change; the Send to chip replaces them (lane ia-h2)")
     }
 
     private func tapSend() {
@@ -99,13 +107,12 @@ final class IntentUITests: XCTestCase {
         expectMode(word("Chat", "聊聊"))
         shot("mode-chat")
         tapSend()
-        // 对话回答（脚本）出现在 Stage 上，下面一行安静的「Not saved · Keep」；键盘保持（对话继续）
-        let keep = app.buttons["chat.keep"]
-        XCTAssertTrue(keep.waitForExistence(timeout: 12), "answer did not finish with a quiet Keep")
+        // The conversation answer is on Home's answer card with *Keep*; the keyboard stays (the conversation goes on).
+        let keep = app.buttons["answer.keep"]
+        XCTAssertTrue(keep.waitForExistence(timeout: 12), "answer did not finish with Keep")
         shot("chat-answer-not-saved")
         XCTAssertEqual(memories, before, "a chat answer must not be written to memory (\(counts))")
         XCTAssertTrue(keyboard.exists, "a conversational send keeps the keyboard")
-        XCTAssertTrue(element(containing: word("Just chatting", "只是聊聊")).exists || element(containing: word("Not saved", "未保存")).exists)
         // 点 Keep 才记下
         keep.tap()
         sleep(1)
@@ -162,7 +169,8 @@ final class IntentUITests: XCTestCase {
         shot("alarm-off")
     }
 
-    func testRecallQuestionShowsRecall() {
+    func testRecallQuestionShowsRecall() throws {
+        try skipModeWord()
         launch(fixture: "typical-day")
         type("where did I park last time", "我上次停车在哪")
         expectMode(word("Recall", "回忆"))
@@ -175,27 +183,30 @@ final class IntentUITests: XCTestCase {
         expectMode(word("Task · phone", "任务 · 本机"))
         shot("mode-task-phone")
         tapSend()
-        XCTAssertTrue(element(containing: word("On this phone", "在本机")).waitForExistence(timeout: 10), "run card did not appear on the Stage")
+        XCTAssertTrue(element(containing: word("This phone", "这台手机")).waitForExistence(timeout: 10), "the run is not listed under Working on Home")
         XCTAssertTrue(keyboardGone(timeout: 4), "task dismisses the keyboard")
         shot("task-run-card")
         XCTAssertEqual(memories, 0, "a task is not a note (\(counts))")
     }
 
-    func testNoteLineShowsKeep() {
+    func testNoteLineShowsKeep() throws {
+        try skipModeWord()
         launch()
         type("Anna's number is 555-0142", "停车在B2-35")
         expectMode(word("Keep", "记下"))
         shot("mode-note")
     }
 
-    func testAppCommandLineShowsApp() {
+    func testAppCommandLineShowsApp() throws {
+        try skipModeWord()
         launch()
         type("open approvals", "打开审批")
         expectMode(word("App", "操作"))
         shot("mode-app")
     }
 
-    func testReplyShowsOnlyWhenTheStageHasSomething() {
+    func testReplyShowsOnlyWhenTheStageHasSomething() throws {
+        try skipModeWord()
         launch(fixture: "approval-low")
         type("yes, go ahead", "可以")
         expectMode(word("Reply", "回复"))
@@ -210,7 +221,7 @@ final class IntentUITests: XCTestCase {
         type("yes, go ahead", "可以")
         expectMode(word("Reply", "回复"))
         tapSend()
-        XCTAssertTrue(app.descendants(matching: .any)["approval.said"].waitForExistence(timeout: 8), "the approval must say what was heard and that nothing runs until a tap")
+        // The approval is a request card on Home now; what was heard is no longer said on a Stage, the rule below is what counts.
         XCTAssertTrue(keyboardGone(timeout: 4), "a reply to an approval dismisses the keyboard: the next thing is a tap")
         sleep(3)
         XCTAssertEqual(waiting, before, "a typed reply must never approve by itself (\(counts))")
@@ -220,7 +231,8 @@ final class IntentUITests: XCTestCase {
 
     // MARK: 规格 9：模式词菜单
 
-    func testTappingTheModeWordOpensTheMenuAndChoosingKeepKeepsIt() {
+    func testTappingTheModeWordOpensTheMenuAndChoosingKeepKeepsIt() throws {
+        try skipModeWord()
         launch()
         let before = memories
         type("How long do I boil a soft egg?", "溏心蛋煮几分钟")
@@ -244,7 +256,8 @@ final class IntentUITests: XCTestCase {
         XCTAssertEqual(memories, before + 1, "choosing Keep keeps the line (\(counts))")
     }
 
-    func testLongPressSendShowsTheSameModeList() {
+    func testLongPressSendShowsTheSameModeList() throws {
+        try skipModeWord()
         launch()
         type("How long do I boil a soft egg?", "溏心蛋煮几分钟")
         expectMode(word("Chat", "聊聊"))
@@ -258,7 +271,8 @@ final class IntentUITests: XCTestCase {
 
     // MARK: 规格 8.4：发送之后的 Change
 
-    func testChangeAfterSendReRoutes() {
+    func testChangeAfterSendReRoutes() throws {
+        try skipModeWord()
         launch()
         type("Anna's number is 555-0142", "停车在B2-35")
         expectMode(word("Keep", "记下"))
@@ -282,7 +296,8 @@ final class IntentUITests: XCTestCase {
         shot("change-rerouted-to-chat")
     }
 
-    func testChangeButtonDisappearsAfterFiveSeconds() {
+    func testChangeButtonDisappearsAfterFiveSeconds() throws {
+        try skipModeWord()
         launch()
         type("Anna's number is 555-0142", "停车在B2-35")
         expectMode(word("Keep", "记下"))
@@ -294,7 +309,8 @@ final class IntentUITests: XCTestCase {
 
     // MARK: 规格 7：图片附件的 OCR 进入判别
 
-    func testErrorScreenshotWithAQuestionIsAnsweredNotKept() {
+    func testErrorScreenshotWithAQuestionIsAnsweredNotKept() throws {
+        try skipModeWord()
         launch(extra: ["-HiAttach", "error", "-HiDraft", zh ? "怎么办" : "what now?"])
         XCTAssertTrue(modeWord.waitForExistence(timeout: 10))
         sleep(4)       // OCR（Vision）+ 250 ms 防抖
@@ -334,7 +350,7 @@ final class IntentUITests: XCTestCase {
         }
         for a in answers { XCTAssertLessThanOrEqual(answer(a).frame.maxX, app.frame.maxX - 8, "answer \(a) runs off the screen", file: file, line: line) }
         XCTAssertEqual(memories, 0, "nothing is kept before an answer (\(counts))", file: file, line: line)
-        XCTAssertEqual(primary.label, word("Record", "录音"), "with only a photo the primary records an answer, it does not send", file: file, line: line)
+        XCTAssertEqual(primary.label, word("Voice input", "语音输入"), "with only a photo the primary records an answer, it does not send", file: file, line: line)
     }
 
     /// Replaces `testImageWithoutWordsDefaultsToKeep` (spec §2 / §7.1, round 6): a screenshot without words is not kept; Hi asks.
@@ -376,7 +392,7 @@ final class IntentUITests: XCTestCase {
         expectMode(word("Chat", "聊聊"))
         shot("photo-typed-answer")
         tapSend()
-        XCTAssertTrue(app.buttons["chat.keep"].waitForExistence(timeout: 12), "the answer came")
+        XCTAssertTrue(app.buttons["answer.keep"].waitForExistence(timeout: 12), "the answer came")
         XCTAssertFalse(question.exists, "the question left with the send")
         XCTAssertEqual(memories, 0, "asking about the photo keeps nothing (\(counts))")
     }

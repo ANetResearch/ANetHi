@@ -196,15 +196,30 @@ final class KeyboardUITests: XCTestCase {
 
     // MARK: 项 4：发送后键盘去留
 
-    /// 长按发送的菜单是模式列表（与模式词菜单同一份）；每行的 id = `mode.<mode>[.<place>]`。
+    /// ia-spec 3.5: the Send to chip says where a message goes (the long-press *send as* is gone). `note` sends to Note through the
+    /// chip; anything else sends to Hi, whose router decides (an ask keeps the conversation going). The chip keeps its choice, so a
+    /// test that chose Note puts it back to Hi (`resetSendTo`).
     private func sendViaMenu(_ modeID: String) {
-        let item = app.buttons["mode." + modeID]
-        primary.press(forDuration: 0.9)
-        if !item.waitForExistence(timeout: 2.5) { primary.press(forDuration: 1.2) }   // 冷启动后的第一次长按偶尔被系统手势吃掉
-        XCTAssertTrue(item.waitForExistence(timeout: 4), "send menu did not open")
-        XCTAssertTrue(item.isHittable, "send menu item is not tappable (covered by the keyboard?)")
-        shot("send-menu-open")
-        if item.isHittable { item.tap() }
+        if modeID == "note" {
+            let chip = app.buttons["home.sendTo"]
+            XCTAssertTrue(chip.waitForExistence(timeout: 4), "the Send to chip is not on screen")
+            chip.tap()
+            let item = app.buttons["sendTo.note"]
+            XCTAssertTrue(item.waitForExistence(timeout: 4), "the Send to menu did not open")
+            XCTAssertTrue(item.isHittable, "the Note item is not tappable (covered by the keyboard?)")
+            shot("send-menu-open")
+            item.tap()
+        }
+        XCTAssertTrue(primary.waitForExistence(timeout: 4))
+        primary.tap()
+    }
+
+    private func resetSendTo() {
+        let chip = app.buttons["home.sendTo"]
+        guard chip.waitForExistence(timeout: 4) else { return }
+        chip.tap()
+        let hi = app.buttons["sendTo.hi"]
+        if hi.waitForExistence(timeout: 4) { hi.tap() }
     }
 
     func testAfterSendAskKeepsKeyboard() {
@@ -224,5 +239,6 @@ final class KeyboardUITests: XCTestCase {
         sendViaMenu("note")
         XCTAssertTrue(keyboardGone(timeout: 4), "keep must dismiss the keyboard")
         shot("after-keep-keyboard-dismissed")
+        resetSendTo()
     }
 }

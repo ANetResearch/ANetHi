@@ -55,16 +55,16 @@ final class PresenceE2EUITests: XCTestCase {
         app.typeText(text)
         let primary = app.descendants(matching: .any)["home.primary"]
         XCTAssertTrue(primary.waitForExistence(timeout: 5))
-        primary.press(forDuration: 0.9)
-        if !app.buttons["mode.task.phone"].waitForExistence(timeout: 2.5) { primary.press(forDuration: 1.2) }
-        XCTAssertTrue(app.buttons["mode.task.phone"].waitForExistence(timeout: 4), "send menu with Task · phone")
-        shot("01-send-menu")
-        app.buttons["mode.task.phone"].tap()
+        // ia-spec 3.5: no long-press *send as*; with Send to Hi (the default) the router starts the task on this phone by itself.
+        XCTAssertTrue(app.buttons["home.sendTo"].waitForExistence(timeout: 5), "the Send to chip")
+        sleep(1)
+        shot("01-send")
+        primary.tap()
     }
 
     /// Until the first tool call has settled (the card's progress moves past the first turn); taps Approve if the Stage asks.
     private func waitForFirstStepApprovingIfAsked() {
-        let approve = app.buttons["Approve"]
+        let approve = app.buttons["request.allowOnce"]      // the request card on Home (ia-spec 3.2)
         let end = Date().addingTimeInterval(20)
         while Date() < end {
             if approve.exists {
@@ -138,12 +138,10 @@ final class PresenceE2EUITests: XCTestCase {
     private func sendResearch() {
         let primary = app.descendants(matching: .any)["home.primary"]
         XCTAssertTrue(primary.waitForExistence(timeout: 5))
-        // Let the router settle on the mode word (Jev loads in the first seconds of a cold launch).
-        let mode = app.buttons["home.mode"]
-        let task = NSPredicate(format: "label CONTAINS[c] %@", zh ? "任务" : "Task")
-        let decided = XCTWaiter().wait(for: [expectation(for: task, evaluatedWith: mode)], timeout: 30) == .completed
+        // The mode word is gone (ia-spec 3.2): give the router the first seconds of a cold launch to load Jev, then send to Hi.
+        XCTAssertTrue(app.buttons["home.sendTo"].waitForExistence(timeout: 10), "the Send to chip")
+        sleep(8)
         shot("r01-composer-\(lang)")
-        XCTAssertTrue(decided, "the mode word says Task once Jev has decided (it said: \(mode.label))")
         primary.tap()
     }
 
