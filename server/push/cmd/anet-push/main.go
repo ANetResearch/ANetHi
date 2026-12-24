@@ -3,12 +3,14 @@
 //	anet-push serve    the relay: phone API on 127.0.0.1, mailbox watcher, APNs sender
 //	anet-push hubtap   the read-only hub mailbox tap (runs as the hub's user, no network)
 //	anet-push check    verify a hub.db schema (exit 3 when unsupported); used by install.sh
-//	anet-push sendtest send one wake or alert to a device token, to try the APNs key (owner setup)
+//	anet-push sendtest send one wake, alert or ring push to a device token, to try the APNs key (owner setup)
 //	anet-push version
 package main
 
 import (
 	"context"
+	"crypto/rand"
+	"encoding/base64"
 	"errors"
 	"flag"
 	"fmt"
@@ -33,8 +35,8 @@ import (
 	"github.com/ANetResearch/ANetHi/server/push/internal/tap"
 )
 
-// Version is set at build time.
-var Version = "dev"
+// Version is the release; the build may set it (-ldflags "-X main.Version=...").
+var Version = "0.3.0"
 
 func main() {
 	log.SetFlags(log.LstdFlags | log.LUTC)
@@ -102,8 +104,8 @@ func loopback(addr string) error {
 func serve(args []string) error {
 	fs := flag.NewFlagSet("serve", flag.ExitOnError)
 	listen := fs.String("listen", "127.0.0.1:8099", "phone API address (loopback only)")
-	adminSock := fs.String("admin-socket", "", "Unix socket for the internal Live Activity sender (empty: off)")
-	dataDir := fs.String("data-dir", "/var/lib/anet-push", "directory for push.db")
+	adminSock := fs.String("admin-socket", "", "Unix socket for the full health and the internal Live Activity sender (empty: off)")
+	dataDir := fs.String("data-dir", "/var/lib/anet-push", "directory for push.db and ring.db")
 	hubURL := fs.String("hub-url", "http://127.0.0.1:8088", "the hub whose agents may register (KEL lookups)")
 	hubDB := fs.String("hub-db", "", "read hub.db directly, read-only (needs file permission; see design 18 section 6)")
 	tapSock := fs.String("tap-socket", "", "read the mailbox through the hubtap helper at this Unix socket")
@@ -126,6 +128,13 @@ func serve(args []string) error {
 	eventsURL := fs.String("mailbox-events", "", "the hub's mailbox event sink to listen on, unix:///<path> (the value of anet-hub --mailbox-events); empty: off")
 	eventsMode := fs.String("mailbox-events-mode", "0660", "file mode of the event socket (octal); the hub's user needs write permission")
 	eventsGroup := fs.String("mailbox-events-group", "", "the group the event socket must have (the sink's own group, given to the hub; set by the directory's setgid bit, deploy/anet-push.tmpfiles); empty: not checked")
+	ringDB := fs.String("ring-db", "", "the ring store (default: ring.db in -data-dir)")
+	ringTTL := fs.Duration("ring-ttl", 4*time.Hour, "how long APNs may hold a ring push for an offline phone")
+	ringRate := fs.Float64("ring-rate", 20, "ring calls per second, all callers together")
+	ringBurst := fs.Int("ring-burst", 40, "burst of ring calls, all callers together")
+	ringHashBurst := fs.Int("ring-hash-burst", 10, "burst of ring calls for one ring token")
+	ringHashEvery := fs.Duration("ring-hash-every", 10*time.Second, "after the burst, one ring call per this interval for one ring token")
+	ringDeviceHour := fs.Int("ring-device-hour", 60, "rings per hour for one device, all its Inboxes together")
 	if err := parse(fs, args); err != nil {
 		return err
 	}
@@ -160,6 +169,9 @@ func serve(args []string) error {
 	if *hubDB != "" && *tapSock != "" {
 		return errors.New("-hub-db and -tap-socket are alternatives")
 	}
+	if *ringTTL <= 0 || *ringRate <= 0 || *ringBurst < 1 || *ringHashBurst < 1 || *ringHashEvery <= 0 || *ringDeviceHour < 1 {
+		return errors.New("-ring-ttl, -ring-rate, -ring-burst, -ring-hash-burst, -ring-hash-every and -ring-device-hour must be positive")
+	}
 
 	if err := os.MkdirAll(*dataDir, 0o700); err != nil {
 		return err
@@ -169,6 +181,14 @@ func serve(args []string) error {
 		return err
 	}
 	defer st.Close()
+	if *ringDB == "" {
+		*ringDB = filepath.Join(*dataDir, "ring.db")
+	}
+	rs, err := store.OpenRings(*ringDB, nil)
+	if err != nil {
+		return err
+	}
+	defer rs.Close()
 
 	var sender server.Sender
 	if *dry {
@@ -206,7 +226,9 @@ func serve(args []string) error {
 
 	v := &auth.Verifier{Service: *service, KELs: &auth.HubKELs{BaseURL: *hubURL}}
 	srv := server.New(server.Config{Service: *service, Topic: *topic, WakeInterval: *wakeEvery,
-		AlertInterval: *alertEvery, WatchInterval: *watchEvery}, st, v, sender, src, log.Default())
+		AlertInterval: *alertEvery, WatchInterval: *watchEvery, Version: Version,
+		RingTTL: *ringTTL, RingRate: *ringRate, RingBurst: *ringBurst, RingHashBurst: *ringHashBurst,
+		RingHashEvery: *ringHashEvery, RingDeviceHour: *ringDeviceHour}, st, rs, v, sender, src, log.Default())
 
 	ctx, stop := signal.NotifyContext(context.Background(), syscall.SIGINT, syscall.SIGTERM)
 	defer stop()
@@ -387,7 +409,8 @@ func sendtest(args []string) error {
 	fs := flag.NewFlagSet("sendtest", flag.ExitOnError)
 	token := fs.String("token", "", "hex device token (from the app, printed in its debug log)")
 	env := fs.String("env", "sandbox", "sandbox | production")
-	kind := fs.String("type", "wake", "wake | alert")
+	kind := fs.String("type", "wake", "wake | alert | ring")
+	ring := fs.Bool("ring", false, "send a ring push (the payload of a ring call, with random bytes as its sealed body) instead of -type")
 	topic := fs.String("apns-topic", "chat.anet.hi", "app bundle id")
 	keyFile := fs.String("apns-key-file", "", "APNs auth key .p8")
 	keyID := fs.String("apns-key-id", "", "10-character key id")
@@ -416,13 +439,25 @@ func sendtest(args []string) error {
 		return err
 	}
 	n := apns.Notification{Env: *env, Token: *token, Topic: *topic, Expiration: time.Now().Add(time.Minute)}
+	if *ring {
+		*kind = "ring"
+	}
 	switch *kind {
+	case "ring":
+		// Random bytes in place of a sealed body: ANet Hi 0.3.0 (3) shows its generic words with
+		// the sound; 0.3.1 (4) cannot open the body and shows its silent "could not be read".
+		sealed, collapse := make([]byte, 1564), make([]byte, 16)
+		rand.Read(sealed)
+		rand.Read(collapse)
+		c := base64.RawURLEncoding.EncodeToString(collapse)
+		n.PushType, n.Priority, n.CollapseID = apns.TypeAlert, 10, c
+		n.Payload = apns.RingPayload(base64.RawURLEncoding.EncodeToString(sealed), c)
 	case "wake":
 		n.PushType, n.Priority, n.CollapseID, n.Payload = apns.TypeBackground, 5, "anet-wake", apns.WakePayload()
 	case "alert":
 		n.PushType, n.Priority, n.CollapseID, n.Payload = apns.TypeAlert, 10, "anet-new", apns.AlertPayload()
 	default:
-		return errors.New("-type is wake or alert")
+		return errors.New("-type is wake, alert or ring")
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

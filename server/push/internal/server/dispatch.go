@@ -17,7 +17,8 @@ const (
 
 // dispatcher turns "mail arrived for aid" into at most one push per device per interval. The
 // first event sends at once; events inside the interval set one trailing send for its end, so a
-// burst costs two pushes and a message is never left without a wake behind it.
+// burst costs two pushes and a message is never left without a wake behind it. A ring (ring.go)
+// counts as the device's latest push and cancels its trailing send.
 type dispatcher struct {
 	s   *Server
 	sem chan struct{}
@@ -80,8 +81,13 @@ func (d *dispatcher) notify(dev store.Device) {
 		go d.push(dev)
 		return
 	}
-	st.timer = time.AfterFunc(wait, func() {
+	var t *time.Timer
+	t = time.AfterFunc(wait, func() {
 		d.mu.Lock()
+		if st.timer != t { // cancelled meanwhile: a ring took its place, or the AID unregistered
+			d.mu.Unlock()
+			return
+		}
 		st.timer = nil
 		st.last = d.s.Now()
 		d.mu.Unlock()
@@ -96,6 +102,7 @@ func (d *dispatcher) notify(dev store.Device) {
 			}
 		}
 	})
+	st.timer = t
 }
 
 // forget drops the timers of aid (unregister).
@@ -106,6 +113,7 @@ func (d *dispatcher) forget(aid string) {
 		if len(k) > len(aid) && k[:len(aid)] == aid && k[len(aid)] == '/' {
 			if st.timer != nil {
 				st.timer.Stop()
+				st.timer = nil
 			}
 			delete(d.state, k)
 		}
@@ -151,6 +159,9 @@ func (s *Server) deliver(ctx context.Context, aid string, n apns.Notification, o
 			s.health.dead.Add(1)
 			if err := s.Store.DeleteToken(ctx, n.Token); err != nil {
 				s.Log.Printf("delete token %s: %v", Hash(n.Token), err)
+			}
+			if err := s.Rings.DeleteToken(ctx, n.Token); err != nil {
+				s.Log.Printf("delete the rings of token %s: %v", Hash(n.Token), err)
 			}
 			if onDead != nil {
 				onDead()

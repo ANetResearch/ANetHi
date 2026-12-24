@@ -328,3 +328,18 @@ func TestLiveActivityPayload(t *testing.T) {
 		}
 	}
 }
+
+func TestRingPayload(t *testing.T) {
+	sealed, collapse := strings.Repeat("A", 2086), strings.Repeat("B", 22)
+	want := `{"anet":{"c":"` + collapse + `","s":"` + sealed + `","v":1},"aps":{"alert":{"loc-key":"ANET_PUSH_BODY","title-loc-key":"ANET_PUSH_TITLE"},"content-available":1,"interruption-level":"time-sensitive","mutable-content":1,"sound":"default","thread-id":"anet"}}`
+	if got := string(RingPayload(sealed, collapse)); got != want {
+		t.Fatalf("ring payload\n%s\nwant\n%s", got, want)
+	}
+	if n := len(RingPayload(sealed, collapse)); n > 4096 || n > 2400 {
+		t.Fatalf("%d bytes", n)
+	}
+	// the other builders are untouched by the ring
+	if string(WakePayload()) != `{"aps":{"content-available":1}}` || strings.Contains(string(AlertWakePayload()), "sound") {
+		t.Fatal("a ring change reached the wake or alert payload")
+	}
+}

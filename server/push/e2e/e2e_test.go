@@ -12,6 +12,7 @@ package e2e
 
 import (
 	"bytes"
+	"context"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -270,13 +271,14 @@ func TestWakeReachesAPNsWithoutContent(t *testing.T) {
 	t.Logf("anet-push log:\n%s", out)
 }
 
-// relay is one anet-push process of a test, with its fake APNs.
+// relay is one anet-push process of a test, with its fake APNs and its admin socket.
 type relay struct {
-	base string
-	fake *fakeAPNs
-	logs *safeBuf
-	cmd  *exec.Cmd
-	once sync.Once
+	base  string
+	admin string // the admin socket: GET /internal/v1/health
+	fake  *fakeAPNs
+	logs  *safeBuf
+	cmd   *exec.Cmd
+	once  sync.Once
 }
 
 // stop ends this relay (our own child, by its process handle) and waits for it.
@@ -294,11 +296,18 @@ func (r *relay) stop() {
 	})
 }
 
-// startRelay runs anet-push serve with the fake APNs and the given extra flags.
+// startRelay runs anet-push serve with the fake APNs, an admin socket in its temporary directory
+// and the given extra flags.
 func startRelay(t *testing.T, extra ...string) *relay {
 	t.Helper()
+	return startRelayIn(t, t.TempDir(), extra...)
+}
+
+// startRelayIn is startRelay with the data directory under dir, so that a test can stop a relay
+// and start another on the same push.db and ring.db.
+func startRelayIn(t *testing.T, dir string, extra ...string) *relay {
+	t.Helper()
 	fake := startAPNs(t)
-	dir := t.TempDir()
 	caPath := filepath.Join(dir, "ca.pem")
 	os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fake.srv.Certificate().Raw}), 0o600)
 	k, _ := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
@@ -307,8 +316,9 @@ func startRelay(t *testing.T, extra ...string) *relay {
 	os.WriteFile(keyPath, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600)
 	addr := freePort(t)
 	logs := &safeBuf{}
+	admin := filepath.Join(dir, "admin.sock")
 	args := append([]string{"serve",
-		"-listen", addr, "-data-dir", filepath.Join(dir, "data"), "-hub-url", hubURL, "-service", service,
+		"-listen", addr, "-data-dir", filepath.Join(dir, "data"), "-hub-url", hubURL, "-service", service, "-admin-socket", admin,
 		"-apns-key-file", keyPath, "-apns-key-id", "E2EKEY1234", "-apns-team-id", "E2ETEAM123",
 		"-apns-sandbox-host", fake.srv.URL, "-apns-production-host", fake.srv.URL, "-apns-ca-file", caPath,
 		"-wake-interval", "2s", "-alert-interval", "2s"}, extra...)
@@ -317,7 +327,7 @@ func startRelay(t *testing.T, extra ...string) *relay {
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)
 	}
-	r := &relay{base: "http://" + addr, fake: fake, logs: logs, cmd: cmd}
+	r := &relay{base: "http://" + addr, admin: admin, fake: fake, logs: logs, cmd: cmd}
 	t.Cleanup(func() {
 		r.stop()
 		if t.Failed() {
@@ -335,7 +345,24 @@ func startRelay(t *testing.T, extra ...string) *relay {
 	return r
 }
 
+// health reads the full health from the admin socket; the public route answers only ok.
 func (r *relay) health(t *testing.T) map[string]any {
+	t.Helper()
+	c := &http.Client{Transport: &http.Transport{DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+		return (&net.Dialer{}).DialContext(ctx, "unix", r.admin)
+	}}, Timeout: 5 * time.Second}
+	resp, err := c.Get("http://admin/internal/v1/health")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer resp.Body.Close()
+	var out map[string]any
+	json.NewDecoder(resp.Body).Decode(&out)
+	return out
+}
+
+// publicHealth reads GET /push/healthz, which must say nothing but ok.
+func (r *relay) publicHealth(t *testing.T) map[string]any {
 	t.Helper()
 	resp, err := http.Get(r.base + "/push/healthz")
 	if err != nil {
@@ -344,6 +371,9 @@ func (r *relay) health(t *testing.T) map[string]any {
 	defer resp.Body.Close()
 	var out map[string]any
 	json.NewDecoder(resp.Body).Decode(&out)
+	if len(out) != 1 {
+		t.Errorf("the public health says more than ok: %v", out)
+	}
 	return out
 }
 
@@ -392,7 +422,10 @@ func TestWakeThroughEventSink(t *testing.T) {
 	h := r.health(t)
 	ev, _ := h["events"].(map[string]any)
 	if ev == nil || ev["taken"].(float64) < 1 || ev["refused"] != float64(0) || h["ok"] != true {
-		t.Errorf("healthz %v", h)
+		t.Errorf("admin health %v", h)
+	}
+	if p := r.publicHealth(t); p["ok"] != true {
+		t.Errorf("public health %v", p)
 	}
 	if out := r.logs.String(); strings.Contains(out, phone.AID()) || strings.Contains(out, token) {
 		t.Error("the relay's log names the AID or the token")

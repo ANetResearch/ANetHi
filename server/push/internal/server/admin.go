@@ -96,10 +96,12 @@ func (s *Server) SendLiveActivity(ctx context.Context, p LiveActivityPush) error
 	return nil
 }
 
-// AdminHandler serves the internal sender. It has no authentication of its own: it is meant for
-// a Unix socket whose file mode is the access control.
+// AdminHandler serves the internal sender and the full health (GET /internal/v1/health). It has
+// no authentication of its own: it is meant for a Unix socket whose file mode is the access
+// control.
 func (s *Server) AdminHandler() http.Handler {
 	mux := http.NewServeMux()
+	mux.HandleFunc("GET /internal/v1/health", s.hAdminHealth)
 	mux.HandleFunc("POST /internal/v1/live-activity", func(w http.ResponseWriter, r *http.Request) {
 		var p LiveActivityPush
 		dec := json.NewDecoder(http.MaxBytesReader(w, r.Body, 16<<10))

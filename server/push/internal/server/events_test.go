@@ -3,8 +3,6 @@ package server
 import (
 	"context"
 	"net"
-	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -51,7 +49,7 @@ func TestEventSinkWakesARegisteredDevice(t *testing.T) {
 	if n.Token != tokA || string(n.Payload) != `{"aps":{"content-available":1}}` {
 		t.Fatalf("%+v", n)
 	}
-	code, out := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil))
+	code, out := r.adminHealth()
 	ev, _ := out["events"].(map[string]any)
 	if code != 200 || ev == nil || ev["taken"] != float64(1) || ev["refused"] != float64(0) {
 		t.Fatalf("healthz %d %v", code, out)
@@ -65,7 +63,7 @@ func TestEventSinkIgnoresUnregisteredAndMalformed(t *testing.T) {
 	hubSend(t, path, `{"aid":"`+r.c.AID()+`","x":1}`)
 	hubSend(t, path, `garbage`)
 	waitFor(t, func() bool {
-		_, out := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil))
+		_, out := r.adminHealth()
 		ev, _ := out["events"].(map[string]any)
 		return ev != nil && ev["taken"] == float64(1) && ev["refused"] == float64(2)
 	})

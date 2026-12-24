@@ -56,6 +56,26 @@ type Config struct {
 	// RequestRate and RequestBurst bound signed-endpoint requests per second, all callers together.
 	RequestRate  float64
 	RequestBurst int
+
+	// Version is the build's version, reported on the admin health route.
+	Version string
+	// RingTTL is how long APNs may hold a ring push for an offline phone. It is the same for
+	// every ring, so that the expiry tells nothing about the kind.
+	RingTTL time.Duration
+	// RingRate and RingBurst bound ring calls per second, all callers together. The limiter is
+	// separate from that of the signed endpoints, so that ring calls never crowd out
+	// registrations.
+	RingRate  float64
+	RingBurst int
+	// RingHashBurst and RingHashEvery bound the ring calls for one ring token: a burst, then one
+	// per RingHashEvery.
+	RingHashBurst int
+	RingHashEvery time.Duration
+	// RingDeviceHour bounds the rings of one device per hour, all its Inboxes together.
+	RingDeviceHour int
+	// RingWait is how long a ring call waits for APNs (its retries included) before the relay
+	// answers 502 and leaves the retry to the Inbox; below the Inbox's 10 s per attempt.
+	RingWait time.Duration
 }
 
 // Defaults fills zero fields.
@@ -87,12 +107,37 @@ func (c *Config) Defaults() {
 	if c.RequestBurst == 0 {
 		c.RequestBurst = 100
 	}
+	if c.Version == "" {
+		c.Version = "dev"
+	}
+	if c.RingTTL == 0 {
+		c.RingTTL = 4 * time.Hour
+	}
+	if c.RingRate == 0 {
+		c.RingRate = 20
+	}
+	if c.RingBurst == 0 {
+		c.RingBurst = 40
+	}
+	if c.RingHashBurst == 0 {
+		c.RingHashBurst = 10
+	}
+	if c.RingHashEvery == 0 {
+		c.RingHashEvery = 10 * time.Second
+	}
+	if c.RingDeviceHour == 0 {
+		c.RingDeviceHour = 60
+	}
+	if c.RingWait == 0 {
+		c.RingWait = 8 * time.Second
+	}
 }
 
 // Server wires everything.
 type Server struct {
 	Cfg    Config
 	Store  *store.Store
+	Rings  *store.Rings
 	Auth   *auth.Verifier
 	APNs   Sender
 	Source hubdb.Source // nil: no watcher
@@ -101,22 +146,29 @@ type Server struct {
 
 	disp    *dispatcher
 	limiter *limiter
-	health  health
+	// ringLimiter bounds ring calls (POST /push/v1/ring) of all callers together; ringLimits per
+	// ring token and per device.
+	ringLimiter *limiter
+	ringLimits  *ringLimits
+	health      health
 	// recent holds, per AID, when the hub's event sink last reported mail for it, so that the
 	// watcher (reconciliation, when the sink runs) does not wake a device a second time for the
 	// same rows.
 	recent recentEvents
 }
 
-// New returns a server; call Handler, AdminHandler and RunWatcher.
-func New(cfg Config, st *store.Store, v *auth.Verifier, ap Sender, src hubdb.Source, lg *log.Logger) *Server {
+// New returns a server; call Handler, AdminHandler and RunWatcher. rs is the ring store
+// (ring.db).
+func New(cfg Config, st *store.Store, rs *store.Rings, v *auth.Verifier, ap Sender, src hubdb.Source, lg *log.Logger) *Server {
 	cfg.Defaults()
 	if lg == nil {
 		lg = log.Default()
 	}
 	v.Start()
-	s := &Server{Cfg: cfg, Store: st, Auth: v, APNs: ap, Source: src, Log: lg, Now: time.Now}
+	s := &Server{Cfg: cfg, Store: st, Rings: rs, Auth: v, APNs: ap, Source: src, Log: lg, Now: time.Now}
 	s.limiter = newLimiter(cfg.RequestRate, cfg.RequestBurst)
+	s.ringLimiter = newLimiter(cfg.RingRate, cfg.RingBurst)
+	s.ringLimits = newRingLimits(cfg)
 	s.disp = newDispatcher(s)
 	return s
 }
@@ -135,6 +187,7 @@ func (s *Server) Handler() http.Handler {
 	mux.HandleFunc("POST /push/v1/register", s.signed(auth.ActionRegister, s.hRegister))
 	mux.HandleFunc("POST /push/v1/unregister", s.signed(auth.ActionUnregister, s.hUnregister))
 	mux.HandleFunc("POST /push/v1/live-activity", s.signed(auth.ActionLiveActivity, s.hLiveActivity))
+	mux.HandleFunc("POST /push/v1/ring", s.hRing) // unsigned: the Inbox proves itself with the ring token
 	mux.HandleFunc("GET /push/healthz", s.hHealth)
 	return mux
 }
@@ -182,13 +235,35 @@ func decodeStrict(body []byte, v any) error {
 	return nil
 }
 
-// RegisterRequest is the body of POST /push/v1/register.
+// RegisterRequest is the body of POST /push/v1/register. rings are the hashes of the device's
+// ring tokens, hex(SHA-256(T)), one for each ANet Inbox the phone wants rings from (two during a
+// rotation of its secret): at most store.MaxRingsPerDevice distinct values. A registration
+// without rings removes the device's rings.
 type RegisterRequest struct {
 	AID          string   `json:"aid"`
 	APNsToken    string   `json:"apns_token"`
 	Env          string   `json:"env"`
 	Topics       []string `json:"topics"`
 	LAStartToken string   `json:"la_start_token,omitempty"`
+	Rings        []string `json:"rings,omitempty"`
+}
+
+// Features are the optional features this relay offers; the answer to a registration lists them.
+var Features = []string{"ring"}
+
+// validRings reports whether rings are at most store.MaxRingsPerDevice distinct ring hashes.
+func validRings(rings []string) bool {
+	if len(rings) > store.MaxRingsPerDevice {
+		return false
+	}
+	seen := map[string]bool{}
+	for _, h := range rings {
+		if !store.ValidRingHash(h) || seen[h] {
+			return false
+		}
+		seen[h] = true
+	}
+	return true
 }
 
 func (s *Server) hRegister(w http.ResponseWriter, r *http.Request, aid string, body []byte) {
@@ -209,6 +284,9 @@ func (s *Server) hRegister(w http.ResponseWriter, r *http.Request, aid string, b
 		return
 	case req.LAStartToken != "" && !store.ValidToken(req.LAStartToken):
 		writeErr(w, http.StatusBadRequest, "bad_token", "la_start_token must be lower-case hex")
+		return
+	case !validRings(req.Rings):
+		writeErr(w, http.StatusBadRequest, "bad_ring", fmt.Sprintf("rings are at most %d distinct SHA-256 hashes in lower-case hex", store.MaxRingsPerDevice))
 		return
 	}
 	d := store.Device{AID: aid, Token: req.APNsToken, Env: req.Env, LAStartToken: req.LAStartToken}
@@ -232,8 +310,36 @@ func (s *Server) hRegister(w http.ResponseWriter, r *http.Request, aid string, b
 		writeErr(w, http.StatusInternalServerError, "store", "could not save the registration")
 		return
 	}
-	s.Log.Printf("register aid=%s token=%s env=%s wake=%t alert=%t", Hash(aid), Hash(d.Token), d.Env, d.Wake, d.Alert)
-	writeJSON(w, http.StatusOK, map[string]any{"ok": true})
+	taken, err := s.setRings(r.Context(), d, req.Rings)
+	if err != nil {
+		s.Log.Printf("register %s: rings: %v", Hash(aid), err)
+		writeErr(w, http.StatusInternalServerError, "store", "could not save the rings")
+		return
+	}
+	s.Log.Printf("register aid=%s token=%s env=%s wake=%t alert=%t rings=%d taken=%d", Hash(aid), Hash(d.Token), d.Env, d.Wake, d.Alert,
+		len(req.Rings)-len(taken), len(taken))
+	out := map[string]any{"ok": true, "features": Features}
+	if len(taken) > 0 {
+		out["rings_taken"] = taken
+	}
+	writeJSON(w, http.StatusOK, out)
+}
+
+// setRings makes rings the device's rings and follows the registration in ring.db: a token that
+// moved from another AID, and devices dropped past store.MaxDevicesPerAID, lose their rings.
+func (s *Server) setRings(ctx context.Context, d store.Device, rings []string) ([]string, error) {
+	devs, err := s.Store.Devices(ctx, d.AID)
+	if err != nil {
+		return nil, err
+	}
+	tokens := make([]string, 0, len(devs))
+	for _, dev := range devs {
+		tokens = append(tokens, dev.Token)
+	}
+	if err := s.Rings.Follow(ctx, d.AID, d.Token, tokens); err != nil {
+		return nil, err
+	}
+	return s.Rings.SetRings(ctx, d.AID, d.Token, rings)
 }
 
 // UnregisterRequest is the body of POST /push/v1/unregister. An empty apns_token removes every
@@ -260,6 +366,10 @@ func (s *Server) hUnregister(w http.ResponseWriter, r *http.Request, aid string,
 	n, err := s.Store.DeleteDevice(r.Context(), aid, req.APNsToken)
 	if err != nil {
 		writeErr(w, http.StatusInternalServerError, "store", "could not remove the registration")
+		return
+	}
+	if _, err := s.Rings.DeleteDevice(r.Context(), aid, req.APNsToken); err != nil {
+		writeErr(w, http.StatusInternalServerError, "store", "could not remove the rings")
 		return
 	}
 	s.disp.forget(aid)
@@ -347,6 +457,13 @@ type health struct {
 	sent        atomic.Int64
 	dead        atomic.Int64
 	dropped     atomic.Int64
+	// ring calls: accepted (202), unknown (404 unknown_ring), limited (429), refused (400) and
+	// failed (APNs did not take the push: 502)
+	ringsAccepted atomic.Int64
+	ringsUnknown  atomic.Int64
+	ringsLimited  atomic.Int64
+	ringsRefused  atomic.Int64
+	ringsFailed   atomic.Int64
 	// events is the hub's event sink while it is read (datagrams taken and refused).
 	events *events.Listener
 }
@@ -357,7 +474,8 @@ func (h *health) setWatcher(state, note string, now time.Time) {
 	h.mu.Unlock()
 }
 
-func (s *Server) hHealth(w http.ResponseWriter, r *http.Request) {
+// report is the relay's health: whether it is ok, and the full object of the admin route.
+func (s *Server) report() (map[string]any, bool) {
 	h := &s.health
 	h.mu.Lock()
 	out := map[string]any{
@@ -387,8 +505,35 @@ func (s *Server) hHealth(w http.ResponseWriter, r *http.Request) {
 		ok = false
 	}
 	h.mu.Unlock()
-	status := http.StatusOK
 	out["ok"] = ok
+	return out, ok
+}
+
+// hHealth is the public health route, which nginx passes without access control: it answers
+// only {"ok":bool} (503 when not ok). Counters would give anyone a timeline of push activity,
+// and with rings a timeline of the owner's announced events; they are on the admin route.
+func (s *Server) hHealth(w http.ResponseWriter, r *http.Request) {
+	_, ok := s.report()
+	status := http.StatusOK
+	if !ok {
+		status = http.StatusServiceUnavailable
+	}
+	writeJSON(w, status, map[string]any{"ok": ok})
+}
+
+// hAdminHealth is GET /internal/v1/health on the admin socket: the full health object, the
+// version, the features and the ring counters, with the public route's status codes.
+func (s *Server) hAdminHealth(w http.ResponseWriter, r *http.Request) {
+	out, ok := s.report()
+	h := &s.health
+	out["version"] = s.Cfg.Version
+	out["features"] = Features
+	out["rings_accepted"] = h.ringsAccepted.Load()
+	out["rings_unknown"] = h.ringsUnknown.Load()
+	out["rings_limited"] = h.ringsLimited.Load()
+	out["rings_refused"] = h.ringsRefused.Load()
+	out["rings_failed"] = h.ringsFailed.Load()
+	status := http.StatusOK
 	if !ok {
 		status = http.StatusServiceUnavailable
 	}

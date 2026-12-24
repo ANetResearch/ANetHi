@@ -307,7 +307,7 @@ func TestWatcherRefusesAnUnknownSchemaAndRecovers(t *testing.T) {
 	r.register(nil)
 	go r.srv.RunWatcher(ctx)
 	waitFor(t, func() bool { return healthState(r.srv) == "schema-refused" })
-	if code, out := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil)); code != 503 || out["watcher"] != "schema-refused" {
+	if code, out := r.adminHealth(); code != 503 || out["watcher"] != "schema-refused" {
 		t.Fatalf("%d %v", code, out)
 	}
 	if _, ok, _ := r.st.Meta(ctx, metaCursor); ok {

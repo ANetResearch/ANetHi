@@ -39,6 +39,28 @@ func alertPayload(wake bool) []byte {
 	return b
 }
 
+// RingPayload is the payload of a ring push (the feature ring of ANet Inbox 0.4.1): the sealed
+// ring body and its collapse value as the Inbox sent them, under "anet", and the same alert for
+// every ring: the generic localisation keys, the default sound, time-sensitive, mutable-content
+// (the notification service extension opens the body on the phone and words the banner),
+// content-available and the thread. Nothing in it tells the kind of the ring, the AID, the
+// device token or the ring token. The collapse value repeats the apns-collapse-id header so that
+// the extension can check that the body was sealed for it.
+func RingPayload(sealed, collapse string) []byte {
+	b, _ := json.Marshal(map[string]any{
+		"anet": map[string]any{"c": collapse, "s": sealed, "v": 1},
+		"aps": map[string]any{
+			"alert":              map[string]string{"title-loc-key": AlertTitleKey, "loc-key": AlertBodyKey},
+			"content-available":  1,
+			"interruption-level": "time-sensitive",
+			"mutable-content":    1,
+			"sound":              "default",
+			"thread-id":          "anet",
+		},
+	})
+	return b
+}
+
 // LiveActivity is one ActivityKit push.
 type LiveActivity struct {
 	Event        string          // "update" | "end" | "start"

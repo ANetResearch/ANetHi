@@ -102,8 +102,12 @@ cmd_start() {
   run "$SYSTEMCTL" enable --now anet-push.service
   [ -n "$DRY_RUN" ] && return
   sleep 2
-  curl -fsS http://127.0.0.1:8099/push/healthz; echo
+  health; echo
 }
+
+# The full health (version, counters, rings) is on the admin socket; the public route answers
+# only {"ok":bool}.
+health() { curl -fsS --unix-socket "$ROOT/run/anet-push/admin.sock" http://admin/internal/v1/health; }
 
 # Insert the include line before the first "location / {" that follows "listen 443" in the vhost.
 insert_include() {
@@ -139,6 +143,7 @@ cmd_reload() { need_root; run "$NGINX_BIN" -t; run "$SYSTEMCTL" reload nginx; }
 
 cmd_status() {
   "$SYSTEMCTL" --no-pager status anet-push-tap.service anet-push.service 2>&1 | sed -n '1,14p' || true
+  health 2>&1 || true; echo
   curl -fsS http://127.0.0.1:8099/push/healthz 2>&1 || true; echo
 }
 

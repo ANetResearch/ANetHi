@@ -198,6 +198,23 @@ func (s *Store) Devices(ctx context.Context, aid string) ([]Device, error) {
 	return out, rows.Err()
 }
 
+// Device returns the device (aid, token); ok is false when it is not registered.
+func (s *Store) Device(ctx context.Context, aid, token string) (Device, bool, error) {
+	d := Device{AID: aid, Token: token}
+	var w, a int
+	var at int64
+	err := s.db.QueryRowContext(ctx, `SELECT env, wake, alert, la_start, registered_at FROM device WHERE aid=? AND token=?`,
+		aid, token).Scan(&d.Env, &w, &a, &d.LAStartToken, &at)
+	if errors.Is(err, sql.ErrNoRows) {
+		return d, false, nil
+	}
+	if err != nil {
+		return d, false, err
+	}
+	d.Wake, d.Alert, d.RegisteredAt = w != 0, a != 0, time.UnixMilli(at)
+	return d, true, nil
+}
+
 // HasAID reports whether aid has any device.
 func (s *Store) HasAID(ctx context.Context, aid string) (bool, error) {
 	var one int

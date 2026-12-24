@@ -154,8 +154,8 @@ Device experiments that must precede promises (none could be run here): (a) chai
 | Party | Sees | Never sees |
 |---|---|---|
 | Hub | AIDs, that an envelope arrived and when, size; already true today | Content (sealed to the recipient) |
-| Relay (anet-push) | AID, APNs token, environment, chosen topics, Live Activity token and run id, the time mail arrived for the AID (from the mailbox row id and AID only), rare KEL lookups | Content, sender, the envelope (the watcher selects `id` and `to_aid`; `payload`, digest and capability columns are never read; a test fails if a query names `payload`), the phone's IP (no forwarded headers, no access log) |
-| Apple (APNs) | Device token, topic, timing, push type, payload | Content: wake payload is exactly `{"aps":{"content-available":1}}`; alert payload is two localisation keys and `mutable-content` |
+| Relay (anet-push) | AID, APNs token, environment, chosen topics, Live Activity token and run id, the time mail arrived for the AID (from the mailbox row id and AID only), rare KEL lookups. Rings (0.3.0, section 11): the hashes `hex(SHA-256(T))` of the device's ring tokens (so how many Inboxes are armed per phone), and per ring call the ring token T while the call is handled, its time, a ciphertext of fixed size and an opaque collapse value | Content, sender, the envelope (the watcher selects `id` and `to_aid`; `payload`, digest and capability columns are never read; a test fails if a query names `payload`), the phone's IP (no forwarded headers, no access log). Rings: the ring secret and the keys derived from it, titles, results, request texts, steps, agent and computer names, the kind of a ring, the calling computer's address (nginx blanks it) |
+| Apple (APNs) | Device token, topic, timing, push type, payload | Content: wake payload is exactly `{"aps":{"content-available":1}}`; alert payload is two localisation keys and `mutable-content`. A ring push is the same for every kind: the generic keys, the default sound, time-sensitive, `mutable-content`, `content-available`, the thread, a ciphertext of 1564 bytes and the collapse value; expiry 4 h for every ring |
 | Phone | Everything, after decrypting | |
 
 Rules this design enforces:
@@ -165,6 +165,8 @@ Rules this design enforces:
 - Logs: AIDs and tokens appear only as the first 4 bytes of a SHA-256 (8 hex characters); a test greps the log for the full values. nginx keeps no access log on this path (snippet states it) and passes no `X-Forwarded-For`.
 - The new fact the relay creates is the link AID to device token to Apple. It exists only while registered, is deleted on unregister, on `410`, and on `BadDeviceToken`. The user-facing text must say that "a wake signal goes through Apple" (as doc 13 section 2.5 already requires) and that the relay is run by the hub operator.
 - The relay runs on the same host as the hub, so it adds no new operator who can see mailbox timing.
+- Rings (section 11) let the relay and Apple learn when announced events happen and, from patterns, more than a silent wake shows: every ring means the owner was away from that computer; a second ring with the same collapse value marks a request and its close (or a retry); a sealed answer through the hub seconds after a ring marks a request answered from the phone; the relay links ring token hashes to devices. The host's operator sees the TLS connection of the Inbox's computer for each ring; the relay process does not (nginx blanks the address). A TLS-intercepting proxy on the computer's network sees T, the ciphertext and the collapse value; a replay is a duplicate on the phone (no sound) and a ring released late is shown as earlier, without sound, after its freshness window.
+- The public `GET /push/healthz` answers only `{"ok":bool}` since 0.3.0: counters on a route anyone can read gave a timeline of push activity, and with rings would time the owner's announced events. The counters are on the admin socket (`GET /internal/v1/health`).
 
 ## 5. The wake signal from the hub to the relay
 
@@ -275,14 +277,15 @@ Why not literally relayauth: a different prefix, so a push signature is never va
 
 | Endpoint | Body | Effect |
 |---|---|---|
-| `POST /push/v1/register` | `{aid, apns_token, env: "sandbox"\|"production", topics?: ["wake","alert"], la_start_token?}` | Upserts the device. `topics` defaults to `["wake"]`; with `alert` the relay sends alert pushes, and with both topics that alert also carries `content-available` (section 10.3). A token registered under another AID moves (one install, one owner). At most 5 devices per AID (oldest dropped). Tokens are lower-case hex, 64-512 chars (200 before 2026-12-03: a simulator's push-to-start token is 256) |
+| `POST /push/v1/register` | `{aid, apns_token, env: "sandbox"\|"production", topics?: ["wake","alert"], la_start_token?, rings?: ["<64 hex>", ...]}` | Upserts the device and makes `rings` its ring hashes exactly (section 11.2); answers `{"ok":true,"features":["ring"]}` plus `rings_taken` when another AID holds one of them. `topics` defaults to `["wake"]`; with `alert` the relay sends alert pushes, and with both topics that alert also carries `content-available` (section 10.3). A token registered under another AID moves (one install, one owner). At most 5 devices per AID (oldest dropped). Tokens are lower-case hex, 64-512 chars (200 before 2026-12-03: a simulator's push-to-start token is 256) |
 | `POST /push/v1/unregister` | `{aid, apns_token?}` | Removes that token, or all devices and Live Activity tokens of the AID; cancels pending wakes |
 | `POST /push/v1/live-activity` | `{aid, run_id, update_token, ttl, env?}` | Stores the update token of a run for `ttl` seconds (capped at 12 h); `ttl: 0` deletes; `env` defaults to the AID's newest device |
-| `GET /push/healthz` | none | `{ok, watcher, sent, dead, dropped, ...}`; 503 when the watcher is stopped or erroring, or APNs rejected the provider token. No counts of devices or AIDs |
+| `POST /push/v1/ring` | `{v: 1, token, body, collapse}`, unsigned, at most 4 KiB | One ring push (section 11.3); 202, 400, 404 `unknown_ring`, 429 with `Retry-After`, 502 `apns_failed` |
+| `GET /push/healthz` | none | `{"ok":bool}` only (0.3.0; before, the counters too); 503 when the watcher is stopped or erroring, or APNs rejected the provider token. The full object is `GET /internal/v1/health` on the admin socket, with `version`, `features` and the ring counters. No counts of devices or AIDs |
 
 All answer JSON; refusals are `{error, reason}` with reasons such as `ts_stale`, `replayed`, `bad_signature`, `unknown_aid`, `aid_mismatch`, `bad_token`. A global limiter (50 requests/s, burst 100) bounds the signed endpoints; per-client limits are impossible because the relay never sees an address.
 
-Internal sender: `Server.SendLiveActivity` and, on a Unix socket given by `--admin-socket` (file mode 0660, no other authentication), `POST /internal/v1/live-activity` with `{aid, run_id, event: update|end|start, content_state, stale_in_s, dismiss_in_s, priority: 5|10, alert_title, alert_body, attributes_type, attributes, input_push_token}`. Default priority 5 (outside the update budget). `start` goes to the push-to-start token of each device that gave one and must carry an alert. A `410` deletes the token. Who calls it is the integration phase (a delegated computer agent's status, or the harness's own reconciliation); nothing calls it today.
+Internal sender and health: `Server.SendLiveActivity` and, on a Unix socket given by `--admin-socket` (file mode 0660, no other authentication), `GET /internal/v1/health` (section 11.5) and `POST /internal/v1/live-activity` with `{aid, run_id, event: update|end|start, content_state, stale_in_s, dismiss_in_s, priority: 5|10, alert_title, alert_body, attributes_type, attributes, input_push_token}`. Default priority 5 (outside the update budget). `start` goes to the push-to-start token of each device that gave one and must carry an alert. A `410` deletes the token. Who calls it is the integration phase (a delegated computer agent's status, or the harness's own reconciliation); nothing calls it today.
 
 ### 6.3 APNs client
 
@@ -290,7 +293,7 @@ HTTP/2 through `net/http` (`ForceAttemptHTTP2`), hosts `api.sandbox.push.apple.c
 
 ### 6.4 Configuration
 
-Flags or `ANET_PUSH_<FLAG>` environment variables. `--listen` must be loopback (default `127.0.0.1:8099`; anything else is refused at start). `--apns-key-file` (`$CREDENTIALS_DIRECTORY` expanded), `--apns-key-id`, `--apns-team-id`, optional separate sandbox/production keys, `--apns-topic chat.anet.hi`, `--service`, `--hub-url`, `--hub-db` (direct read) or `--tap-socket`, `--data-dir`, `--wake-interval`, `--alert-interval`, `--apns-dry-run` (no key: pushes logged, hashed, not sent; for staging). `anet-push sendtest --token HEX --env sandbox --type wake` sends one push with the key, to prove the key and key id before any app code exists.
+Flags or `ANET_PUSH_<FLAG>` environment variables. `--listen` must be loopback (default `127.0.0.1:8099`; anything else is refused at start). `--apns-key-file` (`$CREDENTIALS_DIRECTORY` expanded), `--apns-key-id`, `--apns-team-id`, optional separate sandbox/production keys, `--apns-topic chat.anet.hi`, `--service`, `--hub-url`, `--hub-db` (direct read) or `--tap-socket`, `--data-dir`, `--wake-interval`, `--alert-interval`, `--apns-dry-run` (no key: pushes logged, hashed, not sent; for staging). Rings (0.3.0, section 11): `--ring-db` (default `<data-dir>/ring.db`), `--ring-ttl 4h`, `--ring-rate 20`, `--ring-burst 40`, `--ring-hash-burst 10`, `--ring-hash-every 10s`, `--ring-device-hour 60`. `anet-push sendtest --token HEX --env sandbox --type wake` sends one push with the key, to prove the key and key id before any app code exists; `--ring` sends a ring push with random bytes as its body.
 
 ### 6.5 Deployment artifacts (`server/push/deploy/`, not deployed)
 
@@ -502,3 +505,54 @@ Steps (on Ink93; the Mac does the work):
 ## Owner decision 2026-12-05: an interrupted task continues when Hi is opened
 
 Replaces D2's "no silent restart" for the case the owner raised. When the system takes the background time away from a run (the continued-processing task expires, or is cancelled from the system UI; iOS does not let us tell the two apart), the run is still paused at a checkpoint, and its id is recorded in `SystemPauses` (UserDefaults `hi.systemPausedRuns.v1`). The next time Hi is opened (launch, after the runs are read back from the journal, or return to the foreground), `LocalAgent.continueSystemPaused` resumes each such run through the presence controller, which also asks for continued processing again. A run the owner paused with Pause in Hi is never recorded there and stays paused; Pause and Resume in Hi clear the record. Runs that ended or are gone are forgotten. Crashes and plain kills need nothing new: the journal still says running and `recover` + the foreground wake carry on as before. Test: `LocalAgentTests.aTaskTheSystemPausedContinuesWhenHiOpensButTheOwnersPauseStays`.
+
+## 11. The ring tier (anet-push 0.3.0, 2026-12-24)
+
+Owner decisions of 2026-12-24: audible push for a task finished, a task failed and Needs you (approvals, questions, plans, attention), never for progress; no push while the owner is at that computer; the in-progress state live in the app only; content end-to-end encrypted, so that the hub, the relay and Apple see no titles, results or steps. The design is `anet-research/notes/anet-next/push-live-design.md` (revision 2); this section records the relay's part as built.
+
+### 11.1 Why a tier of its own
+
+The relay learns only the recipient AID of a mailbox row, so it cannot tell an Inbox's wake call from the answers to the phone's own calls; an audible alert per row would ring for rows the phone is collecting (section 1.2, no filtering entitlement). The ANet Inbox 0.4.1 therefore calls the relay directly for each event it wants heard, with a body sealed under a key only the phone and that Inbox hold (AES-256-GCM, fixed size), and the relay passes it on as one alert push. The phone's Notification Service Extension opens it locally, without a network call, and words the banner. The Inbox decides when to ring (owner away, quiet hours, the classes); the relay decides nothing about content.
+
+### 11.2 Registration
+
+`RegisterRequest.rings`: at most 8 distinct values of 64 lower-case hex characters, `hex(SHA-256(T))` of each ring token T (one per Inbox, two during a rotation of a ring secret); anything else is 400 `bad_ring`. After the device row is stored, the device's rings become exactly the given set; a hash another token of the same AID holds moves to this token (a new APNs token); a hash another AID holds stays with that AID and is listed in the answer's `rings_taken` (the phone makes a new secret for that Inbox); a registration without `rings` removes the device's rings. Unregister, a dead token (410, `BadDeviceToken`), a token that moves to another AID and a device dropped past the limit of 5 remove the rings concerned. The answer is `{"ok":true,"features":["ring"]}` (plus `rings_taken`), so a phone knows the relay offers rings; relay 0.2 refuses `rings` with `bad_body`, and the phone registers again without them.
+
+Storage: `<data-dir>/ring.db` (`--ring-db`), apart from `push.db`, which stays at schema 1, so that 0.2 opens the data directory unchanged after a rollback:
+
+```sql
+CREATE TABLE ring (hash TEXT PRIMARY KEY, aid TEXT NOT NULL, token TEXT NOT NULL, registered_at INTEGER NOT NULL);
+CREATE INDEX idx_ring_device ON ring(aid, token);   -- PRAGMA user_version = 1; another version is refused
+```
+
+### 11.3 The ring call
+
+`POST /push/v1/ring`, `{"v":1,"token":"<43>","body":"<2086>","collapse":"<22>"}` (base64url without padding, canonical: 32, 1564 and 16 bytes), unsigned (the Inbox has no key of its own; the token, which only the phone and that Inbox can derive, admits the call). In order:
+
+1. Its own limiter, `--ring-rate` 20 per second and `--ring-burst` 40, apart from the limiter of the signed endpoints: exhausting one leaves the other alone. 429 `rate_limited`, `Retry-After: 1`.
+2. The body, at most 4096 bytes, decoded strictly (unknown members and trailing data refused): 400 `bad_body`; `v` other than 1: `bad_body`; then `bad_token`, `bad_ring_body`, `bad_collapse`.
+3. The lookup of `hex(SHA-256(T))` in `ring.db`, then of its device in `push.db`; either missing: 404 `unknown_ring` (a ring whose device row is gone is removed). The phone registers and declares again when its Inbox reports this state.
+4. Per ring token a burst of `--ring-hash-burst` 10, then one per `--ring-hash-every` 10 s; per device `--ring-device-hour` 60 an hour; a call takes from both or from neither. 429 `rate_limited` with `Retry-After` in seconds.
+5. The push, then the answer: 202 `{"ok":true}` once APNs took it; 404 `unknown_ring` when APNs said the token is dead (the token and its rings are removed); 502 `apns_failed` when APNs refused it or did not answer within 8 s, the relay's own retries (1 s, 4 s) included. The Inbox retries a 5xx on its own schedule; a relay restart therefore loses no ring that the Inbox has not seen accepted.
+
+Logs carry `Hash()` values (first 4 bytes of SHA-256) of the ring hash, the AID and the APNs token; never the ring token, the body or the collapse value. Refused calls are counted, not logged. nginx needs no change: `location ^~ /push/` passes the path.
+
+### 11.4 The ring push
+
+Headers `apns-push-type: alert`, `apns-priority: 10`, `apns-topic: chat.anet.hi`, `apns-collapse-id: <collapse>`, `apns-expiration: now + 4 h` (`--ring-ttl`, the same for every ring). Payload (`apns.RingPayload`, about 2.3 KB):
+
+```json
+{"anet":{"c":"<22 characters>","s":"<2086 characters>","v":1},"aps":{"alert":{"loc-key":"ANET_PUSH_BODY","title-loc-key":"ANET_PUSH_TITLE"},"content-available":1,"interruption-level":"time-sensitive","mutable-content":1,"sound":"default","thread-id":"anet"}}
+```
+
+The same for every kind, close rings included; the extension lowers the interruption level and removes the sound where the kind asks for it. `anet.c` repeats the collapse header so that the extension can check that the body was sealed for it. A build without ring support (0.3.0 (3)) shows the generic words of the two keys with the sound.
+
+Dispatch: rings are not coalesced (each is an event). Under the dispatcher's lock a ring stops the device's pending trailing silent push and becomes its latest push, so the next silent push comes at least the wake interval (15 min) later: APNs stores one notification per app for an offline phone, and a silent push must not take the place of a stored ring. Silent wakes from mailbox rows are otherwise unchanged.
+
+### 11.5 Health and operations
+
+The public `GET /push/healthz` answers only `{"ok":bool}` with the status codes of before (503 when the watcher is stopped, stale or erroring, or APNs rejected the provider token or topic). `GET /internal/v1/health` on `--admin-socket` (`/run/anet-push/admin.sock`, mode 0660) answers the full object of before plus `version`, `features: ["ring"]` and the counters `rings_accepted`, `rings_unknown`, `rings_limited`, `rings_refused`, `rings_failed`; `install.sh start` and `status` read it with `curl --unix-socket`. `anet-push sendtest --ring` sends a ring push with random bytes as its body (build 3 shows "You have new activity" with sound; build 4 shows its silent "could not be read"). The version is 0.3.0 (`main.Version`, also set by `-ldflags "-X main.Version=0.3.0"`).
+
+### 11.6 Verification
+
+Unit tests (`go test -race ./...`): `internal/store/rings_test.go` (schema, replacement, move within an AID, refusal across AIDs, limits, deletions); `internal/server/ring_test.go` (registration with rings and every invalid form, `rings_taken`, rings following unregister, dead tokens, token moves and the device limit; the Inbox's contract vector call `contract/vectors/ring.json`, copied to `internal/server/testdata/ring-vectors.json`, answered 202 with the exact payload and headers; every 400 case; unknown and orphan rings; the ring limiter apart from the signed one; the limits per token and per device with `Retry-After`; the cancelled trailing wake and the delayed next silent push; APNs failures; logs without secrets); `TestRingPayload`; `TestSendTest` with `--ring`; the health tests on both routes. End to end without a real phone: `scripts/e2e-ring.sh` (`e2e/ring_test.go`) with a real local hub, anet-push, two nodes, ANet Inbox 0.4.1 (`ANET_INBOX_BIN`) and a fake APNs.

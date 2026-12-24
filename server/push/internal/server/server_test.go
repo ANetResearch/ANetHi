@@ -81,6 +81,7 @@ type rig struct {
 	srv  *Server
 	apns *fakeAPNs
 	st   *store.Store
+	rs   *store.Rings
 	c    *identity.Controller
 	ts   uint64
 	h    http.Handler
@@ -93,6 +94,11 @@ func newRig(t *testing.T, mod func(*Config)) *rig {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { st.Close() })
+	rs, err := store.OpenRings(filepath.Join(t.TempDir(), "ring.db"), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { rs.Close() })
 	c, err := identitytest.Agent()
 	if err != nil {
 		t.Fatal(err)
@@ -105,11 +111,11 @@ func newRig(t *testing.T, mod func(*Config)) *rig {
 	}
 	f := &fakeAPNs{}
 	v := &auth.Verifier{Service: svc, KELs: &kels{kels: map[string][]byte{c.AID(): raw}}}
-	s := New(cfg, st, v, f, nil, log.New(io.Discard, "", 0))
+	s := New(cfg, st, rs, v, f, nil, log.New(io.Discard, "", 0))
 	ctx, cancel := context.WithCancel(context.Background())
 	t.Cleanup(cancel)
 	s.SetContext(ctx)
-	r := &rig{t: t, srv: s, apns: f, st: st, c: c, h: s.Handler()}
+	r := &rig{t: t, srv: s, apns: f, st: st, rs: rs, c: c, h: s.Handler()}
 	time.Sleep(2 * time.Millisecond)
 	r.ts = uint64(time.Now().UnixMilli()) + 1
 	return r
@@ -334,29 +340,67 @@ func TestLiveActivityRegistration(t *testing.T) {
 	}
 }
 
+// adminHealth reads GET /internal/v1/health from the admin handler.
+func (r *rig) adminHealth() (int, map[string]any) {
+	r.t.Helper()
+	w := httptest.NewRecorder()
+	r.srv.AdminHandler().ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/internal/v1/health", nil))
+	var out map[string]any
+	_ = json.Unmarshal(w.Body.Bytes(), &out)
+	return w.Code, out
+}
+
+// publicHealth reads GET /push/healthz and checks that it says nothing but ok.
+func (r *rig) publicHealth() int {
+	r.t.Helper()
+	w := httptest.NewRecorder()
+	r.h.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/push/healthz", nil))
+	var out map[string]any
+	if err := json.Unmarshal(w.Body.Bytes(), &out); err != nil || len(out) != 1 || out["ok"] != (w.Code == 200) {
+		r.t.Fatalf("public health %d %s: want only {\"ok\":bool}", w.Code, w.Body.String())
+	}
+	return w.Code
+}
+
 func TestHealthz(t *testing.T) {
-	r := newRig(t, nil)
-	req := httptest.NewRequest(http.MethodGet, "/push/healthz", nil)
-	code, out := r.do(req)
-	if code != 200 || out["ok"] != true || out["service"] != "anet-push" {
+	r := newRig(t, func(c *Config) { c.Version = "0.3.0" })
+	if code := r.publicHealth(); code != 200 {
+		t.Fatalf("public %d", code)
+	}
+	code, out := r.adminHealth()
+	if code != 200 || out["ok"] != true || out["service"] != "anet-push" || out["version"] != "0.3.0" {
 		t.Fatalf("%d %v", code, out)
+	}
+	if f, _ := out["features"].([]any); len(f) != 1 || f[0] != "ring" {
+		t.Fatalf("features %v", out["features"])
+	}
+	for _, k := range []string{"sent", "dead", "dropped", "rings_accepted", "rings_unknown", "rings_limited", "rings_refused", "rings_failed"} {
+		if _, has := out[k]; !has {
+			t.Errorf("admin health lacks %s: %v", k, out)
+		}
 	}
 	if _, has := out["devices"]; has {
 		t.Error("health discloses counts of registered devices")
 	}
 	// with a watcher configured and not running, it is unhealthy
 	r.srv.Source = &fakeSource{}
-	if code, _ := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil)); code != 503 {
+	if code := r.publicHealth(); code != 503 {
 		t.Fatalf("watcher not running: %d", code)
+	}
+	if code, _ := r.adminHealth(); code != 503 {
+		t.Fatalf("admin, watcher not running: %d", code)
 	}
 	// a rejected provider token is unhealthy; a dead device token is not
 	r.srv.Source = nil
 	r.srv.health.apnsResult(apns.Result{Status: 403, Reason: "InvalidProviderToken"}, time.Now())
-	if code, out := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil)); code != 503 || out["apns_last_error"] != "InvalidProviderToken" {
+	if code := r.publicHealth(); code != 503 {
+		t.Fatalf("public %d", code)
+	}
+	if code, out := r.adminHealth(); code != 503 || out["apns_last_error"] != "InvalidProviderToken" {
 		t.Fatalf("%d %v", code, out)
 	}
 	r.srv.health.apnsResult(apns.Result{Status: 200}, time.Now().Add(time.Second))
-	if code, _ := r.do(httptest.NewRequest(http.MethodGet, "/push/healthz", nil)); code != 200 {
+	if code := r.publicHealth(); code != 200 {
 		t.Fatalf("recovered: %d", code)
 	}
 }

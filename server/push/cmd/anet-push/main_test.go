@@ -6,8 +6,10 @@ import (
 	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/x509"
+	"encoding/json"
 	"encoding/pem"
 	"flag"
+	"io"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -100,13 +102,13 @@ func TestDryRunSender(t *testing.T) {
 }
 
 func TestSendTest(t *testing.T) {
-	var gotType, gotPath, gotBody string
+	var gotType, gotPath, gotBody, gotCollapse, gotPrio string
 	status := 200
 	srv := httptest.NewUnstartedServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotType, gotPath = r.Header.Get("apns-push-type"), r.URL.Path
-		b := make([]byte, 512)
-		n, _ := r.Body.Read(b)
-		gotBody = string(b[:n])
+		gotCollapse, gotPrio = r.Header.Get("apns-collapse-id"), r.Header.Get("apns-priority")
+		b, _ := io.ReadAll(r.Body)
+		gotBody = string(b)
 		w.WriteHeader(status)
 		if status != 200 {
 			w.Write([]byte(`{"reason":"BadDeviceToken"}`))
@@ -132,6 +134,28 @@ func TestSendTest(t *testing.T) {
 	}
 	if err := sendtest(append([]string{"-type", "alert", "-env", "production"}, base...)); err != nil || gotType != "alert" {
 		t.Fatalf("%v %s", err, gotType)
+	}
+	// --ring: the payload of a ring push, random bytes as the sealed body
+	if err := sendtest(append([]string{"--ring"}, base...)); err != nil {
+		t.Fatal(err)
+	}
+	var p struct {
+		Anet struct {
+			C string `json:"c"`
+			S string `json:"s"`
+			V int    `json:"v"`
+		} `json:"anet"`
+		Aps map[string]any `json:"aps"`
+	}
+	if err := json.Unmarshal([]byte(gotBody), &p); err != nil {
+		t.Fatalf("%v %s", err, gotBody)
+	}
+	if gotType != "alert" || gotPrio != "10" || len(p.Anet.C) != 22 || len(p.Anet.S) != 2086 || p.Anet.V != 1 || gotCollapse != p.Anet.C ||
+		p.Aps["sound"] != "default" || p.Aps["interruption-level"] != "time-sensitive" {
+		t.Fatalf("ring sendtest: %s %s %s %s", gotType, gotPrio, gotCollapse, gotBody)
+	}
+	if want := string(apns.RingPayload(p.Anet.S, p.Anet.C)); gotBody != want {
+		t.Fatalf("ring sendtest payload is not RingPayload: %s", gotBody)
 	}
 	status = 400
 	if err := sendtest(base); err == nil || !strings.Contains(err.Error(), "BadDeviceToken") {

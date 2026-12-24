@@ -22,7 +22,7 @@ export ANET_RIG_EVENTS="$ANET_RIG_DIR/events/events.sock"
 export ANET_RIG_HUB_ARGS="--mailbox-events unix://$ANET_RIG_EVENTS"
 BIN="$ANET_RIG_DIR/anet-push"
 mkdir -p "$ANET_RIG_DIR"
-(cd "$HERE" && CGO_ENABLED=0 go build -trimpath -o "$BIN" ./cmd/anet-push)
+(cd "$HERE" && CGO_ENABLED=0 go build -trimpath -ldflags "-X main.Version=0.3.0" -o "$BIN" ./cmd/anet-push)
 export ANET_PUSH_BIN="$BIN"
 bash "$ANET_RIG_SCRIPT" up
 trap '[ -n "${KEEP_RIG:-}" ] || bash "$ANET_RIG_SCRIPT" down' EXIT
