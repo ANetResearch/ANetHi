@@ -8,6 +8,8 @@ import HiCore
 /// | Scene | Shows |
 /// |---|---|
 /// | `home-tasks` | Home: the approval card in Needs you, the sessions in Working and Recent |
+/// | `anet-inbox` | the ANet tab with the paired Inbox of those sessions: its computer row and its devices |
+/// | `computer-inbox` | the computer screen of that Inbox: its tasks and *Remove* |
 @MainActor
 enum HomeTaskScenes {
     static func register() {
@@ -19,6 +21,20 @@ enum HomeTaskScenes {
             if seeded == nil { return }
             s.refreshToday()
         }
+        // The ANet tab and the computer screen over a paired Inbox (ia-spec 3.6): the page fixtures pair no hub, so their tab lists
+        // no computer.
+        func anet(_ name: String, openFirst: Bool) {
+            DebugScenes.register(name: name) { s in
+                s.debugPaired = true
+                guard let hub = s.hub, await InboxScenes.seedSessions(vault: s.store.vault, hub: hub, transcripts: false) != nil else { return }
+                s.refreshToday()
+                await ANetDirectory.shared.reload(s, devices: true, force: true)
+                s.menu.destination = .anet
+                if openFirst, let c = ANetDirectory.shared.computers.first { s.menu.openComputer(c.id) }
+            }
+        }
+        anet("anet-inbox", openFirst: false)
+        anet("computer-inbox", openFirst: true)
     }
 }
 #endif
