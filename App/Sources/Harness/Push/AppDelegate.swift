@@ -1,3 +1,4 @@
+import ANetNotify
 import Foundation
 import HiCore
 import OSLog
@@ -60,6 +61,8 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
         let kind = ForegroundNotice.classify(identifier: notification.request.identifier, isRemote: notification.request.trigger is UNPushNotificationTrigger)
         wakeLog.info("notification in the foreground kind=\(String(describing: kind), privacy: .public)")
+        // A ring shown nothing in front made no sound: its ledger entry says so, and the burst rule does not silence the next ring.
+        if kind == .push { ForegroundNotice.ringNotSounded(notification.request.content.userInfo) }
         if kind == .push { await MainActor.run { PushWakeHost.handle(completion: { _ in }) } }
         return kind.presentation
     }
@@ -68,11 +71,13 @@ final class ANetHiAppDelegate: NSObject, UIApplicationDelegate, UNUserNotificati
     /// An ANet Inbox notification may carry an answer (Allow once, Deny, Reply, Skip): `InboxWiring` sends it with `via` `notification`.
     func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let req = response.notification.request
-        if InboxNotifier.ref(req.identifier) != nil {
+        let isRemote = req.trigger is UNPushNotificationTrigger
+        // The app's own Inbox notice, or a ring (its references are used only when their MAC verifies; otherwise it only opens the app).
+        if InboxNotifier.ref(req.identifier) != nil || (isRemote && RingInfo.read(req.content.userInfo) != nil) {
             let id = req.identifier, action = response.actionIdentifier
             let text = (response as? UNTextInputNotificationResponse)?.userText
-            await InboxWiring.handle(identifier: id, action: action, text: text)
-            return
+            await InboxWiring.handle(identifier: id, userInfo: req.content.userInfo, action: action, text: text)
+            if !isRemote { return }
         }
         if response.actionIdentifier == UNNotificationDefaultActionIdentifier, let route = ForegroundNotice.tapRoute(identifier: req.identifier) {
             await MainActor.run { NotificationTapRouter.open(route) }
@@ -93,6 +98,12 @@ nonisolated enum ForegroundNotice: Equatable, Sendable {
         if identifier.hasPrefix("chat.anet.hi.notify.") { return .harness }          // LocalNotifier.Id
         if identifier.hasPrefix(InboxNotifier.prefix) { return .harness }            // ANet Inbox: the app shows the request itself
         return .other
+    }
+
+    /// A ring that arrived while the app is in front (`willPresent` shows remote notifications not at all).
+    static func ringNotSounded(_ userInfo: [AnyHashable: Any], ledger: RingLedger? = RingLedger.shared()) {
+        guard let info = RingInfo.read(userInfo), !info.msg.isEmpty else { return }
+        ledger?.markNotSounded(inbox: info.inbox, id: info.msg)
     }
 
     var presentation: UNNotificationPresentationOptions {

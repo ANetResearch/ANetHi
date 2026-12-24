@@ -16,8 +16,8 @@ settings:
     SWIFT_VERSION: "6.0"
     SWIFT_APPROACHABLE_CONCURRENCY: YES
     TARGETED_DEVICE_FAMILY: "1"
-    MARKETING_VERSION: "0.3.0"
-    CURRENT_PROJECT_VERSION: "3"
+    MARKETING_VERSION: "0.3.1"
+    CURRENT_PROJECT_VERSION: "4"
     ENABLE_USER_SCRIPT_SANDBOXING: YES
 packages:
   HiKit:
@@ -83,6 +83,9 @@ targets:
         aps-environment: $(APS_ENVIRONMENT)
         # 第一项必须是 App 自己原来的默认组（application-identifier），否则现有节点密钥会读不到；第二项与通知扩展共享（只放扩展要用的副本）。
         keychain-access-groups: [$(AppIdentifierPrefix)chat.anet.hi, $(AppIdentifierPrefix)chat.anet.hi.shared]
+        # Rings of ANet Inbox 0.4.1 (design "Audible push" 4.3.11, Q5): failures and requests are delivered time-sensitive, through a Focus and
+        # outside the Scheduled Summary. Needs the Time Sensitive Notifications capability on chat.anet.hi and both app profiles regenerated.
+        com.apple.developer.usernotifications.time-sensitive: true
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi

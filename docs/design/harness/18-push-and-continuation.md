@@ -488,6 +488,40 @@ Steps (on Ink93; the Mac does the work):
 7. Do not build Release with these development profiles: Release sets `aps-environment production` and the signature fails against a development profile. TestFlight / App Store use four App Store profiles (same entitlements, `aps-environment production`), "ANetHi AppStore <bundle id>", made by `scripts/asc_provision.py --distribution` with an Apple Distribution certificate; the Release configuration signs with them (`scripts/mac.sh archive`, `testflight`). No APNs certificate is needed anywhere: the relay uses the token key 978FU6A8JH for both environments.
 8. **Done 2026-12-04** (deployment log). Redeploy the relay from this branch (section 7.2 step 2-3) to get items 2 and 3 of 10.3 on production: until then a phone with reminders on gets alerts without `content-available`, and a push-to-start token above 200 characters is dropped by the app's fallback (the wake still registers).
 
+### 10.5 Rings on the phone (ANet Hi 0.3.1, build 4)
+
+ANet Inbox 0.4.1 announces a finished task, a failure and every request with its own push, a ring (design "Audible push", revision 2,
+section 4.3). The relay keeps the silent wake of section 6 unchanged: a ring is a separate alert push that the relay sends only for a
+registered ring hash. The phone's side:
+
+- Secrets. One ring secret S (32 random bytes) per paired Inbox that offers `ring`. S stays in the app's own keychain group (service
+  `chat.anet.hi.ring`, account `ring.<inbox key>`, with its sequence number, the previous secret and the retirement marks). The extension
+  receives only the seal and collapse keys derived from S, in the shared group (`RingKeyStore`, accounts `seal.<key>` and `col.<key>`,
+  `.prev` for the previous ones). The relay stores only the hash of the ring token, never S.
+- Registration. `PushRegistrar` adds `rings` (sorted, at most 8 hashes, 64 lower-case hex characters each) to the body; `topics` stay
+  `wake` while an Inbox is paired. The answer of anet-push 0.3.0 (`features`, `rings_taken`) is recorded with the hashes the relay holds.
+  A relay that refuses the member (0.2, `400 bad_body`) is registered again at once without it; the phone does not offer rings to that
+  relay again for 24 hours (`push.ringsRefusedAt`). A hash that another AID holds gives that Inbox a new secret, at most once an hour.
+- Order. The relay first: the phone declares a secret to the Inbox (`hello` with `ring`) only after the relay holds its hash. To stop
+  (the switch, notifications denied, push wake off), the phone first sends `hello` without `ring`, then registers without the hash, and
+  deletes the keys after the ring lifetime and the skew (4 h 5 min), so rings sealed earlier can still be opened. An Inbox that is never
+  reached loses the hash after 24 hours in any case. A removed Inbox loses its keys at once.
+- Rotation. Every 30 days, and after three unreadable rings, a new secret is made; both hashes stay registered, the old keys stay readable
+  until the Inbox reports the new tag plus 4 h 5 min.
+- Wanted only when it can be heard: push wake on, the Background switch "Notify me when a task finishes, fails or needs me" on (default),
+  notifications authorized (not provisional) with alerts, a push token, the relay's ring endpoint, and an Inbox that offers `ring`.
+- The Background drawer shows, with an Inbox paired, the switch, the previews switch (on by default; read by the extension from the App
+  Group) and what currently stops rings: notifications, sounds or time-sensitive delivery off, no Lock Screen or Notification Center,
+  the Scheduled Summary, a computer whose rings are not armed for 10 minutes or that turned them off, and unreadable rings.
+- Entitlement. The app requests `com.apple.developer.usernotifications.time-sensitive` (`project.yml`). The App ID `chat.anet.hi` needs
+  the Time Sensitive Notifications capability and the development and App Store profiles of the app must be generated again
+  (`scripts/mac.sh provision`, section 10.4); not done in this change.
+
+Tests: `PushRegistrarTests` `PushRegistrarRingTests`, `PushCenterTests` `PushRingTests`, `RingCenterTests` (secrets and keys, order,
+stopping, rotation, `rings_taken`, unreadable rings, warnings, failure banners), `RingResponseTests` (taps and answers by verified
+`userInfo`, the background-task assertion, withdrawal, the sound record of a ring shown in front). Not exercised on a device: the
+extension with a real ring push, sound and time-sensitive delivery (device checks T-D of the design, announced rounds).
+
 ## Owner decision 2026-12-04: join the default hub on first launch
 
 - The node switch is on by default, and the first launch configures the default hub (`HubDefaults.productionURL`) in the background when no hub is set. This applies to every phone, Debug builds included.

@@ -54,6 +54,11 @@ nonisolated struct PushRecord: Codable, Equatable, Sendable {
     var origin: String
     var aid: String
     var tokenHex: String
+    /// ANet Inbox 0.4.1 (rings, design "Audible push" 4.3.3): the ring hashes the relay took with this registration, whether its answer
+    /// listed the feature `ring`, and whether it refused `rings` (relay 0.2: `bad_body`), so that this registration went without them.
+    var rings: [String]? = nil
+    var ringFeature: Bool? = nil
+    var ringsRefused: Bool? = nil
 }
 
 nonisolated protocol PushStateStore: Sendable {
@@ -79,6 +84,21 @@ nonisolated struct PushDesired: Equatable, Sendable {
     var laStartHex: String?
     var endpoint: PushEndpoint
     var aid: String
+    /// ANet Inbox 0.4.1: `hex(SHA-256(T))` of the ring token of every Inbox this phone wants rings from (two during a rotation of its
+    /// secret), sorted; empty: the registration carries no `rings`, and the relay removes any it held.
+    var rings: [String] = []
+}
+
+/// What the relay answered to a registration (anet-push 0.3.0): its features and the ring hashes another AID holds.
+nonisolated struct PushRegisterReply: Equatable, Sendable {
+    var features: [String] = []
+    var ringsTaken: [String] = []
+
+    static func parse(_ body: [UInt8]) -> PushRegisterReply {
+        guard let o = try? JSONSerialization.jsonObject(with: Data(body)) as? [String: Any] else { return PushRegisterReply() }
+        func strings(_ k: String) -> [String] { (o[k] as? [Any])?.compactMap { $0 as? String } ?? [] }
+        return PushRegisterReply(features: strings("features"), ringsTaken: strings("rings_taken").filter(PushRegistrar.validRing))
+    }
 }
 
 nonisolated enum PushOutcome: Equatable, Sendable {
@@ -111,6 +131,9 @@ actor PushRegistrar {
     private var generation = 0
     private var laTokens: [String: (hex: String, ttl: Int)] = [:]
     private var refused: (fingerprint: String, at: Date)?
+    /// The body of the last 2xx answer, and what the last registration's answer said (rings).
+    private var okBody: [UInt8] = []
+    private(set) var lastReply: PushRegisterReply?
 
     init(node: any PushNodeAccess, http: any PushHTTP = URLSessionPushHTTP(), store: any PushStateStore = DefaultsPushState(),
          sleep: @escaping @Sendable (TimeInterval) async -> Void = { try? await Task.sleep(for: .seconds($0)) },
@@ -123,8 +146,19 @@ actor PushRegistrar {
     static func body(for d: PushDesired) -> [UInt8] {
         var o: [String: Any] = ["aid": d.aid, "apns_token": d.tokenHex, "env": d.env.rawValue, "topics": d.topics]
         if let la = d.laStartHex, validToken(la) { o["la_start_token"] = la }      // an unusable Live Activity token never costs the wake
+        let rings = Self.rings(d.rings)
+        if !rings.isEmpty { o["rings"] = rings }
         return json(o)
     }
+
+    /// The relay's rule for a ring hash: 64 lower-case hex characters (at most 8 per registration).
+    static func validRing(_ s: String) -> Bool { s.count == 64 && s.allSatisfy { ("0"..."9").contains($0) || ("a"..."f").contains($0) } }
+    static let maxRings = 8
+    /// The hashes a registration carries: well formed, once each, sorted, at most `maxRings`.
+    static func rings(_ r: [String]) -> [String] { Array(Array(Set(r.filter(validRing))).sorted().prefix(maxRings)) }
+
+    /// What the relay holds for this phone as far as the phone knows (the rings it took, its features).
+    func record() -> PushRecord? { store.record() }
 
     /// The relay's rule for any APNs token (server/push internal/store ValidToken): lower-case hex, even length, 64 to 512 characters.
     /// (A relay older than that took 200 at most; a simulator's push-to-start token is 256: see the fallback in `apply`.)
@@ -145,6 +179,7 @@ actor PushRegistrar {
     func apply(_ desired: PushDesired?, force: Bool = false, attempts: Int = PushRegistrar.backoff.count + 1) async -> PushOutcome {
         generation += 1
         let mine = generation
+        lastReply = nil
         guard let d = desired else {
             guard let r = store.record() else { return .nothingToDo }
             return await withdraw(r, mine: mine, attempts: attempts)
@@ -159,18 +194,36 @@ actor PushRegistrar {
         }
         // A different origin or AID than before: the old registration is withdrawn first (best effort), so one install is registered once.
         if let r = store.record(), r.origin != d.endpoint.origin.absoluteString || r.aid != d.aid { _ = await withdraw(r, mine: mine, attempts: 1) }
-        var outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: d), mine: mine, attempts: attempts)
-        if outcome == .refused("bad_token"), let la = d.laStartHex, Self.validToken(la) {
+        var sent = d
+        var outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: sent), mine: mine, attempts: attempts)
+        var ringsRefused = false
+        if outcome == .refused("bad_body"), !d.rings.isEmpty {
+            // A relay without rings (0.2) refuses the unknown member: register for the wake without them rather than not at all. The record
+            // says so, and the phone does not want rings from this relay until the next daily refresh (`PushCenter.reconcile`).
+            log("push register retry without rings n=\(d.rings.count)")
+            sent.rings = []
+            ringsRefused = true
+            outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: sent), mine: mine, attempts: attempts)
+        }
+        if outcome == .refused("bad_token"), let la = sent.laStartHex, Self.validToken(la) {
             // The device token was fine but the Live Activity token was not, for this relay: register for the wake without it rather than
             // not at all. The fingerprint stays the full one, so this is tried again only when something changes or a day has passed.
             log("push register retry without la_start_token la_len=\(la.count)")
-            var bare = d; bare.laStartHex = nil
-            outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: bare), mine: mine, attempts: attempts)
+            sent.laStartHex = nil
+            outcome = await post(action: PushAction.register, endpoint: d.endpoint, body: Self.body(for: sent), mine: mine, attempts: attempts)
         }
         if outcome == .registered {
-            store.save(PushRecord(fingerprint: fp, at: now(), origin: d.endpoint.origin.absoluteString, aid: d.aid, tokenHex: d.tokenHex))
+            let reply = PushRegisterReply.parse(okBody)
+            lastReply = reply
+            let ringFeature = reply.features.contains("ring")
+            // The fingerprint of what was asked for; after a refusal of `rings` that of the registration without them, which is what
+            // the phone asks for until the refusal is a day old.
+            let kept = ringsRefused ? Self.fingerprint(sent) : fp
+            let took = ringFeature ? Self.rings(sent.rings).filter { !reply.ringsTaken.contains($0) } : []
+            store.save(PushRecord(fingerprint: kept, at: now(), origin: d.endpoint.origin.absoluteString, aid: d.aid, tokenHex: d.tokenHex,
+                                  rings: took.isEmpty ? nil : took, ringFeature: ringFeature, ringsRefused: ringsRefused ? true : nil))
             refused = nil
-            log("push registered token=\(PushLog.tag(d.tokenHex)) env=\(d.env.rawValue) topics=\(d.topics.joined(separator: ","))")
+            log("push registered token=\(PushLog.tag(d.tokenHex)) env=\(d.env.rawValue) topics=\(d.topics.joined(separator: ",")) rings=\(took.count) taken=\(reply.ringsTaken.count)")
             await flushLiveActivities(endpoint: d.endpoint, aid: d.aid, mine: mine)
         } else {
             if case .refused = outcome { refused = (fp, now()) }
@@ -264,7 +317,7 @@ actor PushRegistrar {
                 continue
             }
             switch resp.status {
-            case 200..<300: return .registered
+            case 200..<300: okBody = resp.body; return .registered
             case 401:
                 let reason = Self.reason(resp.body)
                 // The relay's clock rule: a time it has seen (or one below its floor) is refused; sign again above ours, at once, twice at most.

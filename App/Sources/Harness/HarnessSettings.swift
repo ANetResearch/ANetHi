@@ -19,6 +19,7 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
         static let activeCache = "harness.active"
         static let lastDrainAt = "harness.lastDrainAt"
         static let pushWake = "harness.pushWake"
+        static let inboxAlerts = "harness.inboxAlerts"
     }
 
     /// Default when the owner never touched the switch. Owner decision 2026-12-04: on, and the first launch joins the default hub in
@@ -60,6 +61,20 @@ nonisolated struct HarnessSettings: @unchecked Sendable {
             return defaults.object(forKey: Key.pushWake) as? Bool ?? true
         }
         nonmutating set { defaults.set(newValue, forKey: Key.pushWake) }
+    }
+
+    /// "Notify me when a task finishes, fails or needs me" (ANet Inbox 0.4.1, feature `ring`; design "Audible push" 4.3.1): a paired
+    /// Inbox may ring this phone, with sound, for its results, failures and requests while the owner is away from that computer. On by
+    /// default; only the owner's own choice in the Background drawer is stored. It acts only while the push wake is wanted (`pushWake`
+    /// and the node switch) and iOS lets a notification be heard. DEBUG: `-HiInboxAlerts 1|0`.
+    var inboxAlerts: Bool {
+        get {
+            #if DEBUG
+            if let v = Self.launchArgument("-HiInboxAlerts") { return v == "1" }
+            #endif
+            return defaults.object(forKey: Key.inboxAlerts) as? Bool ?? true
+        }
+        nonmutating set { defaults.set(newValue, forKey: Key.inboxAlerts) }
     }
 
     /// Consecutive drains that found nothing (adaptive refresh interval, spec 4.1).

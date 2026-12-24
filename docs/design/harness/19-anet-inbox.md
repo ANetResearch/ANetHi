@@ -73,6 +73,14 @@ makes the foreground poll active. Notifications follow `bg.remind` and are poste
 Categories: approval (Allow once, Deny), high-risk approval (Deny), question with free text (Reply, Skip), other question (Skip), task
 (none). Every answering action requires the device to be unlocked.
 
+ANet Hi 0.3.1 (rings, section 10): before posting its own notice the client checks the ring ledger and posts nothing for an item a ring
+already announced. The app's notices follow the previews switch (`RingPrefs`, on by default): with previews on, the agent and the request
+or result text are shown, folded to one line without control or format characters; with previews off, the words name the kind only.
+An approval offers Allow only when previews are on, the whole request is shown (`InboxNotice.complete`: no `detail`, no preview, not a
+plan, unchanged by the folding) and its risk is below 2; otherwise Deny only, as on a ring's banner. Each notice carries `anet.ref`
+in `userInfo`. A withdrawal also removes delivered rings whose verified reference matches. Opening a task withdraws its result
+notices.
+
 ## 6. One QR code (4.3)
 
 ANet Local 0.3.2 (local-core-api, "同一配对码加入 ANet Inbox") adds `ia`, `in` and `ic` to its pairing code
@@ -113,7 +121,8 @@ deployed, turns that mail into a content-free APNs wake (`PushWakeHost`, `runtim
   left (`inboxPassMinimum`). In the foreground a wake waits for the next tick after the 6 s spacing; in grace and in a continued run it
   waits for the next sync. A wake is no mail: `DrainReport.inboxWakes` is subtracted before "mail found", so it neither posts the
   "messages waiting" reminder nor resets the refresh backoff; reminders come only from what the sync applies.
-- Registration (owner decision 2026-12-12): while at least one ANet Inbox is paired the phone registers with the push relay for silent
+- Registration (owner decision 2026-12-12; since ANet Hi 0.3.1 it governs mailbox pushes, while Inbox alerts are rings, section 10):
+  while at least one ANet Inbox is paired the phone registers with the push relay for silent
   wakes only (`PushCenter.topics`: `wake`, never `alert`), so the relay never shows a generic banner for Inbox traffic (an extension
   cannot suppress an alert without Apple's filtering entitlement), and the extension holds no key copy. After the wake's sync the app
   posts its own Inbox notice under the existing rules (`bg.remind`, not in front, content-free text). Without an Inbox the registration
@@ -121,6 +130,8 @@ deployed, turns that mail into a content-free APNs wake (`PushWakeHost`, `runtim
   removed) and the reminder switch re-register; `InboxWiring.pushFollows` also checks once when the client is attached. The Background
   drawer says, with an Inbox paired, that reminders come from the app after it fetches and may arrive later than a direct alert, because
   iOS limits silent wakes (`bg.remind.inbox`; the relay sends silent wakes at most every 15 minutes per device, design 18).
+  The drawer's wording of `bg.remind.inbox` now says that these silent reminders cover the other fetched messages, while the computer
+  announces results and requests itself (section 10).
 - The notification extension (`MailPeek`) never announces a wake as a task (`.other`), for a phone that still receives alerts.
 - Push wake is on by default (owner decisions 2026-12-04 and 2026-12-12): `HarnessSettings.pushWake` is true unless the owner set it, and
   only the owner's own choice in the Background drawer is stored, so an earlier explicit choice is kept. `bg.push.d` says that the wake
@@ -218,3 +229,28 @@ is not asked, turn and session paging, transcript paging, entries, purge, gone, 
 refusals, removal); app `InboxSessionAppTests.swift` (the runtime's background wakes make no transcript call, the foreground tick does;
 the screens' words). Scenes with `-HiInboxFake`: `inbox-sessions`, `inbox-session`, `inbox-session-resume`, `inbox-session-off`,
 `inbox-transcript`, `inbox-transcript-edit`.
+
+## 10. Rings: audible notifications of ANet Inbox 0.4.1 (contract 1.3, ANet Hi 0.3.1)
+
+An Inbox with the feature `ring` sends the phone an alert push of its own for a finished task, a failure and every request (design
+"Audible push", revision 2, 4.3). The relay side and the secrets are in design 18 section 10.5; this section covers the client and the app.
+
+| Part | Where | What it does |
+|---|---|---|
+| Declaration | HiCore `InboxRingClient.swift` | `hello` carries `ring {key, url, seq}` per Inbox while `InboxRingSource.wantedTag` names a tag; the reports of `hello` and `sync` decide whether to declare again, to register again, or to warn. |
+| Source | App `Harness/Push/RingCenter.swift` (`RingSource`) | Answers HiCore: the tag only after the relay holds the hash, a declaration with a rising `seq`, the reports (rotation end, retirement), and the ledger's record of a ring. |
+| Extension | `Extensions/Notify`, ANetNotify `RingRun` | Opens the ring with the keys of the shared group, words it, sets sound, interruption level, category and a verified `userInfo` (`anet.ref`, `anet.inbox`, the request fields, a MAC). A ring it cannot open (device locked before first unlock, keys missing) shows generic words with sound and keeps the sealed body. |
+| Taps and answers | App `Harness/InboxWiring.swift`, `Push/AppDelegate.swift` | Acts only on a reference from a `userInfo` whose MAC verifies with the shared collapse key; a forged reference opens the app and nothing else. An answer from a ring's banner is sent from the ring's fields at once (`answer(ring:)`), without waiting for a sync, inside a background-task assertion; the banner is removed only when the Inbox took the answer or the request had ended. |
+| Failure banners | `RingCenter.reopenFailures`, `InboxANetClient.repost` | After a wake, a banner that could not be opened is opened again with the keys now readable; in the background the item is posted again as the app's own notice when it is still open, and the generic banner is removed. |
+| Shown in front | `AppDelegate.willPresent` | A ring shown while the app is in front made no sound; its sound record is cleared, so the burst rule does not silence the next one. |
+| Cadence | `PollLoop` | While an Inbox is paired the live channel's tick waits at most 10 s for the doorbell (instead of 300 s), so tasks that start outside a session appear within about 10 s. |
+
+Background drawer (with an Inbox paired): "Notify me when a task finishes, fails or needs me" (on by default), "Show previews" (on by
+default; Lock Screen display follows Show Previews in iOS Settings) and the warnings of design 18 section 10.5, with a button that opens
+iOS Settings when a system setting is the cause. Strings are in `V4Node.xcstrings` (`bg.alerts`, `bg.previews`, `bg.ring.warn.*`), en and
+zh-Hans.
+
+Tests: HiCore `InboxRingTests` (declaration, reports, ledger check, answer from a ring, closes of unknown requests, failure banners,
+completeness of a notice); ANetKit `RingTests` (vectors, opening, words, categories, ledger, reopening a failure banner); app
+`RingCenterTests`, `RingResponseTests`, `InboxNoticeRingRuleTests`, `PushRingTests`, `PushRegistrarRingTests`, and the PollLoop cadence in
+`HarnessRuntimeTests`.

@@ -90,6 +90,26 @@ public enum RingRun {
         return word(b, keys: k, inboxes: inboxes, ledger: ledger, previews: previews, language: language, now: now)
     }
 
+    /// What a failure banner (`anet.fail` beside `anet.s` and `anet.c`) was about, once the keys are readable (design 4.3.6): the inbox
+    /// key whose keys open it, the ring's kind, message id and local reference. Nothing is recorded; nil while it still cannot be opened.
+    public struct Reopened: Sendable, Equatable {
+        public var inbox: String
+        public var kind: String
+        public var id: String
+        public var ref: String
+    }
+
+    public static func reopen(userInfo: [AnyHashable: Any], keys: RingKeyStore, ledger: RingLedger?) -> Reopened? {
+        guard let s = userInfo[RingInfo.sealedKey] as? String, let c = userInfo[RingInfo.collapseKey] as? String,
+              let sealed = InboxRing.decodeSealed(s), InboxRing.isB64(c, count: InboxRing.collapseLen), let sets = try? keys.sets() else { return nil }
+        for k in sets {
+            guard let plain = try? InboxRing.open(key: k.seal, collapse: c, sealed: sealed) else { continue }
+            guard let b = try? InboxRing.Body.parse(plain), InboxRing.collapse(key: k.collapse, group: b.group) == c else { return nil }
+            return Reopened(inbox: k.inbox, kind: b.kind, id: b.id, ref: ref(b, inbox: k.inbox, ledger: ledger))
+        }
+        return nil
+    }
+
     /// The local reference of what a ring is about.
     static func ref(_ b: InboxRing.Body, inbox key: String, ledger: RingLedger?) -> String {
         switch b.kind {

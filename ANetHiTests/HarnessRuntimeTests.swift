@@ -344,6 +344,19 @@ private struct Rig {
         return await cond()
     }
 
+    @Test func withAnInboxPairedTheLoopWaitsTenSecondsForTheDoorbell() async {
+        let r = Rig(); await r.runtime.start()
+        let ch = FakeChannel()
+        let loop = PollLoop(runtime: r.runtime, isActive: { true }, sleep: { _ in }, channel: ch, inboxPaired: { true })
+        await loop.start()
+        #expect(await Self.eventually { await loop.lastBellTimeout == 10 })
+        await loop.stop()
+        let plain = PollLoop(runtime: r.runtime, isActive: { true }, sleep: { _ in }, channel: FakeChannel())
+        await plain.start()
+        #expect(await Self.eventually { await plain.lastBellTimeout == PollLoop.pushIdle })
+        await plain.stop()
+    }
+
     @Test func aLiveForegroundChannelDrivesTheLoop() async {
         let r = Rig(); await r.runtime.start()
         let ch = FakeChannel()

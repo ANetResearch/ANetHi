@@ -308,6 +308,30 @@ final class FakeRingSource: InboxRingSource, @unchecked Sendable {
         #expect(rig.notices.withdrawn.contains(ref) && rig.notices.withdrawn.contains(InboxRefs.request(key, a, approval: false)))
     }
 
+    @Test func aNoticeIsCompleteOnlyWithPreviewsAndTheWholeRequestAlone() async throws {
+        let (rig, _) = try await ringRig()
+        let key = InboxIDs.key(rig.inbox.aid)
+        await rig.client.configure(notifyPolicy: { (true, true) })
+        var bare = InboxClientTests.ask1; bare.detail = nil
+        let a = await rig.inbox.ask(nil, text: "Bash: npm test", ask: bare)
+        let b = await rig.inbox.ask(nil, text: "Write: notes.md", ask: InboxClientTests.ask1)          // its content is in `detail`
+        var plan = bare; plan.form = InboxAsk.formPlan
+        let c = await rig.inbox.ask(nil, text: "The plan", ask: plan)
+        await rig.sync()
+        func notice(_ id: String) -> InboxNotice? { rig.notices.posted.last { $0.ref == InboxRefs.request(key, id, approval: true) } }
+        #expect(notice(a)?.complete == true && notice(a)?.summary == "Bash: npm test")
+        #expect(notice(b)?.complete == false && notice(c)?.complete == false && notice(c)?.form == InboxAsk.formPlan)
+        // Previews off: never complete, and no text.
+        await rig.client.configure(notifyPolicy: { (true, false) })
+        let d = await rig.inbox.ask(nil, text: "Bash: ls", ask: bare)
+        await rig.sync()
+        #expect(notice(d)?.complete == false && notice(d)?.summary == nil)
+        // A failure banner stands for a ring: reposted whatever `bg.remind` says, when the caller says so.
+        await rig.client.configure(notifyPolicy: { (false, true) })
+        #expect(!(await rig.client.repost(kind: "ask", ref: InboxRefs.request(key, a, approval: true))))
+        #expect(await rig.client.repost(kind: "ask", ref: InboxRefs.request(key, a, approval: true), policy: false))
+    }
+
     @Test func failureBannersAreRepostedForWhatIsStillOpen() async throws {
         let (rig, _) = try await ringRig()
         let key = InboxIDs.key(rig.inbox.aid)

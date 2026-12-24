@@ -213,10 +213,11 @@ extension InboxANetClient {
     /// A ring could not be opened when it arrived (keychain locked, no keys yet); the app has since opened its sealed text with the keys
     /// now readable. Reposts the item as the app's own notice when the Vault holds it as open (a request still open, a task it holds),
     /// by the rules of the app's notices. Returns whether a notice was posted; the app removes the generic banner either way.
-    /// `kind`: the ring's kind; `ref`: its local reference (`inba_…`, `inbq_…` or `inbt_…`).
+    /// `kind`: the ring's kind; `ref`: its local reference (`inba_…`, `inbq_…` or `inbt_…`). `policy` false: the caller has decided that
+    /// a notice may be posted now (a failure banner of a ring stands for an audible notice, which `bg.remind` does not govern).
     @discardableResult
-    public func repost(kind: String, ref: String) async -> Bool {
-        guard await shouldNotifyNow() else { return false }
+    public func repost(kind: String, ref: String, policy: Bool = true) async -> Bool {
+        if policy { guard await shouldNotifyNow() else { return false } }
         if InboxRefs.isInbox(request: ref) {
             guard let r = store.request(ref), r.state == .open, r.expiresAt > now() else { return false }
             guard let n = await requestNotice(r.message, ref: r.id, inbox: r.inbox, taskRef: r.taskRef) else { return false }

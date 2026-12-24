@@ -71,7 +71,9 @@ question of a run of Hi, an approval of a listed Inbox task), and All requests f
 | `anethi://pair?code=…` | the pairing drawer with the code filled in; nothing pairs until the owner confirms |
 | `anethi://note`, `hi://run/<id>` | as before |
 
-A tapped Inbox notification opens its item; a harness notice opens Home.
+A tapped Inbox notification opens its item; a harness notice opens Home. For a ring of ANet Inbox 0.4.1 the item comes only from a
+verified `userInfo` (its MAC checked with the shared collapse key); a ring whose reference does not verify opens the app at the screen
+it was on.
 
 ## 6. Live reads
 

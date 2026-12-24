@@ -1,3 +1,4 @@
+import ANetNotify
 import Foundation
 import HiCore
 import HiAgent
@@ -72,7 +73,11 @@ nonisolated final class HarnessHost: @unchecked Sendable {
                                 notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings, inbox: inbox,
                                 afterWake: { s in
                                     let background = !HarnessRuntime.isForeground(s.mode)
-                                    Task { @MainActor in PushCenter.shared.wakeFinished(background: background) }
+                                    Task { @MainActor in
+                                        PushCenter.shared.wakeFinished(background: background)
+                                        // Rings whose banner could not be opened (keychain locked, no keys yet) are opened again now.
+                                        await RingCenter.shared.reopenFailures(foreground: !background)
+                                    }
                                 })
         built = rt; builtParts = parts; builtInbox = inbox
         return rt
@@ -97,13 +102,14 @@ nonisolated final class HarnessHost: @unchecked Sendable {
         #endif
         guard let transport = parts.inbox, let v = try? vault(), let store = try? InboxVault(vault: v) else { return nil }
         let settings = self.settings
-        // Notifications follow the Background switch `bg.remind` (spec 4.1a item 5), only while the app is not on screen, and never carry
-        // the request text (the lock screen shows them): the second value, previews, stays off.
+        // Notifications follow the Background switch `bg.remind` (spec 4.1a item 5), only while the app is not on screen. The second value,
+        // previews, is the switch the extension reads too (`notify.previews` in the App Group, on unless the owner turned it off; iOS's own
+        // Show Previews guards the lock screen). Rings (ANet Inbox 0.4.1) come from `RingCenter`.
         return InboxANetClient(store: store, transport: transport, texts: InboxWiring.texts, deviceName: { RealAssembly.deviceName },
                                notifier: InboxNotifier(), notifyPolicy: {
-                                   guard settings.enabled, settings.remind else { return (false, false) }
-                                   return (!(await Self.systemEnvironment.isForeground()), false)
-                               })
+                                   guard settings.enabled, settings.remind else { return (false, RingPrefs.previews()) }
+                                   return (!(await Self.systemEnvironment.isForeground()), RingPrefs.previews())
+                               }, ringSource: RingSource())
     }
 
     // MARK: Client factory (CommandBootstrap)

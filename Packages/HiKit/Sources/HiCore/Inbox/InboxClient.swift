@@ -45,10 +45,13 @@ public struct InboxNotice: Sendable, Hashable {
     public var inbox: String?
     public var message: String?
     public var form: String?
+    /// An approval whose `summary` is its whole request text, with no `detail` or `preview` beside it and not a plan: a banner that shows
+    /// the summary shows everything the answer decides (design "Audible push" 3.4 and 4.3.6). Only then may a notification offer Allow.
+    public var complete: Bool
     public init(ref: String, kind: Kind, agent: String?, risk: Int, urgent: Bool, summary: String?, acceptsText: Bool = false,
-                inbox: String? = nil, message: String? = nil, form: String? = nil) {
+                inbox: String? = nil, message: String? = nil, form: String? = nil, complete: Bool = false) {
         self.ref = ref; self.kind = kind; self.agent = agent; self.risk = risk; self.urgent = urgent; self.summary = summary; self.acceptsText = acceptsText
-        self.inbox = inbox; self.message = message; self.form = form
+        self.inbox = inbox; self.message = message; self.form = form; self.complete = complete
     }
 }
 
@@ -495,8 +498,11 @@ public actor InboxANetClient {
         let kind: InboxNotice.Kind = a.isApproval ? (a.isHighRisk ? .approvalHigh : .approval) : .question
         let label = InboxMapping.agentLabel(agent: m.agent, app: m.task?.app, host: nil) ?? taskRef.flatMap { taskLabel($0) }
         let text = !a.isApproval && a.freeBytes > 0 && (a.form == nil || a.form == "" || a.form == InboxAsk.formQuestion)
+        let summary = InboxMapping.summary(m)
+        let complete = a.isApproval && a.detail == nil && a.preview == nil && a.form != InboxAsk.formPlan && !summary.isEmpty && summary == m.text
         return InboxNotice(ref: ref, kind: kind, agent: label, risk: a.isHighRisk ? 2 : a.risk, urgent: m.priority >= 2,
-                           summary: policy.preview ? InboxMapping.summary(m) : nil, acceptsText: text, inbox: inbox, message: m.id, form: a.form)
+                           summary: policy.preview ? summary : nil, acceptsText: text, inbox: inbox, message: m.id, form: a.form,
+                           complete: policy.preview && complete)
     }
 
     private func applyAsk(_ m: InboxMessage, inbox: String, key: String, at: Date, notify: Bool) async -> Bool {

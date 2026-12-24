@@ -329,6 +329,21 @@ struct RingRig {
         #expect(RingInfo.verified(locked.userInfo, keys: rig.keys) == nil && RingInfo.read(locked.userInfo) == nil)
     }
 
+    @Test func aFailureBannerIsReopenedOnceTheKeysAreReadable() throws {
+        let rig = try RingRig()
+        rig.kc.failWith = errSecInteractionNotAllowed
+        let locked = rig.run(try rig.push(RingRig.ask()))
+        #expect(RingRun.reopen(userInfo: locked.userInfo, keys: rig.keys, ledger: rig.ledger) == nil)      // still locked
+        rig.kc.failWith = nil
+        let r = try #require(RingRun.reopen(userInfo: locked.userInfo, keys: rig.keys, ledger: rig.ledger))
+        #expect(r == RingRun.Reopened(inbox: RingRig.inbox, kind: "ask", id: "a-m2n3p4q5r6s7t2u3", ref: "inba_1a2b3c4d_a-m2n3p4q5r6s7t2u3"))
+        #expect(rig.ledger.entry(inbox: RingRig.inbox, id: "a-m2n3p4q5r6s7t2u3") == nil)                  // nothing recorded
+        // Sealed under another key, or bound to another collapse value: not reopened.
+        var other = locked.userInfo; other["anet.c"] = String(repeating: "A", count: 22)
+        #expect(RingRun.reopen(userInfo: other, keys: rig.keys, ledger: rig.ledger) == nil)
+        #expect(RingRun.reopen(userInfo: ["anet.fail": "locked"], keys: rig.keys, ledger: rig.ledger) == nil)
+    }
+
     @Test func refsAreThoseOfHiCore() {
         // The same literal strings as HiCore's `InboxRefs` (asserted there too, `InboxRingTests.refsAreThoseOfTheExtension`).
         #expect(RingRefs.task("1a2b3c4d", "t-1") == "inbt_1a2b3c4d_t-1")

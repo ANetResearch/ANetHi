@@ -17,9 +17,13 @@ private nonisolated let pushLog = Logger(subsystem: "chat.anet.hi", category: "p
 /// While an ANet Inbox is paired the topic is `wake` alone (owner decision 2026-12-12): the relay would otherwise show a generic banner
 /// for every Inbox wake beside the app's own Inbox notice, which the app posts after the wake's sync (`bg.remind`, not in front). The
 /// registration follows the first Inbox paired and the last one removed (`inboxPairingChanged`).
+///
+/// ANet Inbox 0.4.1 (rings, design "Audible push" 4.3.3): the registration also carries the ring hashes `RingCenter` answers (`rings`),
+/// the topics stay `wake`. A relay that refuses `rings` (0.2, `bad_body`) is registered again without them, and they are not offered to it
+/// again before the refusal is a day old; a hash the relay keeps for another AID (`rings_taken`) makes that Inbox's secret new.
 @MainActor
 final class PushCenter {
-    static let shared = PushCenter()
+    static let shared: PushCenter = { let p = PushCenter(); p.ringCenter = RingCenter.shared; return p }()
 
     private let settings: HarnessSettings
     private let defaults: UserDefaults
@@ -48,12 +52,16 @@ final class PushCenter {
     var nodeAccess: @MainActor () -> (access: (any PushNodeAccess)?, node: (any ANetNodeControl)?) = {
         let p = HarnessHost.shared.parts; return (p?.push, p?.node)
     }
+    /// Rings (ANet Inbox 0.4.1); nil: the registration carries none (tests, and before the shared center is made).
+    var ringCenter: RingCenter?
+    /// The registration refresh lets refused ring tags be declared again (`InboxANetClient.ringRefresh`). Replaced by tests.
+    var ringRefresh: @MainActor () async -> Void = { await HarnessHost.shared.inboxClient?.ringRefresh() }
 
     init(settings: HarnessSettings = .shared, defaults: UserDefaults = .standard) { self.settings = settings; self.defaults = defaults }
 
     // MARK: state
 
-    private enum Key { static let token = "push.token", laStart = "push.laStart" }
+    private enum Key { static let token = "push.token", laStart = "push.laStart", ringsRefusedAt = "push.ringsRefusedAt" }
 
     var tokenHex: String? {
         #if DEBUG
@@ -140,6 +148,22 @@ final class PushCenter {
     func inboxPairingChanged() {
         guard isWanted else { return }
         reconcileLater()
+    }
+
+    /// The first ANet Inbox was paired: notifications are asked for now (4.3.1), once; the registration follows the answer.
+    func firstInboxPaired() {
+        guard let rc = ringCenter else { return }
+        Task { await rc.askPermissionIfNeeded() }
+    }
+
+    /// What the relay holds for this phone as far as the phone knows (`RingCenter`: which ring hashes it took).
+    func registrationRecord() async -> PushRecord? { DefaultsPushState(defaults: defaults).record() }
+
+    /// The relay refused `rings` less than a day ago (`PushRecord.ringsRefused`, kept as `push.ringsRefusedAt`): the registration goes
+    /// without them until the daily refresh.
+    static func ringsHeld(since: Date?, now: Date) -> Bool {
+        guard let since else { return false }
+        return now.timeIntervalSince(since) < PushRegistrar.refreshEvery
     }
 
     /// Waits for the pass in flight (tests).
@@ -230,12 +254,31 @@ final class PushCenter {
         let (access, _) = nodeAccess()
         guard let access else { return }
         let reg = registrarFor(access)
-        guard isWanted else { lastOutcome = await reg.apply(nil); return }
+        guard isWanted else {
+            lastOutcome = await reg.apply(nil)
+            _ = await ringCenter?.prepare(endpoint: nil)          // rings are no longer wanted: their keys go in time
+            return
+        }
         guard let token = tokenHex else { requestTokenOnce(); lastOutcome = .deferred("no_token"); return }
         guard let ctx = await context() else { lastOutcome = .deferred("not_ready"); return }
         let topics = self.topics
-        let desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
+        var desired = PushDesired(tokenHex: token, env: PushEnvironment.current, topics: topics, laStartHex: laStartHex, endpoint: ctx.endpoint, aid: ctx.aid)
+        if let rc = ringCenter {
+            // Hashes first, `hello` with the declaration only once the relay took them (`RingCenter.wantedTag`). A keychain that cannot be
+            // read now keeps what the relay holds.
+            let held = await reg.record()
+            let prepared = await rc.prepare(endpoint: ctx.endpoint)
+            let refusedAt = defaults.object(forKey: Key.ringsRefusedAt) as? Date
+            desired.rings = Self.ringsHeld(since: refusedAt, now: Date()) ? [] : (prepared ?? held?.rings ?? [])
+        }
         lastOutcome = await reg.apply(desired, force: force, attempts: background ? PushRegistrar.backgroundAttempts : PushRegistrar.backoff.count + 1)
+        if lastOutcome == .registered, let rc = ringCenter {
+            let rec = await reg.record()
+            if let rec, rec.ringsRefused == true { defaults.set(rec.at, forKey: Key.ringsRefusedAt) }
+            else if !desired.rings.isEmpty { defaults.removeObject(forKey: Key.ringsRefusedAt) }
+            if let reply = await reg.lastReply { rc.taken(reply.ringsTaken) }
+            if rec?.rings?.isEmpty == false { await ringRefresh() }
+        }
         // The extension gets the node's keys only while a worded reminder can actually be shown: the `alert` topic (reminders on and no
         // ANet Inbox paired) AND notifications allowed in iOS Settings. Losing either removes the copy at the next pass.
         if topics.contains("alert"), await notificationsAllowed() {
