@@ -25,6 +25,8 @@ public struct InboxPeer: Codable, Sendable, Hashable, Identifiable {
     public var declared: String?
     /// Contract 1.3 (feature `live`): the cursor of the list of sessions (`sessions`).
     public var listCursor: InboxCursor?
+    /// ANet Inbox 0.4.1 (feature `ring`): what the Inbox last reported about this phone's rings, and the rules' own marks.
+    public var ring: InboxRingState?
     public var id: String { aid }
     /// The short key used in local identifiers.
     public var key: String { InboxIDs.key(aid) }
@@ -53,6 +55,9 @@ public struct InboxRequest: Codable, Sendable, Hashable, Identifiable {
     public var outcome: String?
     public var decidedBy: String?
     public var decidedAt: Date?
+    /// Answered from a ring's banner before the request reached the Vault: the message is a stub built from the ring's fields, replaced
+    /// by the request itself when a sync brings it (the state stays answered).
+    public var fromRing: Bool?
     public init(id: String, inbox: String, message: InboxMessage, taskRef: String?, state: State = .open) {
         self.id = id; self.inbox = inbox; self.message = message; self.taskRef = taskRef; self.state = state
     }

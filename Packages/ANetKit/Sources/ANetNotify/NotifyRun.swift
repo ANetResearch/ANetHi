@@ -48,6 +48,15 @@ public enum NotifyRun {
 
     struct TimedOut: Error {}
 
+    /// The `userInfo` a generic (mailbox) notification keeps: without `anet` and every `anet.*` member a payload may have set, so that
+    /// the app never acts on references it did not authenticate (only a ring's verified `userInfo` carries them, `RingInfo`).
+    public static func scrub(_ userInfo: [AnyHashable: Any]) -> [AnyHashable: Any] {
+        userInfo.filter { k, _ in
+            guard let s = k as? String else { return true }
+            return s != "anet" && !s.hasPrefix("anet.")
+        }
+    }
+
     /// Returns `op`'s answer, or throws `TimedOut` at `until`, whichever comes first (the HTTP timeout alone is not a promise).
     static func withTimeout<T: Sendable>(until: Date, _ op: @escaping @Sendable () async throws -> T) async throws -> T {
         try await withThrowingTaskGroup(of: T.self) { g in

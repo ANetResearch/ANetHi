@@ -3,8 +3,11 @@ import Foundation
 // Contract 1.3 on the phone: following a task while it is on screen, and presence. Rules (ia-spec 0.2, contract `topics/sessions.rst`):
 // - A task on screen in the foreground is followed with waiting reads (`wait_s` 15): its transcript's changes after the cursor when
 //   this phone may read the transcript, else its session. A new step arrives within about a second of the agent writing it.
-// - At most one waiting read per session and four per device (`InboxLiveSlots`). A read the phone gave up (the screen went away, the app
-//   left the foreground) keeps its slot until the Inbox's wait has surely ended, because the Inbox still holds it until then.
+// - At most one waiting read per session and four per Inbox, one of them kept for the list of sessions (`InboxLiveSlots`), as each
+//   Inbox counts the reads of a device. A read the phone gave up (the screen went away, the app left the foreground) keeps its slot
+//   until the Inbox's wait has surely ended, because the Inbox still holds it until then.
+// - While the app is visible, the list of sessions of every Inbox with `live` is followed with waiting reads too (`runListLive`), so
+//   that a session's Working state shows within about a second on the task list.
 // - Waiting reads stop when the screen goes away or the app leaves the foreground, and never run in a background wake.
 // - A computer without `live` keeps today's refresh: the foreground tick (`pollWatched`) fetches the newer entries while the session works.
 // - The reset rule: an answer with `reset` replaces the cached transcript with its page (never a gap); otherwise the entries changed or
@@ -15,7 +18,8 @@ import Foundation
 //   with such reads held, "not visible" is reported once more after they have surely ended.
 // - A read the phone gave up (its task cancelled) says nothing about the computer: it never marks the computer unreachable.
 
-/// The waiting reads of this phone: at most one per session, at most `limit` (4) in all. Pure; the client holds one.
+/// The waiting reads of this phone: at most one per session, at most `limit` (4) per Inbox, of which one is reserved for the list of
+/// sessions (`list`). Pure; the client holds one.
 public struct InboxLiveSlots: Sendable, Equatable {
     public struct Hold: Sendable, Equatable {
         public var id: Int
@@ -28,17 +32,21 @@ public struct InboxLiveSlots: Sendable, Equatable {
     private var next = 0
     public let limit: Int
     public init(limit: Int = InboxWire.maxWaitsDevice) { self.limit = limit }
+    /// The slot of the list of sessions (`sessions` with a cursor), one per Inbox.
+    public static let list = "*list"
 
-    /// Takes a slot for a waiting read of `session` on `inbox`: its id, or nil when the read must not start now (a read of that session
-    /// still runs, or `limit` reads are held). A read of the same session that was given up is replaced: the Inbox ends the older read
-    /// when the newer one arrives in its slot.
+    /// Takes a slot for a waiting read of `session` (or `list`) on `inbox`: its id, or nil when the read must not start now (a read of
+    /// that session still runs, or the Inbox's slots are taken: `limit` in all, the list's slot kept free for the list). A read of the
+    /// same session that was given up is replaced: the Inbox ends the older read when the newer one arrives in its slot.
     public mutating func acquire(inbox: String, session: String, now: Date) -> Int? {
         expire(now)
         if let i = holds.firstIndex(where: { $0.inbox == inbox && $0.session == session }) {
             guard holds[i].abandonedUntil != nil else { return nil }
             holds.remove(at: i)
         }
-        guard holds.count < limit else { return nil }
+        let mine = holds.filter { $0.inbox == inbox }
+        guard mine.count < limit else { return nil }
+        if session != Self.list, mine.filter({ $0.session != Self.list }).count >= limit - 1 { return nil }
         next += 1
         holds.append(Hold(id: next, inbox: inbox, session: session, abandonedUntil: nil))
         return next
@@ -61,6 +69,8 @@ public struct InboxLiveSlots: Sendable, Equatable {
 
     /// Reads held now, the given-up ones included.
     public var count: Int { holds.count }
+    /// Reads held now on one Inbox.
+    public func count(inbox: String) -> Int { holds.filter { $0.inbox == inbox }.count }
     /// Whether a read of `session` is running (not given up).
     public func running(inbox: String, session: String) -> Bool {
         holds.contains { $0.inbox == inbox && $0.session == session && $0.abandonedUntil == nil }
@@ -124,6 +134,10 @@ struct InboxLiveState: Sendable {
     var sessionReadAt: [String: Date] = [:]
     /// Scales the loop's pauses (tests shorten them).
     var pauseScale: Double = 1
+    /// The loops of waiting reads of the list of sessions, per Inbox, and the Inboxes whose loop ended on a refusal (not started again
+    /// until the app is visible again).
+    var listLoops: [String: Task<Void, Never>] = [:]
+    var listStopped: Set<String> = []
 }
 
 /// One read of the live loop: how it ended, whether it brought a change, and whether the change was only of the session (a turn, a
@@ -155,6 +169,7 @@ extension InboxANetClient {
     public func setPresence(visible: Bool, focus: String?, generation: Int) async {
         guard generation > live.presenceGeneration else { return }
         live.presenceGeneration = generation
+        if visible, !live.visible { live.listStopped = [] }
         live.visible = visible
         let due = live.presence.update(visible: visible, focus: focus)
         restartLive()
@@ -183,8 +198,79 @@ extension InboxANetClient {
     /// Tests: shortens the loop's pauses.
     func setLivePauseScale(_ s: Double) { live.pauseScale = s }
 
+    /// The Inboxes whose list of sessions is followed now (tests).
+    public var listLive: Set<String> { Set(live.listLoops.keys) }
+
+    /// Starts, keeps or stops the loops of the list of sessions: one per paired Inbox with `live` while the app is visible.
+    func restartListLive() {
+        let want: Set<String> = live.visible
+            ? Set(store.peers().filter { $0.features.contains(InboxWire.featLive) && InboxWire.servesSessions($0.info) }.map(\.aid)).subtracting(live.listStopped)
+            : []
+        for (aid, t) in live.listLoops where !want.contains(aid) { t.cancel(); live.listLoops[aid] = nil }
+        for aid in want where live.listLoops[aid] == nil { live.listLoops[aid] = Task { await self.runListLive(aid) } }
+    }
+
+    /// The loop of waiting reads of the list of sessions of `aid`, while the app is visible: each answer's sessions are stored and its
+    /// cursor kept (as `refreshSessions`). Outcomes and pauses as `runLive`; a refusal other than `wait_limit` ends it until the app is
+    /// visible again.
+    func runListLive(_ aid: String) async {
+        var failures = 0
+        while !Task.isCancelled, live.visible {
+            guard let p = store.peer(aid), p.features.contains(InboxWire.featLive) else { break }
+            let started = now()
+            guard let slot = live.slots.acquire(inbox: aid, session: InboxLiveSlots.list, now: started) else {
+                await pause(2)
+                continue
+            }
+            let r = await listStep(aid, wait: InboxWire.maxWaitS)
+            let gaveUp = Task.isCancelled || r.outcome == .unavailable
+            live.slots.release(slot, abandoned: gaveUp, startedAt: started, now: now())
+            if Task.isCancelled { return }
+            switch r.outcome {
+            case .fetched:
+                failures = 0
+                if !r.changed, now().timeIntervalSince(started) < 1 { await pause(1) }
+            case .refused(InboxReason.waitLimit):
+                await pause(Double(InboxWire.maxWaitS))
+            case .unavailable:
+                failures += 1
+                await pause(min(30, Double(1 << min(failures, 5))))
+            case .refused, .skipped:
+                live.listStopped.insert(aid)
+                live.listLoops[aid] = nil
+                return
+            }
+        }
+        if !Task.isCancelled { live.listLoops[aid] = nil }
+    }
+
+    /// One read of the list of sessions of `aid` after its cursor, waiting up to `wait` seconds (the first read, without a cursor,
+    /// gives one); only root sessions while `subtasks` is in effect.
+    func listStep(_ aid: String, wait: Int) async -> InboxLiveRead {
+        guard let p = store.peer(aid) else { return InboxLiveRead(outcome: .skipped, changed: false) }
+        let roots: Bool? = p.features.contains(InboxWire.featSubtasks) ? true : nil
+        do {
+            let r = try await call(aid, InboxWire.capQuery, InboxQuery.sessions(since: p.listCursor, wait: wait, roots: roots),
+                                   deadline: now().addingTimeInterval(Self.liveBudget), background: false, as: InboxSessionsReply.self)
+            guard let c = r.cursor else { return InboxLiveRead(outcome: .refused("no_cursor"), changed: false) }
+            let moved = c != p.listCursor
+            if moved {
+                for s in r.sessions { upsertSession(aid, s, more: nil) }
+                if var x = store.peer(aid) { x.listCursor = c; try? store.put(x) }
+            }
+            reached(aid)
+            if moved { changed([now()]) }
+            return InboxLiveRead(outcome: .fetched, changed: moved)
+        } catch {
+            let o = failed(aid, error)
+            sessionsRefused(o, inbox: aid)
+            return InboxLiveRead(outcome: o, changed: false)
+        }
+    }
+
     /// Starts, keeps or stops the loop: it runs while the app is visible and a session is on screen.
     func restartLive() {
+        restartListLive()
         let want = live.visible ? live.watched : nil
         if let want, want == live.loopRef, live.loop != nil { return }
         live.loop?.cancel()
