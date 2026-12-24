@@ -176,7 +176,6 @@ struct V4Root: View {
             session.menu.openNow(.memory); session.menu.memoryDay = day; session.routeHandled()
         case .ask, .peek, .note:      // Home's own routes: return to the Home root; `HomeList` consumes them
             if session.menu.destination != .home { session.menu.openNow(.home) }
-        default: break
         }
     }
 
