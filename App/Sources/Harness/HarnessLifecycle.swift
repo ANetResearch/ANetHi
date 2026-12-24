@@ -30,7 +30,8 @@ final class HarnessLifecycle {
     private func ensureHost() -> WakeHost? {
         if let host { return host }
         guard let rt = HarnessHost.shared.runtime() else { return nil }
-        let loop = PollLoop(runtime: rt, isActive: { await HarnessLifecycle.pollIsActive() }, channel: HarnessHost.shared.parts?.channel)
+        let loop = PollLoop(runtime: rt, isActive: { await HarnessLifecycle.pollIsActive() }, channel: HarnessHost.shared.parts?.channel,
+                            inboxPaired: { HarnessHost.shared.inboxPaired })
         let h = WakeHost(runtime: rt, poll: loop, time: UIKitBackgroundTime())
         host = h
         return h

@@ -41,8 +41,17 @@ public struct InboxNotice: Sendable, Hashable {
     public var summary: String?
     /// A question that takes a free-text answer (form `question` or a plain choice with `free`): the notification can offer Reply.
     public var acceptsText: Bool
-    public init(ref: String, kind: Kind, agent: String?, risk: Int, urgent: Bool, summary: String?, acceptsText: Bool = false) {
+    /// The Inbox (its AID) and the message the notice is about; the request's form (`plan` offers no Allow from a notification).
+    public var inbox: String?
+    public var message: String?
+    public var form: String?
+    /// An approval whose `summary` is its whole request text, with no `detail` or `preview` beside it and not a plan: a banner that shows
+    /// the summary shows everything the answer decides (design "Audible push" 3.4 and 4.3.6). Only then may a notification offer Allow.
+    public var complete: Bool
+    public init(ref: String, kind: Kind, agent: String?, risk: Int, urgent: Bool, summary: String?, acceptsText: Bool = false,
+                inbox: String? = nil, message: String? = nil, form: String? = nil, complete: Bool = false) {
         self.ref = ref; self.kind = kind; self.agent = agent; self.risk = risk; self.urgent = urgent; self.summary = summary; self.acceptsText = acceptsText
+        self.inbox = inbox; self.message = message; self.form = form; self.complete = complete
     }
 }
 
@@ -61,12 +70,15 @@ public struct InboxSyncReport: Sendable, Equatable {
     public var notified = 0
     public var errors: [String] = []
     public var stoppedByDeadline = false
+    /// The Inboxes (their keys, `InboxIDs.key`) whose sync answered without an error and fetched everything waiting: what the phone
+    /// knows of their requests and tasks is current as of this sync (failure banners are settled only then, design 4.3.6).
+    public var synced: Set<String> = []
     public init() {}
 
     /// Adds a further pass of the same wake.
     public mutating func add(_ o: InboxSyncReport) {
         inboxes = max(inboxes, o.inboxes); calls += o.calls; received += o.received; applied += o.applied; notified += o.notified
-        errors += o.errors; stoppedByDeadline = stoppedByDeadline || o.stoppedByDeadline
+        errors += o.errors; stoppedByDeadline = stoppedByDeadline || o.stoppedByDeadline; synced.formUnion(o.synced)
     }
 }
 
@@ -123,6 +135,8 @@ public actor InboxANetClient {
     var live = InboxLiveState()
     /// This phone's AID once asked (the device group marks this phone).
     var me: String?
+    /// ANet Inbox 0.4.1: the app's side of rings (`InboxRingClient.swift`); nil: rings are never declared.
+    var ringSource: (any InboxRingSource)?
 
     /// The phone's own refusal while Lock Hi is on (not an Inbox code; nothing is sent).
     public static let locked = "locked"
@@ -138,18 +152,21 @@ public actor InboxANetClient {
 
     public init(store: InboxVault, transport: any InboxTransport, texts: InboxTexts = InboxTexts(), deviceName: @escaping @Sendable () -> String = { "iPhone" },
                 clock: @escaping @Sendable () -> Date = { Date() }, notifier: (any InboxNotifying)? = nil,
-                notifyPolicy: (@Sendable () async -> (notify: Bool, preview: Bool))? = nil) {
+                notifyPolicy: (@Sendable () async -> (notify: Bool, preview: Bool))? = nil, ringSource: (any InboxRingSource)? = nil) {
         self.store = store; self.transport = transport; self.texts = texts; self.deviceName = deviceName; self.clock = clock
         self.notifier = notifier
         if let notifyPolicy { self.notifyPolicy = notifyPolicy }
+        self.ringSource = ringSource
     }
 
     public func configure(texts: InboxTexts? = nil, notifier: (any InboxNotifying)? = nil,
-                          notifyPolicy: (@Sendable () async -> (notify: Bool, preview: Bool))? = nil, onChange: (@Sendable ([Date]) -> Void)? = nil) {
+                          notifyPolicy: (@Sendable () async -> (notify: Bool, preview: Bool))? = nil, onChange: (@Sendable ([Date]) -> Void)? = nil,
+                          ringSource: (any InboxRingSource)? = nil) {
         if let texts { self.texts = texts }
         if let notifier { self.notifier = notifier }
         if let notifyPolicy { self.notifyPolicy = notifyPolicy }
         if let onChange { self.onChange = onChange }
+        if let ringSource { self.ringSource = ringSource }
     }
 
     /// Paired with at least one Inbox. A synchronous read of the Vault.
@@ -194,6 +211,7 @@ public actor InboxANetClient {
             try store.put(peer)
             _ = try? await hello(text.aid)
             await seed(text.aid)
+            restartListLive()
             changed([now()])
             return store.peer(text.aid) ?? peer
         } catch let e as InboxCallError {
@@ -226,6 +244,7 @@ public actor InboxANetClient {
                 if var p = store.peer(aid) { p.lastError = "hello"; try? store.put(p) }
             }
             await seed(aid)
+            restartListLive()
             changed([now()])
             return store.peer(aid) ?? peer
         } catch let e as InboxCallError {
@@ -240,14 +259,25 @@ public actor InboxANetClient {
     /// Declares contract 1.3, the features and the name (op `hello`); records what the Inbox says about itself and that it took this
     /// declaration. `deadline`: the caller's own (a sync's), when it is nearer than the call budget. A new declaration taken changes
     /// the features in effect, so the UI is told.
+    ///
+    /// ANet Inbox 0.4.1: while the phone wants rings from an Inbox that offers them, `hello` carries the ring declaration with a new
+    /// sequence number, and the line recorded names its tag (`InboxWire.declaration(ringTag:)`); the answer's ring report is recorded.
     @discardableResult
     public func hello(_ aid: String, background: Bool = false, deadline: Date? = nil) async throws -> InboxInfo {
         let end = min(deadline ?? .distantFuture, now().addingTimeInterval(Self.callBudget))
-        let reply = try await call(aid, InboxWire.capQuery, InboxQuery.hello(name: deviceName()), deadline: end, background: background,
+        let (ring, line) = await helloRing(aid)
+        let reply = try await call(aid, InboxWire.capQuery, InboxQuery.hello(name: deviceName(), ring: ring), deadline: end, background: background,
                                    as: InboxHelloReply.self)
         let before = store.peer(aid)
-        if var p = before { p.info = reply.inbox; p.lastError = nil; p.declared = InboxWire.declaration; try? store.put(p) }
-        if let before, before.declared != InboxWire.declaration || before.info != reply.inbox { changed([now()]) }
+        if var p = before {
+            p.info = reply.inbox; p.lastError = nil; p.declared = line
+            var st = p.ring ?? InboxRingState()
+            st.helloAt = now()
+            p.ring = st
+            try? store.put(p)
+        }
+        if ringSource != nil, before != nil { await noteRing(aid, ring == nil ? nil : reply.ring, wanted: ring?.tag) }
+        if let before, before.declared != line || before.info != reply.inbox { changed([now()]) }
         return reply.inbox
     }
 
@@ -258,15 +288,30 @@ public actor InboxANetClient {
 
     /// An Inbox that has not taken this phone's current declaration (paired before an update of the app) is told it with `hello`, so
     /// that the features of the new contract come into effect there. A refusal by the Inbox is recorded and not repeated for this
-    /// declaration; a call without an answer, or a failure of the node, is tried again at the next sync.
-    func redeclareIfNeeded(_ aid: String, background: Bool, deadline: Date? = nil) async {
-        guard let p = store.peer(aid), p.declared != InboxWire.declaration, p.declared != "refused " + InboxWire.declaration else { return }
+    /// declaration (with rings, until the 24 h backstop); a call without an answer, or a failure of the node, is tried again at the
+    /// next sync.
+    /// Also when the declaration this phone wants there changed (a ring secret or URL, rings wanted or no longer wanted), and, with
+    /// rings, at the 24 h backstop. Returns whether `hello` was sent.
+    @discardableResult
+    func redeclareIfNeeded(_ aid: String, background: Bool, deadline: Date? = nil) async -> Bool {
+        guard let p = store.peer(aid) else { return false }
+        let want = await wantedDeclaration(p)
+        guard (p.declared != want && p.declared != "refused " + want) || ringBackstopDue(p) else { return false }
         do {
             try await hello(aid, background: background, deadline: deadline)
         } catch InboxCallError.refused(let code) where Self.permanentHelloRefusals.contains(code) {
-            if var q = store.peer(aid) { q.declared = "refused " + InboxWire.declaration; try? store.put(q) }
+            // The attempt counts for the 24 h backstop too: an Inbox that refuses `hello` (an older contract, not the owner's group) is
+            // not asked again at every sync.
+            if var q = store.peer(aid) {
+                q.declared = "refused " + want
+                var st = q.ring ?? InboxRingState()
+                st.helloAt = now()
+                q.ring = st
+                try? store.put(q)
+            }
             changed([now()])
         } catch {}
+        return true
     }
 
     /// This phone's AID (asked of the transport once).
@@ -281,6 +326,7 @@ public actor InboxANetClient {
     public func remove(_ aid: String) async {
         let open = store.openRequests().filter { $0.inbox == aid }.map(\.id)
         try? store.remove(aid)
+        restartListLive()
         await notifier?.withdraw(refs: open)
         changed([now()])
     }
@@ -314,12 +360,15 @@ public actor InboxANetClient {
         guard !peers.isEmpty else { return rep }
         var days: Set<Date> = []
         for p0 in peers {
-            if p0.declared != InboxWire.declaration, deadline.timeIntervalSince(now()) >= 8 {
+            var helloed = false
+            if deadline.timeIntervalSince(now()) >= 8 {
                 // Within the sync's own deadline: a background wake must not outlast its time.
-                await redeclareIfNeeded(p0.aid, background: background, deadline: deadline.addingTimeInterval(-1))
+                helloed = await redeclareIfNeeded(p0.aid, background: background, deadline: deadline.addingTimeInterval(-1))
             }
             var p = store.peer(p0.aid) ?? p0
             var rounds = 0
+            var ringReport: InboxRingReport?
+            var answered = false, complete = false
             while rounds < 8 {
                 let left = deadline.timeIntervalSince(now())
                 if left < 4 { rep.stoppedByDeadline = true; break }
@@ -338,7 +387,9 @@ public actor InboxANetClient {
                     p = store.peer(p.aid) ?? p
                     p.cursor = max(p.cursor, reply.cursor); p.syncedAt = now(); p.lastError = nil
                     try? store.put(p)
-                    if !reply.more { break }
+                    answered = true
+                    if let r = reply.ring { ringReport = r }
+                    if !reply.more { complete = true; break }
                 } catch {
                     let code = Self.code(error)
                     rep.errors.append("\(p.key):\(code)")
@@ -348,6 +399,10 @@ public actor InboxANetClient {
                     break
                 }
             }
+            if complete { rep.synced.insert(p.key) }
+            if answered, ringSource != nil {
+                _ = await applyRingReport(p.aid, ringReport, mayHello: !helloed, background: background, deadline: deadline)
+            }
         }
         expireOverdue()
         if lastPrune.map({ now().timeIntervalSince($0) > 6 * 3600 }) ?? true { store.prune(now: now()); lastPrune = now() }
@@ -355,6 +410,7 @@ public actor InboxANetClient {
         if !background, only == nil, deadline.timeIntervalSince(now()) >= 4 {
             rep.calls += await pollWatched(deadline: deadline, background: background) ? 1 : 0
         }
+        if !background { restartListLive() }
         return rep
     }
 
@@ -399,9 +455,10 @@ public actor InboxANetClient {
             if let tid = m.replyTo {
                 let ref = InboxRefs.task(key, tid)
                 applyResult(m, taskRef: ref, at: at)
-                if notify, m.priority > 0, await shouldNotify() {
+                if notify, m.priority > 0, await shouldNotify(), !(await ringDelivered(m, inbox: inbox)) {
                     let label = taskLabel(ref)
-                    await notifier?.post(InboxNotice(ref: ref, kind: .result, agent: label, risk: 0, urgent: m.priority >= 2, summary: nil)); posted = true
+                    await post(InboxNotice(ref: ref, kind: .result, agent: label, risk: 0, urgent: m.priority >= 2, summary: nil, inbox: inbox, message: m.id))
+                    posted = true
                 }
             }
         case InboxKind.text, InboxKind.quick, InboxKind.voice, InboxKind.notice:
@@ -412,8 +469,9 @@ public actor InboxANetClient {
             try? store.append(InboxLogEntry(id: "\(ref)/\(m.id)", taskRef: ref, kind: m.kind == InboxKind.notice ? .notice : (fromAgent ? .agent : .owner),
                                             text: body, at: at, detail: fromAgent ? nil : m.task?.from))
             touchTask(ref)
-            if fromAgent, notify, m.priority > 0, await shouldNotify() {
-                await notifier?.post(InboxNotice(ref: ref, kind: .message, agent: taskLabel(ref), risk: 0, urgent: m.priority >= 2, summary: nil)); posted = true
+            if fromAgent, notify, m.priority > 0, await shouldNotify(), !(await ringDelivered(m, inbox: inbox)) {
+                await post(InboxNotice(ref: ref, kind: .message, agent: taskLabel(ref), risk: 0, urgent: m.priority >= 2, summary: nil, inbox: inbox, message: m.id))
+                posted = true
             }
         default:
             break
@@ -442,11 +500,31 @@ public actor InboxANetClient {
     }
 
     private func shouldNotify() async -> Bool { notifier != nil ? await notifyPolicy().notify : false }
+    func shouldNotifyNow() async -> Bool { await shouldNotify() }
+    func post(_ n: InboxNotice) async { await notifier?.post(n) }
+    func withdraw(_ refs: [String]) async { await notifier?.withdraw(refs: refs) }
+
+    /// The app's own notice for a request (`ref`), by the rules of 4.2 and 4.3.6.
+    func requestNotice(_ m: InboxMessage, ref: String, inbox: String, taskRef: String?) async -> InboxNotice? {
+        guard let a = m.ask else { return nil }
+        let policy = await notifyPolicy()
+        let kind: InboxNotice.Kind = a.isApproval ? (a.isHighRisk ? .approvalHigh : .approval) : .question
+        let label = InboxMapping.agentLabel(agent: m.agent, app: m.task?.app, host: nil) ?? taskRef.flatMap { taskLabel($0) }
+        let text = !a.isApproval && a.freeBytes > 0 && (a.form == nil || a.form == "" || a.form == InboxAsk.formQuestion)
+        let summary = InboxMapping.summary(m)
+        let complete = a.isApproval && a.detail == nil && a.preview == nil && a.form != InboxAsk.formPlan && !summary.isEmpty && summary == m.text
+        return InboxNotice(ref: ref, kind: kind, agent: label, risk: a.isHighRisk ? 2 : a.risk, urgent: m.priority >= 2,
+                           summary: policy.preview ? summary : nil, acceptsText: text, inbox: inbox, message: m.id, form: a.form,
+                           complete: policy.preview && complete)
+    }
 
     private func applyAsk(_ m: InboxMessage, inbox: String, key: String, at: Date, notify: Bool) async -> Bool {
         guard let a = m.ask else { return false }
         let ref = InboxRefs.request(key, m.id, approval: a.isApproval)
-        if store.request(ref) != nil { return false }
+        if let held = store.request(ref) {
+            if held.fromRing == true { replaceRingStub(held, with: m, key: key, at: at) }
+            return false
+        }
         var taskRef: String?
         if let tid = m.replyTo {
             let tref = InboxRefs.task(key, tid)
@@ -463,18 +541,41 @@ public actor InboxANetClient {
                 if !t.steps.contains(where: { $0.state == .waiting }) { t.steps.append(TaskStep(title: self.texts.waiting, state: .waiting)) }
             }
         }
-        guard r.state == .open, notify, m.priority > 0, await shouldNotify() else { return false }
-        let policy = await notifyPolicy()
-        let kind: InboxNotice.Kind = a.isApproval ? (a.isHighRisk ? .approvalHigh : .approval) : .question
-        let label = InboxMapping.agentLabel(agent: m.agent, app: m.task?.app, host: nil) ?? taskRef.flatMap { taskLabel($0) }
-        let text = !a.isApproval && a.freeBytes > 0 && (a.form == nil || a.form == "" || a.form == InboxAsk.formQuestion)
-        await notifier?.post(InboxNotice(ref: ref, kind: kind, agent: label, risk: a.isHighRisk ? 2 : a.risk, urgent: m.priority >= 2,
-                                         summary: policy.preview ? InboxMapping.summary(m) : nil, acceptsText: text))
+        guard r.state == .open, notify, m.priority > 0, await shouldNotify(), !(await ringDelivered(m, inbox: inbox)),
+              let n = await requestNotice(m, ref: ref, inbox: inbox, taskRef: taskRef) else { return false }
+        await post(n)
         return true
     }
 
+    /// The request itself arrived for one answered from a ring's banner: it takes the stub's place and stays answered.
+    private func replaceRingStub(_ held: InboxRequest, with m: InboxMessage, key: String, at: Date) {
+        var r = held
+        r.message = m
+        r.fromRing = nil
+        if let tid = m.replyTo {
+            let tref = InboxRefs.task(key, tid)
+            if m.task != nil || ((try? vault.task(id: tref)) ?? nil) != nil { ensureTask(tref, from: m, at: at); r.taskRef = tref }
+        }
+        try? store.put(r)
+        if var rec = InboxMapping.approval(m, id: r.id, taskID: r.taskRef, now: now()) {
+            switch r.outcome {
+            case "allowed": rec.state = .allowed
+            case "denied": rec.state = .denied
+            default: rec.state = .expired
+            }
+            rec.decidedAt = r.decidedAt ?? now()
+            try? vault.upsert(rec)
+        }
+    }
+
     private func applyClose(_ m: InboxMessage, inbox: String, at: Date) async {
-        guard let askID = m.replyTo, var r = store.request(inbox: inbox, askID: askID), let c = m.close else { return }
+        guard let askID = m.replyTo, let c = m.close else { return }
+        guard var r = store.request(inbox: inbox, askID: askID) else {
+            // The phone has positively seen the close of a request it does not hold (its ring may have been delivered): its banners go.
+            let key = InboxIDs.key(inbox)
+            await notifier?.withdraw(refs: [InboxRefs.request(key, askID, approval: true), InboxRefs.request(key, askID, approval: false)])
+            return
+        }
         let was = r.state
         switch c.reason {
         case "expired": r.state = .expired; r.outcome = "expired"
@@ -585,7 +686,16 @@ public actor InboxANetClient {
     /// answer is recorded as decided; a refusal `closed` shows what decided it; a failure records nothing.
     public func answer(_ ref: String, _ response: InboxResponse, surface: InboxSurface, hold: Bool = false, deviceAuth: Bool = false,
                        background: Bool = false) async -> InboxAnswerOutcome {
-        guard var r = store.request(ref), let a = r.ask else { return .refused(InboxReason.unknown) }
+        guard let r = store.request(ref) else { return .refused(InboxReason.unknown) }
+        return await answer(request: r, response, surface: surface, hold: hold, deviceAuth: deviceAuth, background: background)
+    }
+
+    /// Answers `r`: a request of the Vault, or a stub from a ring's fields (`fromRing`), stored only once the Inbox accepted.
+    func answer(request r0: InboxRequest, _ response: InboxResponse, surface: InboxSurface, hold: Bool, deviceAuth: Bool,
+                background: Bool) async -> InboxAnswerOutcome {
+        var r = r0
+        let ref = r.id
+        guard let a = r.ask else { return .refused(InboxReason.unknown) }
         guard r.state == .open else { return .closed(by: r.decidedBy) }
         if r.expiresAt <= now() { expireOverdue(); return .refused(InboxReason.expired) }
         var ans = InboxAnswer(via: surface.rawValue)

@@ -212,7 +212,10 @@ private nonisolated let inboxB = "bafyreidm3c7aqp2tq5x4lwn6hy2gk7m4zr5ub3vj6sefa
         #expect(cats.filter { $0.value.contains(InboxNotifier.Action.allow) }.keys.sorted() == [InboxNotifier.Category.approval])
         #expect(InboxNotifier.category(Self.notice(.approvalHigh, risk: 2)) == InboxNotifier.Category.approvalHigh)
         #expect(InboxNotifier.category(Self.notice(.approval, risk: 2)) == InboxNotifier.Category.approvalHigh)
-        #expect(InboxNotifier.category(Self.notice(.approval)) == InboxNotifier.Category.approval)
+        // ANet Hi 0.3.1 (design "Audible push" 4.3.6): Allow only with previews on and the whole request shown, as for a ring.
+        #expect(InboxNotifier.category(Self.notice(.approval)) == InboxNotifier.Category.approvalHigh)
+        var whole = Self.notice(.approval); whole.summary = "Bash: npm test"; whole.complete = true
+        #expect(InboxNotifier.category(whole) == InboxNotifier.Category.approval)
         #expect(InboxNotifier.category(Self.notice(.question, text: true)) == InboxNotifier.Category.questionText)
         #expect(InboxNotifier.category(Self.notice(.result)) == InboxNotifier.Category.task)
     }

@@ -17,17 +17,24 @@ nonisolated protocol ForegroundChannel: AnyObject, Sendable {
 
 /// Foreground-only loop (spec 4.1: "only the foreground has a poll loop"). The first tick is a full wake (`.foreground`: recover, drain,
 /// engine turns); later ticks are `runtime.poll()`. With a foreground channel that is live, a tick follows the channel's doorbell (at
-/// the latest after `pushIdle`), and the drain it runs polls nothing; without one, or while it is not live, the D3 cadence of
-/// `PollSchedule` applies as before. Started on `.active`, stopped on `.background` before the grace period begins.
+/// the latest after `pushIdle`, or `inboxIdle` while an ANet Inbox is paired), and the drain it runs polls nothing; without one, or
+/// while it is not live, the D3 cadence of `PollSchedule` applies as before. Started on `.active`, stopped on `.background` before the grace period begins.
 actor PollLoop {
     typealias Sleeper = @Sendable (TimeInterval) async -> Void
     /// The longest a live channel leaves the loop without a tick (engine timers, the outbox, held items).
     static let pushIdle: TimeInterval = 300
+    /// The same while an ANet Inbox is paired (design "Audible push" 4.3.9): a task that starts outside a session rings no doorbell (its
+    /// `started` status has priority 0), so the Inbox's sync follows within about 10 s.
+    static let inboxIdle: TimeInterval = 10
+
+    /// How long a tick waits for the doorbell.
+    static func bellTimeout(inboxPaired: Bool) -> TimeInterval { inboxPaired ? inboxIdle : pushIdle }
 
     private let runtime: HarnessRuntime
     private let isActive: @Sendable () async -> Bool
     private let sleep: Sleeper
     private let channel: (any ForegroundChannel)?
+    private let inboxPaired: @Sendable () async -> Bool
     private var task: Task<Void, Never>?
     private var bellTask: Task<Void, Never>?
     private var rung = false
@@ -36,11 +43,14 @@ actor PollLoop {
     private(set) var consecutiveErrors = 0
     private(set) var lastDelay: TimeInterval?
     private(set) var bellTicks = 0
+    /// The doorbell wait of the latest tick (nil without a live channel).
+    private(set) var lastBellTimeout: TimeInterval?
 
     /// `isActive`: a task awaits a reply, or the Tasks page is open (-> 2 s instead of 20 s).
     init(runtime: HarnessRuntime, isActive: @escaping @Sendable () async -> Bool = { false },
-         sleep: @escaping Sleeper = { try? await Task.sleep(for: .seconds($0)) }, channel: (any ForegroundChannel)? = nil) {
-        self.runtime = runtime; self.isActive = isActive; self.sleep = sleep; self.channel = channel
+         sleep: @escaping Sleeper = { try? await Task.sleep(for: .seconds($0)) }, channel: (any ForegroundChannel)? = nil,
+         inboxPaired: @escaping @Sendable () async -> Bool = { false }) {
+        self.runtime = runtime; self.isActive = isActive; self.sleep = sleep; self.channel = channel; self.inboxPaired = inboxPaired
     }
 
     var isRunning: Bool { task != nil }
@@ -83,7 +93,9 @@ actor PollLoop {
             await tick()
             if let ch = channel, ch.isLive {
                 lastDelay = nil
-                await waitForBell(timeout: Self.pushIdle)
+                let timeout = Self.bellTimeout(inboxPaired: await inboxPaired())
+                lastBellTimeout = timeout
+                await waitForBell(timeout: timeout)
                 bellTicks += 1
             } else {
                 let delay = PollSchedule.interval(active: await isActive(), consecutiveErrors: consecutiveErrors)

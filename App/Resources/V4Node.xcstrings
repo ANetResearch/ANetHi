@@ -35,6 +35,40 @@
         }
       }
     },
+    "bg.alerts" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notify me when a task finishes, fails or needs me"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "任务完成、失败或需要我处理时通知我"
+          }
+        }
+      }
+    },
+    "bg.alerts.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "While you are away from a paired computer, it announces a finished task, a failure and every request that needs you with a sound. Each notification is sealed for this phone alone and travels through the hub's push service and Apple, which see only that a notification was sent, never its words. Progress is shown in the app only."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "你离开已配对的电脑时，它会以提示音通知你任务完成、任务失败以及每一项需要你处理的请求。每条通知都只为这台手机加密，经 hub 的推送服务和 Apple 送达；它们只能看到有通知发出，看不到其中的文字。任务进度只在 App 内显示。"
+          }
+        }
+      }
+    },
     "bg.body" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -324,6 +358,40 @@
         }
       }
     },
+    "bg.previews" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Show previews"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "显示预览"
+          }
+        }
+      }
+    },
+    "bg.previews.d" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Applies to every notification about a paired computer, including the reminders ANet Hi shows itself: notifications show the task's title and the text of a result or request. Whether they appear on the Lock Screen follows Show Previews in iOS Settings. With previews off, notifications name only the kind of event, and approvals can only be denied from a notification."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "适用于有关已配对电脑的所有通知，包括 ANet Hi 自身显示的提醒：通知会显示任务标题以及结果或请求的文字。通知是否在锁定屏幕上显示，取决于 iOS 设置中的「显示预览」。关闭预览后，通知只说明事件类型，审批在通知中只能拒绝。"
+          }
+        }
+      }
+    },
     "bg.push" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -398,13 +466,166 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "With a computer paired, ANet Hi shows reminders itself after it has fetched the messages. They may arrive later than a direct alert, because iOS limits how often it wakes an app in the background."
+            "value" : "With a computer paired, ANet Hi itself shows silent reminders for the other messages it has fetched, such as an agent's text. They may arrive later than the computer's notifications, because iOS limits how often it wakes an app in the background."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "已配对电脑时，提醒由 ANet Hi 在取回消息后自行显示。由于 iOS 会限制在后台唤醒 App 的频率，提醒可能晚于直接推送的通知。"
+            "value" : "已配对电脑时，对于取回的其他消息（例如智能体发来的文字），ANet Hi 会自行显示无声提醒。由于 iOS 会限制在后台唤醒 App 的频率，这些提醒可能晚于电脑发来的通知。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.center" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications from ANet Hi are not kept in Notification Center."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Hi 的通知不会保留在通知中心。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.inbox" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audible alerts from %@ are not working."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "来自 %@ 的提示音通知目前无法使用。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.lockScreen" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications from ANet Hi are not shown on the Lock Screen."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Hi 的通知不会显示在锁定屏幕上。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.notifications" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Notifications are turned off for ANet Hi in iOS Settings, so finished tasks and requests cannot be announced."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 设置中已关闭 ANet Hi 的通知，因此无法通知你任务完成和请求。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.off" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audible alerts are turned off on %@."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%@ 上已关闭提示音通知。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.scheduled" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Hi is in the Scheduled Summary in iOS Settings. Finished tasks may be announced late."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "ANet Hi 已加入 iOS 设置中的定时推送摘要，任务完成的通知可能会延迟。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.sound" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Sounds are turned off for ANet Hi in iOS Settings."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 设置中已关闭 ANet Hi 的声音。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.timeSensitive" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Time Sensitive Notifications are turned off for ANet Hi in iOS Settings. Failures and requests do not break through a Focus."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iOS 设置中已关闭 ANet Hi 的时效性通知。任务失败和请求无法在专注模式下送达。"
+          }
+        }
+      }
+    },
+    "bg.ring.warn.unreadable" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "A notification could not be read. If this repeats, ANet Hi renews its notification keys."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "有一条通知无法读取。如果反复出现，ANet Hi 会更新通知密钥。"
           }
         }
       }

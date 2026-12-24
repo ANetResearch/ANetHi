@@ -135,28 +135,32 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         #expect(after != nil)
     }
 
-    @Test func fourWaitingReadsPerDevice() {
+    @Test func fourWaitingReadsPerInboxOneOfThemTheLists() {
         var s = InboxLiveSlots()
-        let ids = (1...4).compactMap { s.acquire(inbox: "i1", session: "s-\($0)", now: Self.t0) }
-        #expect(ids.count == 4 && s.count == 4)
-        let fifth = s.acquire(inbox: "i2", session: "s-5", now: Self.t0)
-        #expect(fifth == nil)                                                                 // a fifth waits, on any Inbox
+        let ids = (1...3).compactMap { s.acquire(inbox: "i1", session: "s-\($0)", now: Self.t0) }
+        #expect(ids.count == 3 && s.count == 3)
+        let fourth = s.acquire(inbox: "i1", session: "s-4", now: Self.t0)
+        #expect(fourth == nil)                                                                // the fourth slot is the list's
+        let list = s.acquire(inbox: "i1", session: InboxLiveSlots.list, now: Self.t0)
+        #expect(list != nil && s.count(inbox: "i1") == 4)
+        let elsewhere = s.acquire(inbox: "i2", session: "s-5", now: Self.t0)
+        #expect(elsewhere != nil)                                                             // each Inbox counts its own
         s.release(ids[0], abandoned: false, startedAt: Self.t0, now: Self.t0)
-        let freed = s.acquire(inbox: "i2", session: "s-5", now: Self.t0)
+        let freed = s.acquire(inbox: "i1", session: "s-4", now: Self.t0)
         #expect(freed != nil)
     }
 
     @Test func aReadGivenUpHoldsItsSlotUntilTheInboxsWaitEnds() {
         var s = InboxLiveSlots()
-        let ids = (1...4).compactMap { s.acquire(inbox: "i1", session: "s-\($0)", now: Self.t0) }
+        let ids = (1...3).compactMap { s.acquire(inbox: "i1", session: "s-\($0)", now: Self.t0) }
         // The screen went away 3 s into the first read: the Inbox may hold it for up to 15 s more.
         s.release(ids[0], abandoned: true, startedAt: Self.t0, now: Self.t0.addingTimeInterval(3))
-        #expect(s.count == 4 && !s.running(inbox: "i1", session: "s-1"))
+        #expect(s.count == 3 && !s.running(inbox: "i1", session: "s-1"))
         let blocked = s.acquire(inbox: "i1", session: "s-5", now: Self.t0.addingTimeInterval(10))
         #expect(blocked == nil)
         // The same session again replaces the given-up read (the Inbox ends the older one in that slot).
         let again = s.acquire(inbox: "i1", session: "s-1", now: Self.t0.addingTimeInterval(10))
-        #expect(again != nil && s.count == 4 && s.running(inbox: "i1", session: "s-1"))
+        #expect(again != nil && s.count == 3 && s.running(inbox: "i1", session: "s-1"))
         // After the wait has surely ended, a given-up read frees its slot.
         s.release(ids[1], abandoned: true, startedAt: Self.t0, now: Self.t0.addingTimeInterval(4))
         let later = s.acquire(inbox: "i1", session: "s-6", now: Self.t0.addingTimeInterval(TimeInterval(InboxWire.maxWaitS + 3)))
@@ -329,7 +333,7 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         #expect(await eventually { rig.center.transcript(ref).last?.text == "The timeout comes from the token refresh." })
         let waits = await queries(rig, "transcript").filter { $0.waitS == InboxWire.maxWaitS && $0.cursor != nil }
         #expect(!waits.isEmpty)
-        #expect(await rig.inbox.maxWaiting == 1)                                                // one per session
+        #expect(await rig.inbox.maxWaiting <= 2)                                                // one per session, and the list's
         // The tick leaves a followed session alone.
         let before = await queries(rig, "transcript").count
         _ = await rig.client.pollWatched(deadline: Date().addingTimeInterval(12), background: false)
@@ -340,7 +344,7 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         rig.center.setForeground(false)
         #expect(await eventually { await rig.client.liveSession == nil })
         #expect(await eventually { await rig.inbox.presences.last?.visible == false })
-        #expect(await eventually { await rig.inbox.waitingNow == 0 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 0 })
         // The screen goes away: nothing is followed even in the foreground.
         rig.center.setForeground(true)
         #expect(await eventually { await rig.client.liveSession == ref })
@@ -511,18 +515,18 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         await rig.center.fetchTranscript(ref, .newest)
         rig.center.watchLive(InboxSessionRef(ref))
         rig.center.setForeground(true)
-        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 1 })
         // The screen goes away during the wait.
         rig.center.watchLive(nil)
-        #expect(await eventually { await rig.inbox.waitingNow == 0 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 0 })
         #expect(await eventually { await rig.client.liveSession == nil })
         rig.center.reload()
         #expect(rig.store.peer(aid)?.lastError == nil && rig.center.unreachableSince(aid) == nil)
         // The app leaves the foreground during the wait.
         rig.center.watchLive(InboxSessionRef(ref))
-        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 1 })
         rig.center.setForeground(false)
-        #expect(await eventually { await rig.inbox.waitingNow == 0 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 0 })
         rig.center.reload()
         #expect(rig.store.peer(aid)?.lastError == nil && rig.center.unreachableSince(aid) == nil)
         // A call given up says nothing of the computer; a call that failed does.
@@ -546,14 +550,14 @@ private func eventually(_ timeout: Double = 3, _ cond: () async -> Bool) async -
         await rig.center.fetchTranscript(ref, .newest)
         rig.center.watchLive(InboxSessionRef(ref))
         rig.center.setForeground(true)
-        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 1 })
         rig.center.setForeground(false)
         // Told at once, and again once the read the Inbox may still hold has surely ended (17 s and 1 s; scaled in tests).
         #expect(await eventually { await rig.inbox.presences.filter { $0.visible == false }.count == 2 })
         #expect(await rig.inbox.presences.last?.visible == false)
         // Coming back before then: the second report is not made.
         rig.center.setForeground(true)
-        #expect(await eventually { await rig.inbox.waitingNow == 1 })
+        #expect(await eventually { await rig.inbox.waitingSessions == 1 })
         rig.center.setForeground(false)
         rig.center.setForeground(true)
         try? await Task.sleep(nanoseconds: 400_000_000)

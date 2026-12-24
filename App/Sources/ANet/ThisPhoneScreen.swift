@@ -1,3 +1,4 @@
+import ANetNotify
 import HiCore
 import HiDesign
 import SwiftUI
@@ -173,12 +174,16 @@ private struct HubPart: View {
 // MARK: - Background
 
 /// Background (spec 5.2, 4.4): what iOS lets this phone do while the app is closed, said plainly. Copy order is section order: a status
-/// line, the two switches, one button, then paragraphs.
+/// line, the switches, one button, then paragraphs. With a computer paired, the notifications it sends (rings, design "Audible push"
+/// 4.3.1) have their own switch, the previews switch the extension reads, and the warnings about what stops them.
 private struct BackgroundPart: View {
     let session: NoteSession
     @State private var model = NodeModel.shared
+    @State private var ring = RingCenter.shared
     @State private var remind = HarnessSettings.shared.remind
     @State private var pushWake = HarnessSettings.shared.pushWake
+    @State private var inboxAlerts = HarnessSettings.shared.inboxAlerts
+    @State private var previews = RingPrefs.previews()
     @State private var systemOff = false
     @State private var lowPower = false
 
@@ -196,9 +201,15 @@ private struct BackgroundPart: View {
             // The wake first: it is what keeps a task going; its paragraph sits under it and ends with what reminders add.
             ShSwitch(isOn: Binding(get: { pushWake }, set: { setPushWake($0) }), label: V4.node("bg.push"))
             para(V4.node("bg.push.d"))
+            if InboxWiring.center?.isPaired == true { inboxNotifications }
             ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
             // With an ANet Inbox paired the phone takes silent wakes only (`PushCenter.topics`): the reminder is the app's own.
-            if InboxWiring.center?.isPaired == true { para(V4.node("bg.remind.inbox")) }
+            if InboxWiring.center?.isPaired == true {
+                para(V4.node("bg.remind.inbox"))
+                // Previews govern every notification about a paired computer: the extension's rings and the app's own reminders.
+                ShSwitch(isOn: Binding(get: { previews }, set: { setPreviews($0) }), label: V4.node("bg.previews"))
+                para(V4.node("bg.previews.d"))
+            }
             if off || lowPower {
                 if lowPower { para(V4.node("bg.lowpower")) }
                 ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
@@ -212,6 +223,7 @@ private struct BackgroundPart: View {
                 para(V4.node("bg.quiet"))
             }
         }
+        .task { await ring.refreshDelivery() }
         .onAppear {
             systemOff = BackgroundEnvironment.refreshStatusOff
             lowPower = BackgroundEnvironment.lowPower
@@ -219,6 +231,54 @@ private struct BackgroundPart: View {
             if DebugScenes.launch.scene == "bg-drawer-off" { systemOff = true }
             #endif
         }
+    }
+
+    /// The computer's notifications: the switch and what stops them now (the previews switch follows the reminders, since it governs both).
+    @ViewBuilder private var inboxNotifications: some View {
+        let _ = ring.revision
+        let warnings = ring.warnings()
+        ShSwitch(isOn: Binding(get: { inboxAlerts }, set: { setInboxAlerts($0) }), label: V4.node("bg.alerts"))
+        para(V4.node("bg.alerts.d"))
+        if inboxAlerts {
+            if !warnings.isEmpty {
+                VStack(alignment: .leading, spacing: 8) {
+                    ForEach(warnings, id: \.self) { w in
+                        HStack(alignment: .firstTextBaseline, spacing: 8) {
+                            Icon(.circleAlert, size: 16).foregroundStyle(Color.sh.mutedForeground)
+                            Text(w.text).hiType(.caption, script: .of(w.text)).foregroundStyle(Color.sh.foreground)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                        .accessibilityElement(children: .combine)
+                    }
+                }
+                if warnings.contains(where: Self.settingsFix) {
+                    ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
+                }
+            }
+        }
+    }
+
+    /// The warnings iOS Settings can fix.
+    private static func settingsFix(_ w: RingWarning) -> Bool {
+        switch w {
+        case .notifications, .sound, .timeSensitive, .lockScreen, .notificationCenter, .scheduled: true
+        case .notWorking, .off, .unreadable: false
+        }
+    }
+
+    /// On by default. Turning it on asks iOS for notifications when it never asked; off withdraws the rings (the computer is told at the
+    /// next sync, then the relay).
+    private func setInboxAlerts(_ on: Bool) {
+        inboxAlerts = on
+        HarnessSettings.shared.inboxAlerts = on
+        if on { Task { await ring.askPermissionIfNeeded() } }
+        PushCenter.shared.settingsChanged()
+    }
+
+    /// In the App Group, so that the extension words the next notification by it.
+    private func setPreviews(_ on: Bool) {
+        previews = on
+        RingPrefs.setPreviews(on)
     }
 
     private func statusLine(off: Bool) -> String {

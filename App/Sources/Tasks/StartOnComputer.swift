@@ -70,8 +70,10 @@ enum TaskLink {
     /// What the task screen shows: a local session or task id (nil: an overview, or a task that is not an Inbox's). The center follows
     /// the session with waiting reads when its computer declares `live` and with today's refresh otherwise, and makes it the focus of
     /// presence; the foreground flag stays with the scene phase (`setForeground`), so leaving a task never reports the phone as away.
+    /// Opening a task of an Inbox removes its result notices and the rings delivered for them (design "Audible push" 4.3.8).
     static func follow(_ ref: String?) {
         InboxWiring.center?.watchLive(ref)
+        if let ref, InboxRefs.isInbox(task: ref), let client = InboxWiring.center?.client { Task { await client.opened(taskRef: ref) } }
     }
 
     /// The computer's runtime takes a message into the running step (*Stop and send*, "Will be read at the next step.", D3). No Inbox

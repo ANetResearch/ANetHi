@@ -245,3 +245,110 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake", "alert"])
     }
 }
+
+/// ANet Inbox 0.4.1 (rings, design "Audible push" 4.3.3): the registration carries the hashes of the wanted Inboxes, the topics stay
+/// `wake`, a relay without rings is not offered them again for a day, and a hash another AID holds makes a new secret.
+@Suite @MainActor struct PushRingTests {
+    private static func rig(_ ok: String = #"{"ok":true,"features":["ring"]}"#) -> (CenterRig, RingAppRig) {
+        let r = CenterRig()
+        r.center.inboxPaired = { true }
+        let ring = RingAppRig(settings: r.settings, defaults: r.defaults)
+        let c = r.center
+        ring.center.pushWanted = { c.isWanted }
+        ring.center.pushToken = { c.tokenHex }
+        ring.center.record = { await c.registrationRecord() }
+        r.center.ringCenter = ring.center
+        let calls = ring.calls
+        r.center.ringRefresh = { calls.addRefresh() }
+        r.http.fallback = PushResponse(status: 200, body: Array(ok.utf8))
+        return (r, ring)
+    }
+
+    @Test func theRegistrationCarriesTheHashesAndTheTopicsStayWake() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        let o = try json(r.http.requests.last)
+        let hash = try #require(RingCenter.hash(try ring.secret().key))
+        #expect(o["topics"] as? [String] == ["wake"] && o["rings"] as? [String] == [hash])
+        #expect(r.keychain.items.isEmpty)                                   // the notify mirror is unchanged: no node keys for the extension
+        // Registered first: now the Inbox may be told.
+        #expect(await ring.center.wantedTag(inbox: ringInboxAID) == ring.tag(try ring.secret().key))
+        #expect(ring.calls.refresh == 1)                                    // refused tags may be declared again
+        await r.center.reconcile()
+        #expect(r.http.requests.count == 1)                                 // unchanged
+        // Rings off: the hash stays until the Inbox was told, then the registration goes without it.
+        r.settings.inboxAlerts = false
+        await r.center.reconcile()
+        #expect(try json(r.http.requests.last)["rings"] as? [String] == [hash])
+        await ring.center.reported(inbox: ringInboxAID, report: nil, armed: false)
+        await r.center.reconcile()
+        #expect(try json(r.http.requests.last)["rings"] == nil)
+        #expect(try json(r.http.requests.last)["topics"] as? [String] == ["wake"])
+    }
+
+    @Test func aRelayWithoutRingsIsNotOfferedThemForADay() async throws {
+        let (r, ring) = Self.rig(#"{"ok":true}"#)
+        r.http.script = [ScriptedHTTP.reason(400, "bad_body")]
+        await r.center.reconcile()
+        #expect(r.center.lastOutcome == .registered && r.http.requests.count == 2)
+        #expect(try json(r.http.requests[0])["rings"] != nil)
+        #expect(try json(r.http.requests[1])["rings"] == nil)
+        #expect(await ring.center.wantedTag(inbox: ringInboxAID) == nil)
+        await r.center.reconcile(force: true)
+        #expect(r.http.requests.count == 3)
+        #expect(try json(r.http.requests[2])["rings"] == nil)                // held: not offered again
+        #expect(ring.calls.refresh == 0)
+    }
+
+    @Test func pushWakeOffRetiresTheSecretsAndTheKeysGoInTime() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        r.settings.pushWake = false
+        r.center.settingsChanged()
+        await r.center.retiring?.value
+        let retired = try ring.secret()
+        #expect(retired.retiring != nil && retired.told == nil)
+        #expect(!ring.sharedKeychain.items.isEmpty)                         // rings sealed before may still arrive
+        // The Inbox is told at its next sync (`hello` without `ring`); the keys go 4 h 5 min later, at the next foreground.
+        await ring.center.reported(inbox: ringInboxAID, report: nil, armed: false)
+        #expect(try ring.secret().told != nil)
+        r.center.becameActive()
+        await r.center.retiring?.value
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        ring.clock.advance(RingCenter.overlap + 1)
+        r.center.wakeFinished(background: true)
+        await r.center.retiring?.value
+        #expect(ring.sharedKeychain.items.isEmpty && ring.appKeychain.items.isEmpty)
+    }
+
+    @Test func theHarnessOffRetiresTheSecretsToo() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        r.settings.enabled = false
+        ring.peers = []                                                     // the client is not built: the paired Inboxes are not known
+        r.center.featureOff()
+        await r.center.retiring?.value
+        #expect(try ring.secret().retiring != nil && !ring.sharedKeychain.items.isEmpty)
+        // Never told (no sync while the harness is off): the keys go a day plus 4 h 5 min after the retirement.
+        ring.clock.advance(RingCenter.tellWithin)
+        r.center.appLaunched()
+        await r.center.retiring?.value
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        ring.clock.advance(RingCenter.overlap + 1)
+        r.center.appLaunched()
+        await r.center.retiring?.value
+        #expect(ring.sharedKeychain.items.isEmpty && ring.appKeychain.items.isEmpty)
+    }
+
+    @Test func aHashAnotherAIDHoldsGetsANewSecret() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        let first = try ring.secret().key
+        let hash = try #require(RingCenter.hash(first))
+        r.http.fallback = PushResponse(status: 200, body: Array(#"{"ok":true,"features":["ring"],"rings_taken":["\#(hash)"]}"#.utf8))
+        await r.center.reconcile(force: true)
+        #expect(try ring.secret().key != first && ring.calls.later == 1)
+        #expect(await ring.center.wantedTag(inbox: ringInboxAID) == nil)    // the taken hash is not the phone's, the new one is not registered yet
+    }
+}

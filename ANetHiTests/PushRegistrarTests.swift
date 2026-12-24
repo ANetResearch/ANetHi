@@ -340,3 +340,63 @@ private extension Result where Success == PushResponse, Failure == any Error {
         #expect(PushHex.encode(Data([0x00, 0xab, 0x0f, 0xff])) == "00ab0fff")
     }
 }
+
+/// ANet Inbox 0.4.1 (rings, design "Audible push" 4.3.3): the registration carries the ring hashes, a relay without rings is registered
+/// again without them, and the answer says which hashes another AID holds.
+@Suite struct PushRegistrarRingTests {
+    static let h1 = String(repeating: "1a", count: 32), h2 = String(repeating: "2b", count: 32)
+
+    @Test func theBodyCarriesTheSortedHashesAndTheFingerprintFollows() async throws {
+        let r = Rig()
+        var d = r.desired(); d.rings = [Self.h2, Self.h1, Self.h2, "not-a-hash"]
+        r.http.fallback = PushResponse(status: 200, body: Array(#"{"ok":true,"features":["ring"]}"#.utf8))
+        #expect(await r.reg.apply(d) == .registered)
+        let o = try json(r.http.requests.first)
+        #expect(o["rings"] as? [String] == [Self.h1, Self.h2] && o["topics"] as? [String] == ["wake"])
+        let rec = try #require(await r.reg.record())
+        #expect(rec.rings == [Self.h1, Self.h2] && rec.ringFeature == true && rec.ringsRefused == nil)
+        #expect(PushRegistrar.fingerprint(d) != PushRegistrar.fingerprint(r.desired()))
+        #expect(await r.reg.apply(d) == .unchanged)
+        // A registration without rings: the relay removes them, and the record holds none.
+        #expect(await r.reg.apply(r.desired()) == .registered)
+        #expect(Set(try json(r.http.requests.last).keys) == ["aid", "apns_token", "env", "topics"])
+        #expect(await r.reg.record()?.rings == nil)
+    }
+
+    @Test func aRelayWithoutRingsIsRegisteredAgainWithoutThem() async throws {
+        let r = Rig()
+        r.http.script = [ScriptedHTTP.reason(400, "bad_body")]
+        r.http.fallback = PushResponse(status: 200, body: Array(#"{"ok":true}"#.utf8))
+        var d = r.desired(); d.rings = [Self.h1]
+        #expect(await r.reg.apply(d) == .registered)
+        #expect(r.http.requests.count == 2)
+        #expect(try json(r.http.requests[0])["rings"] as? [String] == [Self.h1])
+        #expect(try json(r.http.requests[1])["rings"] == nil)
+        let rec = try #require(await r.reg.record())
+        #expect(rec.ringsRefused == true && rec.rings == nil && rec.ringFeature == false)
+        // The record's fingerprint is the one without rings: what the phone asks for while the refusal holds.
+        #expect(await r.reg.apply(r.desired()) == .unchanged)
+        #expect(r.lines.all.contains { $0.contains("retry without rings") })
+    }
+
+    @Test func hashesAnotherAIDHoldsAreReportedAndNotRecorded() async throws {
+        let r = Rig()
+        r.http.fallback = PushResponse(status: 200, body: Array(#"{"ok":true,"features":["ring"],"rings_taken":["\#(Self.h2)"]}"#.utf8))
+        var d = r.desired(); d.rings = [Self.h1, Self.h2]
+        #expect(await r.reg.apply(d) == .registered)
+        #expect(await r.reg.lastReply == PushRegisterReply(features: ["ring"], ringsTaken: [Self.h2]))
+        #expect(await r.reg.record()?.rings == [Self.h1])
+        // A relay 0.2 that took the registration without listing `ring` (it cannot, it refuses the member) holds no rings.
+        let old = Rig()
+        #expect(await old.reg.apply(d) == .registered)
+        let oldRec = await old.reg.record()
+        #expect(oldRec?.rings == nil && oldRec?.ringFeature == false)
+    }
+
+    @Test func ringHashesNeverReachTheLog() async {
+        let r = Rig()
+        var d = r.desired(); d.rings = [Self.h1]
+        _ = await r.reg.apply(d)
+        #expect(!r.lines.all.joined(separator: "\n").contains(Self.h1))
+    }
+}

@@ -20,6 +20,11 @@ import Foundation
 /// (held for `wait_s × waitScale` seconds, one read per slot and four in all, `wait_limit` beyond); `presence` is recorded; `projects`
 /// lists `projectsList` and `rolesList`; `task.op` `new` is accepted, or refused with `unknown_project`, `unknown_role` or `bad_op`;
 /// `setParent` makes a session a subtask (`parent`, `ref`, `children`, and `parent_title` on its messages). `devices` lists the group.
+///
+/// ANet Inbox 0.4.1 (with `set(ring: true)`): it lists `ring`; `hello` with the feature stores a valid declaration (a 43-character key,
+/// an `https` URL with the path `/push/v1/ring`, a pull device, a sequence number above the stored one) and reports `armed`, `bad_key`,
+/// `bad_url`, `not_pull` or `stale`; `hello` without it deletes the declaration. `sync` reports to a device that declared `ring`:
+/// `armed` with the stored tag, `none`, or the state set with `set(ringSync:)`.
 public actor FakeInbox: InboxTransport {
     public nonisolated let aid: String
     public nonisolated let name: String
@@ -49,10 +54,43 @@ public actor FakeInbox: InboxTransport {
     public private(set) var started: [InboxMessage] = []
     public private(set) var waitingNow = 0
     public private(set) var maxWaiting = 0
+    /// The waiting reads held now of sessions and transcripts (the list's left out).
+    public var waitingSessions: Int { waitSlots.keys.filter { $0 != "sessions *" }.count }
     private var waitSlots: [String: Int] = [:]
     private var waitToken = 0
     private var listEpoch = "elistaaaa"
     private var listRev: Int64 = 0
+    /// ANet Inbox 0.4.1: whether it offers `ring`, the state `sync` reports instead of the stored one, the stored declaration, and
+    /// every declaration received.
+    public private(set) var ringOn = false
+    public private(set) var ringSyncState: String?
+    public private(set) var ringStored: InboxRingDecl?
+    public private(set) var ringDeclared: [InboxRingDecl] = []
+    public func set(ring: Bool? = nil, ringSync: String?? = nil) {
+        if let ring { ringOn = ring }
+        if let ringSync { ringSyncState = ringSync }
+    }
+    /// The Inbox forgot the declaration (its data was reset, or the relay refused the token for good).
+    public func forgetRing() { ringStored = nil }
+
+    private func ringHello(_ q: InboxQuery) -> InboxRingReport? {
+        guard q.features?.contains(InboxWire.featRing) == true, ringOn else { ringStored = nil; return nil }
+        guard let d = q.ring, InboxRingDecl.secret(d.key) != nil else { return InboxRingReport(state: InboxRingReport.badKey, tag: ringStored?.tag ?? "") }
+        ringDeclared.append(d)
+        guard let u = URLComponents(string: d.url), u.scheme == "https", u.path == "/push/v1/ring", u.query == nil, u.fragment == nil, u.user == nil,
+              d.url.utf8.count <= 200 else { return InboxRingReport(state: InboxRingReport.badURL, tag: ringStored?.tag ?? "") }
+        guard devices[phoneAID]?.features.contains("pull") == true else { return InboxRingReport(state: InboxRingReport.notPull, tag: ringStored?.tag ?? "") }
+        if let old = ringStored, d.seq <= old.seq { return InboxRingReport(state: InboxRingReport.stale, tag: old.tag) }
+        ringStored = d
+        return InboxRingReport(state: InboxRingReport.armed, tag: d.tag)
+    }
+
+    private var ringSyncReport: InboxRingReport? {
+        guard ringOn, devices[phoneAID]?.features.contains(InboxWire.featRing) == true else { return nil }
+        if let st = ringSyncState { return InboxRingReport(state: st, tag: ringStored?.tag ?? "") }
+        guard let d = ringStored else { return InboxRingReport(state: InboxRingReport.none) }
+        return InboxRingReport(state: InboxRingReport.armed, tag: d.tag)
+    }
     public func set(waitScale: Double? = nil, projects: [InboxProject]? = nil, roles: [InboxRole]? = nil) {
         if let waitScale { self.waitScale = waitScale }
         if let projects { self.projectsList = projects }
@@ -524,6 +562,7 @@ public actor FakeInbox: InboxTransport {
         let modern = inboxContract != "1.1" && inboxContract != "1.0"
         var f = modern ? InboxWire.phoneFeatures : InboxWire.phoneFeatures.filter { !["session", "transcript", "resume"].contains($0) }
         if InboxWire.compare(inboxContract, "1.3") < 0 { f = f.filter { !InboxWire.features13.contains($0) } }
+        if ringOn { f.append(InboxWire.featRing) }
         return InboxInfo(aid: aid, name: name, version: modern ? "0.4.0" : "0.2.0", contract: inboxContract, features: f)
     }
 
@@ -610,7 +649,7 @@ public actor FakeInbox: InboxTransport {
             if let f = q.features { devices[phoneAID]?.features = f }
             if let c = q.contract { devices[phoneAID]?.contract = c }
             if let n = q.name { devices[phoneAID]?.name = n }
-            return try encode(InboxHelloReply(inbox: info, time: clock))
+            return try encode(InboxHelloReply(inbox: info, time: clock, ring: ringHello(q)))
         case "sessions":
             let live = phoneHas13("live")
             if live, let c = q.cursor { try await hold("sessions *", wait: q.waitS, on: .list(c)) }
@@ -690,7 +729,9 @@ public actor FakeInbox: InboxTransport {
             let mine = queue.filter { $0.device == phoneAID && $0.seq > since }
             let page = Array(mine.prefix(20))
             let msgs = try page.map { try JSONSerialization.jsonObject(with: encode($0.message)) }
-            return try encodeAny(["messages": msgs, "cursor": page.last?.seq ?? since, "more": mine.count > page.count] as [String: Any])
+            var out: [String: Any] = ["messages": msgs, "cursor": page.last?.seq ?? since, "more": mine.count > page.count]
+            if let r = ringSyncReport { out["ring"] = ["state": r.state, "tag": r.tag] }
+            return try encodeAny(out)
         case "tasks":
             let list = order.compactMap { tasks[$0]?.info }.filter { q.state == "all" || ($0.state == "open") == (q.state != "ended") }
             return try encodeAny(["tasks": try list.map { try JSONSerialization.jsonObject(with: encode($0)) }])

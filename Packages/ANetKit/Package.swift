@@ -21,7 +21,7 @@ let package = Package(
         .target(name: "ANetNotify", dependencies: ["ANetWire"], resources: [.process("Resources")]),
         // 唯一 import HiCore 的 ANetKit 目标：实现 ANetClient 与 ANetNodeControl。
         .target(name: "ANetHiBridge", dependencies: ["ANetNode", .product(name: "HiCore", package: "HiKit")]),
-        .testTarget(name: "ANetWireTests", dependencies: ["ANetWire"], resources: [.copy("Vectors")]),
+        .testTarget(name: "ANetWireTests", dependencies: ["ANetWire"], resources: [.copy("Vectors"), .copy("Resources")]),
         .testTarget(name: "ANetNotifyTests", dependencies: ["ANetNotify", "ANetWire"]),
         .testTarget(name: "ANetNodeTests", dependencies: ["ANetNode", "ANetWire"]),
         .testTarget(name: "ANetBridgeTests", dependencies: ["ANetHiBridge", "ANetNode", "ANetWire"]),

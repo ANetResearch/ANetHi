@@ -59,6 +59,16 @@ public enum InboxWire {
     /// An Inbox whose recorded declaration differs is told again (`InboxANetClient.redeclare`).
     public static var declaration: String { contract + " " + phoneFeatures.joined(separator: ",") }
 
+    /// Contract 1.3, ANet Inbox 0.4.1: audible notifications sealed for this phone (feature `ring`). Declared only to an Inbox that
+    /// lists it, and only while the phone wants rings from it (`InboxRingSource`).
+    public static let featRing = "ring"
+    /// The declaration to one Inbox: `declaration`, plus `,ring:<tag>` while rings are wanted from it (the tag names the ring secret
+    /// and URL, `InboxRingDecl.tag`), so that a new secret or URL is declared at the next sync.
+    public static func declaration(ringTag: String?) -> String {
+        guard let ringTag else { return declaration }
+        return declaration + "," + featRing + ":" + ringTag
+    }
+
     /// The features in effect with an Inbox: those it reported (`info.features`) that this phone declared to it (`declared`, the line of
     /// `declaration` recorded when the Inbox took it). A feature of 1.3 is in effect only when the lower of the two contracts is 1.3 or
     /// later. A phone that never recorded a declaration counts as having declared contract 1.2 and its features, which is what
@@ -69,7 +79,8 @@ public enum InboxWire {
         let line = taken ?? ("1.2 " + phoneFeatures.filter { !features13.contains($0) }.joined(separator: ","))
         let parts = line.split(separator: " ", maxSplits: 1).map(String.init)
         let phoneContract = parts.first ?? "1.2"
-        let phone = Set((parts.count > 1 ? parts[1] : "").split(separator: ",").map(String.init))
+        // `ring:<tag>` declares the feature `ring` (`declaration(ringTag:)`).
+        let phone = Set((parts.count > 1 ? parts[1] : "").split(separator: ",").map { String($0.split(separator: ":", maxSplits: 1).first ?? $0) })
         var out = Set(info.features ?? []).intersection(phone)
         let inEffect: String
         if let c = info.contract { inEffect = compare(c, phoneContract) < 0 ? c : phoneContract } else { inEffect = phoneContract }
@@ -346,16 +357,18 @@ public struct InboxQuery: Codable, Sendable, Hashable {
     public var visible: Bool?
     public var focus: String?
     public var at: Int64?
+    /// ANet Inbox 0.4.1 (feature `ring`): the ring declaration of `hello`.
+    public var ring: InboxRingDecl?
     public init(op: String, id: String? = nil, state: String? = nil, since: Int64? = nil, limit: Int? = nil, contract: String? = nil, features: [String]? = nil, name: String? = nil,
                 session: String? = nil, before: Int64? = nil, after: Int64? = nil, seq: Int64? = nil,
-                cursor: InboxCursor? = nil, waitS: Int? = nil, roots: Bool? = nil, visible: Bool? = nil, focus: String? = nil, at: Int64? = nil) {
+                cursor: InboxCursor? = nil, waitS: Int? = nil, roots: Bool? = nil, visible: Bool? = nil, focus: String? = nil, at: Int64? = nil, ring: InboxRingDecl? = nil) {
         self.op = op; self.id = id; self.state = state; self.since = since; self.limit = limit; self.contract = contract; self.features = features; self.name = name
         self.session = session; self.before = before; self.after = after; self.seq = seq
-        self.cursor = cursor; self.waitS = waitS; self.roots = roots; self.visible = visible; self.focus = focus; self.at = at
+        self.cursor = cursor; self.waitS = waitS; self.roots = roots; self.visible = visible; self.focus = focus; self.at = at; self.ring = ring
     }
 
     enum CodingKeys: String, CodingKey {
-        case op, id, state, since, limit, contract, features, name, session, before, after, seq, roots, visible, focus, at
+        case op, id, state, since, limit, contract, features, name, session, before, after, seq, roots, visible, focus, at, ring
         case waitS = "wait_s"
     }
 
@@ -380,6 +393,7 @@ public struct InboxQuery: Codable, Sendable, Hashable {
         visible = try c.decodeIfPresent(Bool.self, forKey: .visible)
         focus = try c.decodeIfPresent(String.self, forKey: .focus)
         at = try c.decodeIfPresent(Int64.self, forKey: .at)
+        ring = try? c.decodeIfPresent(InboxRingDecl.self, forKey: .ring)
     }
 
     /// Only the members that are set; `since` is the cursor object when there is one, else the number.
@@ -402,9 +416,14 @@ public struct InboxQuery: Codable, Sendable, Hashable {
         try c.encodeIfPresent(visible, forKey: .visible)
         try c.encodeIfPresent(focus, forKey: .focus)
         try c.encodeIfPresent(at, forKey: .at)
+        try c.encodeIfPresent(ring, forKey: .ring)
     }
     public static func sync(since: Int64) -> InboxQuery { InboxQuery(op: "sync", since: since) }
-    public static func hello(name: String) -> InboxQuery { InboxQuery(op: "hello", contract: InboxWire.contract, features: InboxWire.phoneFeatures, name: name) }
+    /// `hello`: the contract, the features and the name; with `ring`, the feature `ring` and its declaration (without it, an Inbox of
+    /// 0.4.1 deletes any declaration it stored for this phone).
+    public static func hello(name: String, ring: InboxRingDecl? = nil) -> InboxQuery {
+        InboxQuery(op: "hello", contract: InboxWire.contract, features: InboxWire.phoneFeatures + (ring == nil ? [] : [InboxWire.featRing]), name: name, ring: ring)
+    }
     /// `sessions`: `open`, `recent` (updated within 7 days) or `all`, newest `updated` first.
     public static func sessions(state: String = "recent", limit: Int = 50) -> InboxQuery { InboxQuery(op: "sessions", state: state, limit: limit) }
     /// `session`: the session and its turns, newest first, below turn `before` (nil: the newest).
@@ -456,8 +475,10 @@ public struct InboxSyncReply: Decodable, Sendable {
     public var more: Bool
     /// Entries that did not decode as a message.
     public var unreadable = 0
+    /// ANet Inbox 0.4.1: the state of this phone's rings, for a phone that declared `ring`.
+    public var ring: InboxRingReport?
 
-    enum CodingKeys: String, CodingKey { case messages, cursor, more }
+    enum CodingKeys: String, CodingKey { case messages, cursor, more, ring }
     private struct Lenient: Decodable {
         let m: InboxMessage?
         init(from d: Decoder) throws { m = try? InboxMessage(from: d) }
@@ -469,8 +490,11 @@ public struct InboxSyncReply: Decodable, Sendable {
         unreadable = raw.count - messages.count
         cursor = try c.decodeIfPresent(Int64.self, forKey: .cursor) ?? 0
         more = try c.decodeIfPresent(Bool.self, forKey: .more) ?? false
+        ring = try? c.decodeIfPresent(InboxRingReport.self, forKey: .ring)
     }
-    public init(messages: [InboxMessage], cursor: Int64, more: Bool) { self.messages = messages; self.cursor = cursor; self.more = more }
+    public init(messages: [InboxMessage], cursor: Int64, more: Bool, ring: InboxRingReport? = nil) {
+        self.messages = messages; self.cursor = cursor; self.more = more; self.ring = ring
+    }
 }
 
 /// What an Inbox says about itself (`hello`, `inbox.pair/1`).
@@ -488,6 +512,16 @@ public struct InboxInfo: Codable, Sendable, Hashable {
 public struct InboxHelloReply: Codable, Sendable, Hashable {
     public var inbox: InboxInfo
     public var time: Int64?
+    /// ANet Inbox 0.4.1: the state of the ring declaration, when this `hello` declared `ring`.
+    public var ring: InboxRingReport?
+    public init(inbox: InboxInfo, time: Int64? = nil, ring: InboxRingReport? = nil) { self.inbox = inbox; self.time = time; self.ring = ring }
+    enum CodingKeys: String, CodingKey { case inbox, time, ring }
+    public init(from d: Decoder) throws {
+        let c = try d.container(keyedBy: CodingKeys.self)
+        inbox = try c.decode(InboxInfo.self, forKey: .inbox)
+        time = try? c.decodeIfPresent(Int64.self, forKey: .time)
+        ring = try? c.decodeIfPresent(InboxRingReport.self, forKey: .ring)
+    }
 }
 
 /// A task as op `tasks` lists it.
