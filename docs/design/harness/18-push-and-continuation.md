@@ -522,7 +522,12 @@ registered ring hash. The phone's side:
 
 Tests: `PushRegistrarTests` `PushRegistrarRingTests`, `PushCenterTests` `PushRingTests`, `RingCenterTests` (secrets and keys, order,
 stopping, rotation, `rings_taken`, unreadable rings, warnings, failure banners), `RingResponseTests` (taps and answers by verified
-`userInfo`, the background-task assertion, withdrawal, the sound record of a ring shown in front). Not exercised on a device: the
+`userInfo`, the background-task assertion, withdrawal, the sound record of a ring shown in front). `RingE2ETests` (ANetNotifyTests,
+`swift test --filter RingE2E`) runs the extension's logic on the 16 ring pushes that the relay's rig `server/push/scripts/e2e-ring.sh`
+captured from a real ANet Inbox 0.4.1 and anet-push 0.3.0 (`Packages/ANetKit/Tests/RingE2E/ring-e2e.json`, with the rig's own
+throwaway secret; `RING_E2E_DIR` points it at another capture): the fixed payload, opening and the collapse binding, the words of
+every kind with previews on and off in both languages, categories, references and their MAC, closes replacing their requests in
+order, duplicates, staleness, and foreign keys. Not exercised on a device: the
 extension with a real ring push, sound and time-sensitive delivery (device checks T-D of the design, announced rounds).
 
 ## Owner decision 2026-12-04: join the default hub on first launch
