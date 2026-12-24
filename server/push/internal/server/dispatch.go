@@ -18,7 +18,8 @@ const (
 // dispatcher turns "mail arrived for aid" into at most one push per device per interval. The
 // first event sends at once; events inside the interval set one trailing send for its end, so a
 // burst costs two pushes and a message is never left without a wake behind it. A ring (ring.go)
-// counts as the device's latest push and cancels its trailing send.
+// that APNs accepts counts as the device's latest push and cancels its trailing send; a ring
+// that APNs does not accept leaves the device's wakes as they were.
 type dispatcher struct {
 	s   *Server
 	sem chan struct{}
@@ -31,6 +32,16 @@ type dispatcher struct {
 type devState struct {
 	last  time.Time
 	timer *time.Timer
+
+	// Rings in flight (ring.go). While one is on its way, last holds the ring's time and the
+	// trailing send is stopped, so no silent push can follow the ring and displace it. When the
+	// last of them ends without an accepted ring, last goes back to before and the wake the
+	// stopped trailing send stood for is sent after all.
+	rings      int       // ring pushes in flight
+	ringBefore time.Time // last before the first of them
+	ringHeld   bool      // a trailing send was stopped for them
+	ringOK     bool      // one of them was accepted
+	lastByRing bool      // last was set by a ring, not by a push sent since
 }
 
 func newDispatcher(s *Server) *dispatcher {
@@ -77,7 +88,7 @@ func (d *dispatcher) notify(dev store.Device) {
 	}
 	wait := d.interval(dev) - now.Sub(st.last)
 	if wait <= 0 {
-		st.last = now
+		st.last, st.lastByRing = now, false
 		go d.push(dev)
 		return
 	}
@@ -89,7 +100,7 @@ func (d *dispatcher) notify(dev store.Device) {
 			return
 		}
 		st.timer = nil
-		st.last = d.s.Now()
+		st.last, st.lastByRing = d.s.Now(), false
 		d.mu.Unlock()
 		// The device may have moved, re-registered or gone: send to what is stored now.
 		devs, err := d.s.Store.Devices(d.ctx, dev.AID)

@@ -17,6 +17,7 @@ import (
 	"fmt"
 	"io"
 	"net/http"
+	"net/url"
 	"os"
 	"strconv"
 	"sync"
@@ -251,6 +252,12 @@ func (c *Client) once(ctx context.Context, host string, ts *tokenSource, n Notif
 	h.Set("content-type", "application/json")
 	resp, err := c.HTTP.Do(req)
 	if err != nil {
+		// A *url.Error names the request's URL, whose path is the device token: keep only its
+		// cause, so that no log or answer that shows the error shows the token.
+		var ue *url.Error
+		if errors.As(err, &ue) {
+			err = ue.Err
+		}
 		return Result{Err: err}
 	}
 	defer resp.Body.Close()

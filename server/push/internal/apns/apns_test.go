@@ -228,6 +228,10 @@ func TestNetworkErrorIsRetryable(t *testing.T) {
 	if res.Err == nil || !res.Retryable() || res.Dead() || res.OK() {
 		t.Fatalf("%+v", res)
 	}
+	// the error must not carry the request's URL: its path is the device token
+	if msg := res.Err.Error(); strings.Contains(msg, tok64) || strings.Contains(msg, "/3/device/") {
+		t.Fatalf("the error names the token: %s", msg)
+	}
 }
 
 func TestUnknownEnvironment(t *testing.T) {

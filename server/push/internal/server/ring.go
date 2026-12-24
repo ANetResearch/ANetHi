@@ -46,7 +46,8 @@ const (
 	ReasonBadCollapse = "bad_collapse"
 	ReasonUnknownRing = "unknown_ring"
 	ReasonRateLimited = "rate_limited"
-	ReasonAPNs        = "apns_failed"
+	ReasonAPNs        = "apns_failed"  // 502: APNs could not be reached or failed for now; try again
+	ReasonAPNsRefused = "apns_refused" // 400: APNs refused the push for good; trying again cannot help
 )
 
 // RingRequest is the body of POST /push/v1/ring.
@@ -166,7 +167,14 @@ func (s *Server) hRing(w http.ResponseWriter, r *http.Request) {
 	case res.Dead():
 		// deliver removed the token and its rings: the phone registers again and declares again
 		unknown()
+	case !res.Retryable():
+		// A permanent refusal (a 4xx other than 429, such as PayloadTooLarge or BadCollapseId):
+		// the same call can never succeed, so the Inbox drops it at once and sends its hub wake.
+		h.ringsFailed.Add(1)
+		s.Log.Printf("ring %s: APNs refused it (%d %s)", Hash(hash), res.Status, res.Reason)
+		writeErr(w, http.StatusBadRequest, ReasonAPNsRefused, "APNs refused the push; trying again cannot help")
 	default:
+		// network failure, timeout, 429 or 5xx after deliver's retries
 		h.ringsFailed.Add(1)
 		writeErr(w, http.StatusBadGateway, ReasonAPNs, "APNs did not take the push; try again")
 	}
@@ -174,9 +182,11 @@ func (s *Server) hRing(w http.ResponseWriter, r *http.Request) {
 
 // ring sends one ring push to dev and waits for APNs (with deliver's retries, at most
 // Cfg.RingWait). Rings are not coalesced: each one is an event of its own. The ring's
-// content-available does the work of a wake, so the device's pending trailing wake is
-// cancelled and the ring counts as its latest wake: no silent push can take the place of a ring
-// that APNs stores for an offline phone (APNs keeps one per app) for at least the wake interval.
+// content-available does the work of a wake, so while the ring is on its way the device's
+// pending trailing wake is stopped and the ring counts as its latest wake: no silent push can
+// take the place of a ring that APNs stores for an offline phone (APNs keeps one per app) for
+// at least the wake interval. That holds only for a ring APNs accepted: when it is not
+// accepted, ringDone puts the device's wakes back as they were.
 func (d *dispatcher) ring(dev store.Device, sealed, collapse string) apns.Result {
 	key := dev.AID + "/" + dev.Token
 	now := d.s.Now()
@@ -186,17 +196,54 @@ func (d *dispatcher) ring(dev store.Device, sealed, collapse string) apns.Result
 		st = &devState{}
 		d.state[key] = st
 	}
+	if st.rings == 0 {
+		st.ringBefore, st.ringHeld, st.ringOK = st.last, false, false
+	}
+	st.rings++
 	if st.timer != nil {
 		st.timer.Stop()
 		st.timer = nil
+		st.ringHeld = true
 	}
-	st.last = now
+	st.last, st.lastByRing = now, true
 	d.mu.Unlock()
 	n := apns.Notification{Env: dev.Env, Token: dev.Token, Topic: d.s.Cfg.Topic, PushType: apns.TypeAlert, Priority: 10,
 		CollapseID: collapse, Expiration: now.Add(d.s.Cfg.RingTTL), Payload: apns.RingPayload(sealed, collapse)}
 	ctx, cancel := context.WithTimeout(d.ctx, d.s.Cfg.RingWait)
 	defer cancel()
-	return d.s.deliver(ctx, dev.AID, n, nil)
+	res := d.s.deliver(ctx, dev.AID, n, nil)
+	d.ringDone(key, st, dev, res)
+	return res
+}
+
+// ringDone ends a ring of ring. When the last ring in flight for the device ends and none was
+// accepted (and the token is not dead), the device's latest wake goes back to what it was
+// before the rings, unless a silent push went out meanwhile, and a wake that was due or held
+// back for the rings is sent: at once if the wake interval allows it, else at the interval's
+// end.
+func (d *dispatcher) ringDone(key string, st *devState, dev store.Device, res apns.Result) {
+	d.mu.Lock()
+	st.rings--
+	if res.OK() {
+		st.ringOK = true
+	}
+	if st.rings > 0 || st.ringOK || res.Dead() || !st.lastByRing || d.state[key] != st {
+		// another ring is still on its way; a ring was accepted; the token is gone; a silent
+		// push went out since (its own interval rules); or the AID unregistered
+		d.mu.Unlock()
+		return
+	}
+	st.last, st.lastByRing = st.ringBefore, false
+	again := st.ringHeld || st.timer != nil
+	st.ringHeld = false
+	if st.timer != nil { // armed against the ring's time: arm it again against the restored one
+		st.timer.Stop()
+		st.timer = nil
+	}
+	d.mu.Unlock()
+	if again && (dev.Alert || dev.Wake) {
+		d.notify(dev)
+	}
 }
 
 // ---- limits per ring token and per device ----

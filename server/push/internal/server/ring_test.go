@@ -2,13 +2,19 @@ package server
 
 import (
 	"context"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
+	"crypto/x509"
 	"encoding/base64"
 	"encoding/json"
+	"encoding/pem"
 	"errors"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
 	"testing"
@@ -647,10 +653,11 @@ func TestRingWhenAPNsFails(t *testing.T) {
 	if n := len(r.apns.all()); n != 3 {
 		t.Fatalf("%d attempts", n)
 	}
-	// a permanent refusal is not retried and leaves the device
+	// a permanent refusal is not retried, leaves the device, and is answered with a 4xx, so
+	// that the Inbox drops the call at once (and sends its hub wake) instead of retrying it
 	r.apns.reply = func(apns.Notification, int) apns.Result { return apns.Result{Status: 400, Reason: "PayloadTooLarge"} }
-	if code, _, _ := r.ring(tr.call()); code != 502 {
-		t.Fatal(code)
+	if code, out, _ := r.ring(tr.call()); code != 400 || out["reason"] != ReasonAPNsRefused {
+		t.Fatalf("%d %v", code, out)
 	}
 	if n := len(r.apns.all()); n != 4 {
 		t.Fatalf("%d attempts", n)
@@ -660,6 +667,22 @@ func TestRingWhenAPNsFails(t *testing.T) {
 	}
 	if _, h := r.adminHealth(); h["rings_failed"] != float64(2) {
 		t.Fatalf("counters %v", h)
+	}
+	// every refusal that cannot succeed later is a 4xx; 429 and 5xx stay 502
+	for _, c := range []struct {
+		status int
+		reason string
+		want   int
+	}{
+		{400, "BadCollapseId", 400}, {400, "BadExpirationDate", 400}, {400, "BadPriority", 400},
+		{403, "InvalidProviderToken", 400}, {413, "PayloadTooLarge", 400},
+		{429, "TooManyRequests", 502}, {500, "InternalServerError", 502},
+	} {
+		r.apns.reply = func(apns.Notification, int) apns.Result { return apns.Result{Status: c.status, Reason: c.reason} }
+		code, out, _ := r.ring(tr.call())
+		if code != c.want || (c.want == 400 && out["reason"] != ReasonAPNsRefused) || (c.want == 502 && out["reason"] != ReasonAPNs) {
+			t.Fatalf("APNs %d %s: %d %v", c.status, c.reason, code, out)
+		}
 	}
 	// APNs that does not answer within the wait: 502, not a hung call
 	r.apns.reply = func(apns.Notification, int) apns.Result { return apns.Result{Err: errors.New("connection reset")} }
@@ -690,6 +713,152 @@ func TestRingLogsCarryNoSecrets(t *testing.T) {
 		t.Fatalf("no hashed ring line:\n%s", out)
 	}
 	for _, s := range []string{r.c.AID(), tokA, call["token"].(string), call["body"].(string)[:40], call["collapse"].(string), tr.hash} {
+		if strings.Contains(out, s) {
+			t.Fatalf("log names %.12s...:\n%s", s, out)
+		}
+	}
+}
+
+// A ring that APNs does not accept leaves the device's wakes as they were: the trailing wake it
+// stopped is sent after all, and the next silent push is not held back by the failed ring.
+func TestFailedRingKeepsTheWakes(t *testing.T) {
+	for _, c := range []struct {
+		name   string
+		status int
+		reason string
+		code   int
+	}{
+		{"refused", 400, "BadCollapseId", 400},
+		{"failing", 503, "ServiceUnavailable", 502},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			fail := func(n apns.Notification, _ int) apns.Result {
+				if n.PushType == apns.TypeAlert {
+					return apns.Result{Status: c.status, Reason: c.reason}
+				}
+				return apns.Result{Status: 200}
+			}
+			// a trailing wake armed before the ring is still sent at the interval's end
+			r := newRig(t, func(cfg *Config) { cfg.WakeInterval = 400 * time.Millisecond; cfg.RingWait = 300 * time.Millisecond })
+			r.apns.reply = fail
+			tr := newTestRing()
+			r.registerAs(r.c, map[string]any{"rings": []string{tr.hash}})
+			r.notify() // sent at once
+			r.notify() // a trailing wake is armed for the interval's end
+			r.apns.waitFor(t, 1)
+			if code, out, _ := r.ring(tr.call()); code != c.code {
+				t.Fatalf("%d %v", code, out)
+			}
+			time.Sleep(700 * time.Millisecond)
+			if n := countType(r.apns.all(), apns.TypeBackground); n != 2 {
+				t.Fatalf("%d silent pushes: the failed ring took the trailing wake", n)
+			}
+
+			// after a failed ring the next mail is woken at once, not a wake interval later
+			r2 := newRig(t, func(cfg *Config) { cfg.WakeInterval = 400 * time.Millisecond; cfg.RingWait = 300 * time.Millisecond })
+			r2.apns.reply = fail
+			tr2 := newTestRing()
+			r2.registerAs(r2.c, map[string]any{"rings": []string{tr2.hash}})
+			if code, _, _ := r2.ring(tr2.call()); code != c.code {
+				t.Fatal(code)
+			}
+			start := time.Now()
+			r2.notify()
+			waitFor(t, func() bool { return countType(r2.apns.all(), apns.TypeBackground) == 1 })
+			if d := time.Since(start); d > 200*time.Millisecond {
+				t.Fatalf("the silent push came %v after the failed ring", d)
+			}
+		})
+	}
+}
+
+// Mail that arrives while a ring is on its way is woken when the ring then fails, at once when
+// the wake interval allows it, and is covered by the ring when the ring is accepted.
+func TestMailDuringARing(t *testing.T) {
+	for _, accept := range []bool{false, true} {
+		r := newRig(t, func(cfg *Config) { cfg.WakeInterval = 400 * time.Millisecond; cfg.RingWait = time.Second })
+		r.apns.reply = func(n apns.Notification, _ int) apns.Result {
+			if n.PushType == apns.TypeAlert {
+				time.Sleep(100 * time.Millisecond)
+				if !accept {
+					return apns.Result{Status: 400, Reason: "BadCollapseId"}
+				}
+			}
+			return apns.Result{Status: 200}
+		}
+		tr := newTestRing()
+		r.registerAs(r.c, map[string]any{"rings": []string{tr.hash}})
+		go func() { time.Sleep(30 * time.Millisecond); r.notify() }()
+		code, _, _ := r.ring(tr.call())
+		if accept {
+			if code != 202 {
+				t.Fatal(code)
+			}
+			// the mail during the ring waits for the interval's end after the ring
+			time.Sleep(150 * time.Millisecond)
+			if n := countType(r.apns.all(), apns.TypeBackground); n != 0 {
+				t.Fatalf("%d silent pushes right after an accepted ring", n)
+			}
+			waitFor(t, func() bool { return countType(r.apns.all(), apns.TypeBackground) == 1 })
+			continue
+		}
+		if code != 400 {
+			t.Fatal(code)
+		}
+		start := time.Now()
+		waitFor(t, func() bool { return countType(r.apns.all(), apns.TypeBackground) == 1 })
+		if d := time.Since(start); d > 200*time.Millisecond {
+			t.Fatalf("the mail during a failed ring was woken %v after it", d)
+		}
+	}
+}
+
+func countType(ns []apns.Notification, typ string) int {
+	n := 0
+	for _, x := range ns {
+		if x.PushType == typ {
+			n++
+		}
+	}
+	return n
+}
+
+// A network failure towards APNs is logged without the device token: the HTTP client's error
+// names the request URL, whose path is the token. The real APNs client, against a closed port.
+func TestRingNetworkFailureLogsNoToken(t *testing.T) {
+	k, err := ecdsa.GenerateKey(elliptic.P256(), rand.Reader)
+	if err != nil {
+		t.Fatal(err)
+	}
+	der, _ := x509.MarshalPKCS8PrivateKey(k)
+	p := filepath.Join(t.TempDir(), "AuthKey_ABCDE12345.p8")
+	if err := os.WriteFile(p, pem.EncodeToMemory(&pem.Block{Type: "PRIVATE KEY", Bytes: der}), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host := "https://" + ln.Addr().String()
+	ln.Close()
+	cfg := apns.KeyConfig{File: p, KeyID: "ABCDE12345", TeamID: "TEAMID1234"}
+	client, err := apns.NewClient(map[string]apns.KeyConfig{"sandbox": cfg}, map[string]string{"sandbox": host}, "")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var buf lockedBuf
+	r := newRig(t, func(c *Config) { c.RingWait = 2 * time.Second })
+	r.srv.APNs = client
+	r.srv.Log = newLogger(&buf)
+	tr := newTestRing()
+	r.registerAs(r.c, map[string]any{"rings": []string{tr.hash}})
+	if code, out, _ := r.ring(tr.call()); code != 502 {
+		t.Fatalf("%d %v", code, out)
+	}
+	r.notify()
+	waitFor(t, func() bool { return strings.Count(buf.String(), "apns unreachable") >= 2 })
+	out := buf.String()
+	for _, s := range []string{tokA, "/3/device/", r.c.AID()} {
 		if strings.Contains(out, s) {
 			t.Fatalf("log names %.12s...:\n%s", s, out)
 		}

@@ -47,8 +47,12 @@ default sound, time-sensitive, `mutable-content`, `content-available`; collapse 
 expiry 4 h), 400 `bad_body`, `bad_token`, `bad_ring_body` or `bad_collapse`, 404 `unknown_ring`,
 429 `rate_limited` with `Retry-After` (`--ring-rate` 20/s and `--ring-burst` 40 for all calls, apart
 from the signed endpoints' limiter; `--ring-hash-burst` 10 then one per `--ring-hash-every` 10 s per
-ring token; `--ring-device-hour` 60 per device), or 502 `apns_failed` (the Inbox retries). A ring
-cancels the device's pending trailing wake and counts as its latest wake. Logs carry hashed values only.
+ring token; `--ring-device-hour` 60 per device), 400 `apns_refused` when APNs refused the push for
+good (a 4xx other than 429: the Inbox drops the call and sends its hub wake at once), or 502
+`apns_failed` when APNs could not be reached, answered 429 or 5xx, or did not answer in time (the
+Inbox retries). A ring that APNs accepted cancels the device's pending trailing wake and counts as
+its latest wake; a ring it did not accept leaves the device's wakes as they were. Logs carry hashed
+values only; a network error towards APNs is logged without the request URL, which holds the token.
 
 Health. `GET /push/healthz`, which nginx serves to anyone, answers only `{"ok":bool}` (503 when not
 ok). The full object (watcher, APNs, `sent`, `dead`, `dropped`, `events`, `version`, `features`,
