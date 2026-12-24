@@ -235,6 +235,58 @@ final class FakeRingSource: InboxRingSource, @unchecked Sendable {
         #expect(await rig.inbox.ringStored?.tag == FakeRingSource.s1.tag)
     }
 
+    @Test func anInboxThatRefusesHelloIsNotAskedAgainAtEverySync() async throws {
+        // An Inbox before contract 1.3 refuses `hello` (`bad_op`). With a ring source configured, as in the app, the refusal is recorded
+        // and counts for the 24 h backstop, so the following syncs send no `hello`.
+        let (rig, _) = try await ringRig(on: false)
+        if var p = peer(rig) { p.declared = nil; p.ring = nil; try rig.client.store.put(p) }
+        await rig.inbox.refuseHello(Array(repeating: InboxReason.badOp, count: 8))
+        let n = await hellos(rig).count
+        for _ in 0..<4 { await rig.sync() }
+        #expect(await hellos(rig).count == n + 1)
+        #expect(peer(rig)?.declared == "refused " + InboxWire.declaration && peer(rig)?.ring?.helloAt != nil)
+        // The backstop tries once more after 24 h, and the refusal holds again.
+        if var p = peer(rig) { p.ring?.helloAt = Date().addingTimeInterval(-25 * 3600); try rig.client.store.put(p) }
+        for _ in 0..<3 { await rig.sync() }
+        #expect(await hellos(rig).count == n + 2)
+        // A call without an answer is no refusal: tried again at the next sync.
+        await rig.inbox.refuseHello(["no_answer"])
+        if var p = peer(rig) { p.declared = nil; p.ring = nil; try rig.client.store.put(p) }
+        await rig.sync()
+        await rig.sync()
+        #expect(await hellos(rig).count == n + 4 && peer(rig)?.declared == InboxWire.declaration)
+    }
+
+    @Test func aSyncReportsTheInboxesItFetchedEverythingFrom() async throws {
+        let (rig, _) = try await ringRig()
+        let key = InboxIDs.key(rig.inbox.aid)
+        #expect(await rig.sync().synced == [key])
+        await rig.inbox.drop(next: 1)
+        let failed = await rig.sync()
+        #expect(failed.synced.isEmpty && !failed.errors.isEmpty)
+        var a = InboxSyncReport(); a.synced = ["a"]
+        var b = InboxSyncReport(); b.synced = ["b"]
+        a.add(b)
+        #expect(a.synced == ["a", "b"])
+    }
+
+    @Test func whatTheVaultKnowsOfARingsItem() async throws {
+        let (rig, _) = try await ringRig()
+        let key = InboxIDs.key(rig.inbox.aid)
+        let t = await rig.inbox.startTask(title: "Release")
+        let a = await rig.inbox.ask(t, text: "Run npm test", ask: InboxClientTests.ask1, pri: 0)
+        let ref = InboxRefs.request(key, a, approval: true)
+        #expect(await rig.client.ringItem(ref: ref) == .unknown)                        // not fetched yet: never settled
+        await rig.sync()
+        #expect(await rig.client.ringItem(ref: ref) == .open)
+        #expect(await rig.client.ringItem(ref: InboxRefs.task(key, t)) == .settled)
+        #expect(await rig.client.ringItem(ref: InboxRefs.task(key, "t-unknown")) == .unknown)
+        #expect(await rig.client.ringItem(ref: "") == .unknown)
+        #expect(await rig.inbox.answerFromOtherDevice(a, choice: 1))
+        await rig.sync()
+        #expect(await rig.client.ringItem(ref: ref) == .settled)
+    }
+
     @Test func noNoticeForAMessageWhoseRingWasDelivered() async throws {
         let (rig, src) = try await ringRig()
         let t = await rig.inbox.startTask(title: "Release")

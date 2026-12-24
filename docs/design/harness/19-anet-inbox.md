@@ -241,13 +241,14 @@ An Inbox with the feature `ring` sends the phone an alert push of its own for a 
 | Source | App `Harness/Push/RingCenter.swift` (`RingSource`) | Answers HiCore: the tag only after the relay holds the hash, a declaration with a rising `seq`, the reports (rotation end, retirement), and the ledger's record of a ring. |
 | Extension | `Extensions/Notify`, ANetNotify `RingRun` | Opens the ring with the keys of the shared group, words it, sets sound, interruption level, category and a verified `userInfo` (`anet.ref`, `anet.inbox`, the request fields, a MAC). A ring it cannot open (device locked before first unlock, keys missing) shows generic words with sound and keeps the sealed body. |
 | Taps and answers | App `Harness/InboxWiring.swift`, `Push/AppDelegate.swift` | Acts only on a reference from a `userInfo` whose MAC verifies with the shared collapse key; a forged reference opens the app and nothing else. An answer from a ring's banner is sent from the ring's fields at once (`answer(ring:)`), without waiting for a sync, inside a background-task assertion; the banner is removed only when the Inbox took the answer or the request had ended. |
-| Failure banners | `RingCenter.reopenFailures`, `InboxANetClient.repost` | After a wake, a banner that could not be opened is opened again with the keys now readable; in the background the item is posted again as the app's own notice when it is still open, and the generic banner is removed. |
+| Failure banners | `RingCenter.reopenFailures`, `InboxANetClient.repost`, `InboxANetClient.ringItem` | After a wake whose sync of that Inbox answered and fetched everything waiting (`InboxSyncReport.synced`), a banner that could not be opened is opened again with the keys now readable. In the background the item is posted again as the app's own notice when it is still open. The generic banner is removed only when that notice was posted, the ring was a close, or the request or task is settled (the ledger's close record, or the Vault holds the request as answered, closed, cancelled or expired, or holds the task of a result). It stays for a request the Vault does not hold yet (4.3.8). |
 | Shown in front | `AppDelegate.willPresent` | A ring shown while the app is in front made no sound; its sound record is cleared, so the burst rule does not silence the next one. |
 | Cadence | `PollLoop` | While an Inbox is paired the live channel's tick waits at most 10 s for the doorbell (instead of 300 s), so tasks that start outside a session appear within about 10 s. |
 
-Background drawer (with an Inbox paired): "Notify me when a task finishes, fails or needs me" (on by default), "Show previews" (on by
-default; Lock Screen display follows Show Previews in iOS Settings) and the warnings of design 18 section 10.5, with a button that opens
-iOS Settings when a system setting is the cause. Strings are in `V4Node.xcstrings` (`bg.alerts`, `bg.previews`, `bg.ring.warn.*`), en and
+Background drawer (with an Inbox paired): "Notify me when a task finishes, fails or needs me" (on by default) and the warnings of design
+18 section 10.5, with a button that opens iOS Settings when a system setting is the cause; after the reminder switch, "Show previews" (on
+by default; Lock Screen display follows Show Previews in iOS Settings), shown whenever an Inbox is paired because it governs the rings and
+the app's own reminders alike. Strings are in `V4Node.xcstrings` (`bg.alerts`, `bg.previews`, `bg.ring.warn.*`), en and
 zh-Hans.
 
 Tests: HiCore `InboxRingTests` (declaration, reports, ledger check, answer from a ring, closes of unknown requests, failure banners,

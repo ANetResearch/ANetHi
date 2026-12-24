@@ -84,7 +84,7 @@ final class PushCenter {
 
     /// Launch: ask for the token again (it can change), but only for a person who asked for pushes. Never prompts.
     func appLaunched() {
-        guard isWanted else { return }
+        guard isWanted else { retireRings(); return }
         requestToken()
         reconcileLater()
     }
@@ -113,6 +113,7 @@ final class PushCenter {
     /// The feature is off, the hub is forgotten or the node is switched off: withdraw from the relay, drop the mirror, tell iOS.
     func featureOff() {
         (mirror ?? NotifyMirror.live()).wipe()
+        retireRings()
         let (access, _) = nodeAccess()
         guard let access else { return }
         let reg = registrarFor(access)
@@ -140,7 +141,7 @@ final class PushCenter {
 
     /// After every wake (foreground tick excluded): keep the mirror and the registration current without extra work when nothing changed.
     func wakeFinished(background: Bool) {
-        guard isWanted else { return }
+        guard isWanted else { retireRings(); return }
         reconcileLater(background: background)
     }
 
@@ -166,11 +167,22 @@ final class PushCenter {
         return now.timeIntervalSince(since) < PushRegistrar.refreshEvery
     }
 
+    /// Push wake or the harness is off (design 18 section 10.5): the ring secrets retire. The relay registration is already withdrawn;
+    /// the Inbox is told at its next sync (`hello` without `ring`), and the keys go the ring expiry and the skew after that, or after a
+    /// day and that time when the Inbox is never reached. Called again at launch, on every foreground and after every wake while push is
+    /// not wanted, so the keys do go in time. Nothing to do once no secret is kept.
+    func retireRings() {
+        guard let rc = ringCenter, rc.holdsSecrets else { return }
+        retiring = Task { _ = await rc.prepare(endpoint: nil) }
+    }
+    /// The retirement pass in flight (tests).
+    private(set) var retiring: Task<Void, Never>?
+
     /// Waits for the pass in flight (tests).
     func settled() async { while let t = running { await t.value } }
 
     func becameActive() {
-        guard isWanted else { return }
+        guard isWanted else { retireRings(); return }
         requestToken()
         reconcileLater()
     }

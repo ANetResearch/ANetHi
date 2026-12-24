@@ -157,7 +157,9 @@ enum InboxWiring {
         guard let response = response(action: action, text: text) else {
             guard action != InboxNotifier.Action.reply, !t.ref.isEmpty else { return }
             // Tapped: open the item itself (the app is coming to the front; its own poll takes over). ia-spec 3.9.
-            if let open { open(tapRoute(t.ref)) } else { HiRuntime.shared.pendingRoute = pendingTapRoute(t.ref) }
+            let store = (HarnessHost.shared.inboxClient ?? center?.client)?.store
+            let ref = tapRef(t, held: { store?.request($0) != nil })
+            if let open { open(tapRoute(ref)) } else { HiRuntime.shared.pendingRoute = pendingTapRoute(ref) }
             return
         }
         guard let client = HarnessHost.shared.inboxClient ?? center?.client else { return }
@@ -172,6 +174,13 @@ enum InboxWiring {
         })
         inboxLog.info("notification answer \(String(describing: out), privacy: .public) ring=\(t.ring != nil, privacy: .public)")
         center?.reload()
+    }
+
+    /// The reference a tap opens. A close ring may stand for the approval or the question of its request id (`RingInfo.refs`): the one
+    /// the Vault holds wins, else the reference the ring names.
+    nonisolated static func tapRef(_ t: Target, held: (String) -> Bool) -> String {
+        guard let refs = t.ring?.refs, refs.count > 1 else { return t.ref }
+        return refs.first(where: held) ?? t.ref
     }
 
     /// Where a tapped Inbox notification goes (ia-spec 3.9): a request opens through `MenuState.openRequest` (its task with the request in
@@ -328,10 +337,11 @@ nonisolated struct InboxNotifier: InboxNotifying {
         if !rings.isEmpty { center.removeDeliveredNotifications(withIdentifiers: rings) }
     }
 
-    /// The delivered rings among `delivered` whose verified reference is one of `refs`.
+    /// The delivered rings among `delivered` whose verified reference is one of `refs` (a close ring stands for both forms of its request,
+    /// `RingInfo.refs`).
     nonisolated static func ringIdentifiers(_ delivered: [(String, [AnyHashable: Any])], refs: Set<String>, keys: RingKeyStore) -> [String] {
         delivered.compactMap { id, info in
-            guard !id.hasPrefix(prefix), let r = RingInfo.verified(info, keys: keys), refs.contains(r.ref) else { return nil }
+            guard !id.hasPrefix(prefix), let r = RingInfo.verified(info, keys: keys), !refs.isDisjoint(with: r.refs) else { return nil }
             return id
         }
     }

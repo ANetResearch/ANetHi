@@ -71,7 +71,7 @@ public struct InboxRingState: Codable, Sendable, Hashable {
     /// A tag the Inbox refused (`stale`, `bad_*`): not declared again before `heldAt` + 24 h or `InboxANetClient.ringRefresh`.
     public var heldTag: String?
     public var heldAt: Date?
-    /// The last `hello` that reached the Inbox (the 24 h backstop).
+    /// The last `hello` the Inbox answered or itself refused (the 24 h backstop).
     public var helloAt: Date?
     /// Since when rings are wanted from this Inbox and it does not report them armed with the phone's tag (the drawer warns after
     /// 10 min). Nil while armed or not wanted.
@@ -93,6 +93,16 @@ public protocol InboxRingSource: Sendable {
     func reported(inbox: String, report: InboxRingReport?, armed: Bool) async
     /// Whether the extension delivered the ring of message `message` (its ledger entry): the app then posts no notice of its own.
     func rang(inbox: String, message: String) async -> Bool
+}
+
+/// What the Vault knows of the item of a ring (`InboxANetClient.ringItem`).
+public enum InboxRingItem: Sendable, Equatable {
+    /// A request still open.
+    case open
+    /// A request answered, closed, cancelled or expired, or a task the Vault holds.
+    case settled
+    /// Not in the Vault (yet).
+    case unknown
 }
 
 /// The request a ring's banner answers when the Vault does not hold it yet: its fields from the ring's verified `userInfo`.
@@ -212,7 +222,8 @@ extension InboxANetClient {
 
     /// A ring could not be opened when it arrived (keychain locked, no keys yet); the app has since opened its sealed text with the keys
     /// now readable. Reposts the item as the app's own notice when the Vault holds it as open (a request still open, a task it holds),
-    /// by the rules of the app's notices. Returns whether a notice was posted; the app removes the generic banner either way.
+    /// by the rules of the app's notices. Returns whether a notice was posted; the app removes the generic banner only then, or when
+    /// `ringItem` says the item is settled (design 4.3.6, 4.3.8).
     /// `kind`: the ring's kind; `ref`: its local reference (`inba_…`, `inbq_…` or `inbt_…`). `policy` false: the caller has decided that
     /// a notice may be posted now (a failure banner of a ring stands for an audible notice, which `bg.remind` does not govern).
     @discardableResult
@@ -229,6 +240,19 @@ extension InboxANetClient {
         await post(InboxNotice(ref: ref, kind: k, agent: ((try? vault.task(id: ref)) ?? nil)?.agent, risk: 0, urgent: kind != "done", summary: nil,
                                inbox: inbox))
         return true
+    }
+
+    /// What the Vault knows of the item a ring was about (`ref`: its local reference), for a failure banner opened later: a request still
+    /// open (and not past its expiry), an item the phone has positively seen (a request answered, closed, cancelled or expired; a task it
+    /// holds), or nothing yet. A request the Vault does not hold is never settled: a sync that started before the request was queued may
+    /// finish after its ring was delivered (4.3.8).
+    public func ringItem(ref: String) -> InboxRingItem {
+        if InboxRefs.isInbox(request: ref) {
+            guard let r = store.request(ref) else { return .unknown }
+            return r.state == .open && r.expiresAt > now() ? .open : .settled
+        }
+        if InboxRefs.isInbox(task: ref) { return ((try? vault.task(id: ref)) ?? nil) != nil ? .settled : .unknown }
+        return .unknown
     }
 
     /// A task was opened: its result notices and banners go.

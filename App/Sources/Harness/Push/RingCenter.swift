@@ -131,7 +131,13 @@ final class RingCenter {
     @ObservationIgnored var ledger: RingLedger?
     @ObservationIgnored var namesFile: URL?
     @ObservationIgnored var peers: @MainActor () -> [InboxPeer] = { HarnessHost.shared.inboxClient?.peers ?? [] }
-    @ObservationIgnored var client: @MainActor () -> InboxANetClient? = { HarnessHost.shared.inboxClient }
+    /// Failure banners (`reopenFailures`): the item posted again as the app's own notice, and what the Vault knows of it.
+    @ObservationIgnored var repostItem: @MainActor (_ kind: String, _ ref: String) async -> Bool = { kind, ref in
+        await HarnessHost.shared.inboxClient?.repost(kind: kind, ref: ref, policy: false) ?? false
+    }
+    @ObservationIgnored var itemState: @MainActor (_ ref: String) async -> InboxRingItem = { ref in
+        await HarnessHost.shared.inboxClient?.ringItem(ref: ref) ?? .unknown
+    }
     @ObservationIgnored var pushWanted: @MainActor () -> Bool = { PushCenter.shared.isWanted }
     @ObservationIgnored var pushToken: @MainActor () -> String? = { PushCenter.shared.tokenHex }
     @ObservationIgnored var record: @MainActor () async -> PushRecord? = { await PushCenter.shared.registrationRecord() }
@@ -268,7 +274,11 @@ final class RingCenter {
         var hashes: Set<String> = []
         do {
             let keep = Set(paired.map(\.key))
-            for k in try secrets.inboxes() where !keep.contains(k) { try forget(k) }       // a removed Inbox: its keys go at once
+            // A removed Inbox: its keys go at once. With the harness off the client is not built and the paired Inboxes are not known:
+            // their secrets retire as when rings are no longer wanted.
+            for k in try secrets.inboxes() where !keep.contains(k) {
+                if settings.enabled { try forget(k) } else if let rec = try secrets.load(k) { _ = try retire(k, rec, now: now) }
+            }
             for p in paired {
                 let rec = try secrets.load(p.key)
                 if eligible(p) {
@@ -281,12 +291,8 @@ final class RingCenter {
                     try ensureKeys(p.key, r)
                     if r != rec { try secrets.save(p.key, r) }
                     Self.hashes(r).forEach { hashes.insert($0) }
-                } else if var r = rec {
-                    if r.retiring == nil { r.retiring = now }
-                    let told = r.told ?? r.retiring.flatMap { now.timeIntervalSince($0) >= Self.tellWithin ? $0.addingTimeInterval(Self.tellWithin) : nil }
-                    if let t = told, now.timeIntervalSince(t) >= Self.overlap { try forget(p.key); continue }
-                    if r != rec { try secrets.save(p.key, r) }
-                    if told == nil { Self.hashes(r).forEach { hashes.insert($0) } }  // until the Inbox was told, rings may still come
+                } else if let r = rec {
+                    try retire(p.key, r, now: now)?.forEach { hashes.insert($0) }
                 }
             }
             try rotateAfterFailures(paired)
@@ -301,6 +307,22 @@ final class RingCenter {
     }
 
     nonisolated static func hashes(_ r: RingSecret) -> [String] { [hash(r.key), r.prev.flatMap(hash)].compactMap { $0 } }
+
+    /// Rings are no longer wanted from `inbox` (`rec`: its secret). The hashes stay registered until a `hello` without `ring` reached the
+    /// Inbox (or a day passed), and the keys go the ring expiry and the skew after that. Returns the hashes to keep registered (none once
+    /// the Inbox was told); nil when the keys went.
+    @discardableResult
+    private func retire(_ inbox: String, _ rec: RingSecret, now: Date) throws -> [String]? {
+        var r = rec
+        if r.retiring == nil { r.retiring = now }
+        let told = r.told ?? r.retiring.flatMap { now.timeIntervalSince($0) >= Self.tellWithin ? $0.addingTimeInterval(Self.tellWithin) : nil }
+        if let t = told, now.timeIntervalSince(t) >= Self.overlap { try forget(inbox); return nil }
+        if r != rec { try secrets.save(inbox, r) }
+        return told == nil ? Self.hashes(r) : []                          // until the Inbox was told, rings may still come
+    }
+
+    /// Whether any ring secret is kept (false also while the keychain cannot be read).
+    var holdsSecrets: Bool { ((try? secrets.inboxes()) ?? []).isEmpty == false }
 
     /// The relay keeps a hash for another AID (`rings_taken`): that Inbox gets a new secret, once per registration.
     func taken(_ taken: [String]) {
@@ -426,22 +448,33 @@ final class RingCenter {
 
     // MARK: After a wake
 
-    /// After a sync: failure banners (the keychain was locked, or there were no keys yet) are opened with the keys now readable. An item
-    /// the Vault holds as open is posted again as the app's own notice (not in front), and the generic banner goes; one that still
-    /// cannot be opened stays.
-    func reopenFailures(foreground: Bool) async {
-        guard let keys else { return }
+    /// After a wake whose Inbox sync answered (`synced`: the keys of the Inboxes whose sync fetched everything waiting, design 4.3.6):
+    /// failure banners (the keychain was locked, or there were no keys yet) are opened with the keys now readable. A banner goes only when
+    /// something stands in for it or its item is settled (4.3.8): the item was posted again as the app's own notice (not in front), the
+    /// ring was a close, the request has a close record in the ledger, or the Vault holds the request as answered, closed, cancelled or
+    /// expired, or holds the task of a result or attention ring. It stays when it still cannot be opened, when its Inbox's sync did not
+    /// answer, and for a request the Vault does not hold yet or holds as open while the app is in front.
+    func reopenFailures(foreground: Bool, synced: Set<String>) async {
+        guard let keys, !synced.isEmpty else { return }
         let failed = await delivered().filter { $0.userInfo[RingInfo.failKey] != nil && $0.userInfo[RingInfo.sealedKey] != nil }
         guard !failed.isEmpty else { return }
         var gone: [String] = []
         for n in failed {
             guard let r = RingRun.reopen(userInfo: n.userInfo, keys: keys, ledger: ledger) else { continue }
-            if !foreground, peers().contains(where: { $0.key == r.inbox }), !r.ref.isEmpty, let c = client() {
-                _ = await c.repost(kind: r.kind, ref: r.ref, policy: false)
-            }
-            gone.append(n.id)
+            guard peers().contains(where: { $0.key == r.inbox }) else { gone.append(n.id); continue }    // its Inbox was removed
+            guard synced.contains(r.inbox) else { continue }
+            if await settles(r, foreground: foreground) { gone.append(n.id) }
         }
         if !gone.isEmpty { removeDelivered(gone) }
+    }
+
+    /// Whether the failure banner of `r` may go now (`reopenFailures`).
+    private func settles(_ r: RingRun.Reopened, foreground: Bool) async -> Bool {
+        if r.kind == InboxRing.kindClose { return true }
+        guard !r.ref.isEmpty else { return false }
+        if !foreground, await repostItem(r.kind, r.ref) { return true }
+        if r.kind == InboxRing.kindAsk, ledger?.closed(inbox: r.inbox, ref: r.subject) != nil { return true }
+        return await itemState(r.ref) == .settled
     }
 }
 

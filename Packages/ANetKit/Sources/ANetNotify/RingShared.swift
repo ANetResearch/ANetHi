@@ -12,6 +12,12 @@ public enum RingRefs {
     /// The identifier of the app's own notice for an item (`InboxNotifier.prefix`).
     public static let noticePrefix = "chat.anet.hi.inbox."
     public static func notice(_ ref: String) -> String { noticePrefix + ref }
+    /// The other reference of the same request id: the question for an approval, the approval for a question; nil for anything else.
+    public static func counterpart(_ ref: String) -> String? {
+        if ref.hasPrefix("inba_") { return "inbq_" + ref.dropFirst(5) }
+        if ref.hasPrefix("inbq_") { return "inba_" + ref.dropFirst(5) }
+        return nil
+    }
 }
 
 /// The notification categories the app registers (`InboxNotifier.Category`) and the thread of every Inbox notification.
@@ -99,6 +105,14 @@ public struct RingInfo: Sendable, Equatable {
     public static let macKey = "anet.mac"
     /// The members of a ring that could not be opened: the sealed text and collapse value (the app opens them again later) and why.
     public static let sealedKey = "anet.s", collapseKey = "anet.c", failKey = "anet.fail"
+
+    /// The references this ring may stand for. A close ring names its request in the approval form when the request's own ring was
+    /// never recorded on this phone (an offline phone receives only the close, since both share one collapse value): the request may as
+    /// well be the question of that id, so a close ring stands for both and the app resolves it against the Vault.
+    public var refs: [String] {
+        guard kind == InboxRing.kindClose, let other = RingRefs.counterpart(ref) else { return [ref] }
+        return [ref, other]
+    }
 
     /// Every member but the MAC.
     public var fields: [String: String] {

@@ -204,7 +204,12 @@ private struct BackgroundPart: View {
             if InboxWiring.center?.isPaired == true { inboxNotifications }
             ShSwitch(isOn: Binding(get: { remind }, set: { setRemind($0) }), label: V4.node("bg.remind"))
             // With an ANet Inbox paired the phone takes silent wakes only (`PushCenter.topics`): the reminder is the app's own.
-            if InboxWiring.center?.isPaired == true { para(V4.node("bg.remind.inbox")) }
+            if InboxWiring.center?.isPaired == true {
+                para(V4.node("bg.remind.inbox"))
+                // Previews govern every notification about a paired computer: the extension's rings and the app's own reminders.
+                ShSwitch(isOn: Binding(get: { previews }, set: { setPreviews($0) }), label: V4.node("bg.previews"))
+                para(V4.node("bg.previews.d"))
+            }
             if off || lowPower {
                 if lowPower { para(V4.node("bg.lowpower")) }
                 ShButton(V4.node("bg.openSettings"), variant: .outline, size: .sm) { BackgroundEnvironment.openSettings() }
@@ -228,15 +233,13 @@ private struct BackgroundPart: View {
         }
     }
 
-    /// The computer's notifications: the switch, the previews switch, and what stops them now.
+    /// The computer's notifications: the switch and what stops them now (the previews switch follows the reminders, since it governs both).
     @ViewBuilder private var inboxNotifications: some View {
         let _ = ring.revision
         let warnings = ring.warnings()
         ShSwitch(isOn: Binding(get: { inboxAlerts }, set: { setInboxAlerts($0) }), label: V4.node("bg.alerts"))
         para(V4.node("bg.alerts.d"))
         if inboxAlerts {
-            ShSwitch(isOn: Binding(get: { previews }, set: { setPreviews($0) }), label: V4.node("bg.previews"))
-            para(V4.node("bg.previews.d"))
             if !warnings.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
                     ForEach(warnings, id: \.self) { w in

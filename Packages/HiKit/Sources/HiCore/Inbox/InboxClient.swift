@@ -70,12 +70,15 @@ public struct InboxSyncReport: Sendable, Equatable {
     public var notified = 0
     public var errors: [String] = []
     public var stoppedByDeadline = false
+    /// The Inboxes (their keys, `InboxIDs.key`) whose sync answered without an error and fetched everything waiting: what the phone
+    /// knows of their requests and tasks is current as of this sync (failure banners are settled only then, design 4.3.6).
+    public var synced: Set<String> = []
     public init() {}
 
     /// Adds a further pass of the same wake.
     public mutating func add(_ o: InboxSyncReport) {
         inboxes = max(inboxes, o.inboxes); calls += o.calls; received += o.received; applied += o.applied; notified += o.notified
-        errors += o.errors; stoppedByDeadline = stoppedByDeadline || o.stoppedByDeadline
+        errors += o.errors; stoppedByDeadline = stoppedByDeadline || o.stoppedByDeadline; synced.formUnion(o.synced)
     }
 }
 
@@ -285,7 +288,8 @@ public actor InboxANetClient {
 
     /// An Inbox that has not taken this phone's current declaration (paired before an update of the app) is told it with `hello`, so
     /// that the features of the new contract come into effect there. A refusal by the Inbox is recorded and not repeated for this
-    /// declaration; a call without an answer, or a failure of the node, is tried again at the next sync.
+    /// declaration (with rings, until the 24 h backstop); a call without an answer, or a failure of the node, is tried again at the
+    /// next sync.
     /// Also when the declaration this phone wants there changed (a ring secret or URL, rings wanted or no longer wanted), and, with
     /// rings, at the 24 h backstop. Returns whether `hello` was sent.
     @discardableResult
@@ -296,7 +300,15 @@ public actor InboxANetClient {
         do {
             try await hello(aid, background: background, deadline: deadline)
         } catch InboxCallError.refused(let code) where Self.permanentHelloRefusals.contains(code) {
-            if var q = store.peer(aid) { q.declared = "refused " + want; try? store.put(q) }
+            // The attempt counts for the 24 h backstop too: an Inbox that refuses `hello` (an older contract, not the owner's group) is
+            // not asked again at every sync.
+            if var q = store.peer(aid) {
+                q.declared = "refused " + want
+                var st = q.ring ?? InboxRingState()
+                st.helloAt = now()
+                q.ring = st
+                try? store.put(q)
+            }
             changed([now()])
         } catch {}
         return true
@@ -356,7 +368,7 @@ public actor InboxANetClient {
             var p = store.peer(p0.aid) ?? p0
             var rounds = 0
             var ringReport: InboxRingReport?
-            var answered = false
+            var answered = false, complete = false
             while rounds < 8 {
                 let left = deadline.timeIntervalSince(now())
                 if left < 4 { rep.stoppedByDeadline = true; break }
@@ -377,7 +389,7 @@ public actor InboxANetClient {
                     try? store.put(p)
                     answered = true
                     if let r = reply.ring { ringReport = r }
-                    if !reply.more { break }
+                    if !reply.more { complete = true; break }
                 } catch {
                     let code = Self.code(error)
                     rep.errors.append("\(p.key):\(code)")
@@ -387,6 +399,7 @@ public actor InboxANetClient {
                     break
                 }
             }
+            if complete { rep.synced.insert(p.key) }
             if answered, ringSource != nil {
                 _ = await applyRingReport(p.aid, ringReport, mayHello: !helloed, background: background, deadline: deadline)
             }

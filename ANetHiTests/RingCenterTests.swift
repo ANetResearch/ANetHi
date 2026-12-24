@@ -288,29 +288,60 @@ final class RingAppRig {
         #expect(!RingPrefs.previews(defaults: d))
     }
 
-    @Test func aFailureBannerIsPostedAgainOnceTheKeysAreReadable() async throws {
+    @Test func aFailureBannerGoesOnlyWhenSomethingStandsInForItOrItsItemIsSettled() async throws {
         let r = RingAppRig()
         _ = await r.center.prepare(endpoint: rigEndpoint)
         let s = try #require(InboxRing.parseKey(try r.secret().key))
         let k = try InboxRing.derive(secret: s)
-        let body = InboxRing.Body(id: "r-k3m5n7p2q4r6s8t2", kind: "done", ref: "t-a2b3c4d5e6f7g2h3", at: 1, sent: 2)
-        let c = InboxRing.collapse(key: k.collapse, group: body.group)
-        let sealed = B64URL.encode(try InboxRing.seal(key: k.seal, collapse: c, body: body.encoded()))
-        nonisolated(unsafe) let failed: [AnyHashable: Any] = ["anet.fail": "locked", "anet.s": sealed, "anet.c": c]
-        let removed = RemovedBox()
-        r.center.delivered = { [("ring-1", failed), ("other", ["aps": 1]), ("chat.anet.hi.inbox.x", ["anet.ref": "x"])] }
-        r.center.removeDelivered = { removed.ids += $0 }
-        r.center.client = { nil }
-        await r.center.reopenFailures(foreground: true)
-        #expect(removed.ids == ["ring-1"])
-        // A banner that still cannot be opened stays.
+        func banner(_ body: InboxRing.Body) throws -> [AnyHashable: Any] {
+            let c = InboxRing.collapse(key: k.collapse, group: body.group)
+            return ["anet.fail": "locked", "anet.s": B64URL.encode(try InboxRing.seal(key: k.seal, collapse: c, body: body.encoded())), "anet.c": c]
+        }
+        func ask(_ id: String) -> InboxRing.Body {
+            InboxRing.Body(id: id, kind: "ask", ref: id, at: 1, sent: 2, body: "Bash: npm test", agent: "Claude Code",
+                           ask: InboxRing.Ask(type: "approval", risk: 1, deny: 1, expires: 1_900_000_000, clipped: false))
+        }
+        let done = InboxRing.Body(id: "r-k3m5n7p2q4r6s8t2", kind: "done", ref: "t-a2b3c4d5e6f7g2h3", at: 1, sent: 2)
+        let close = InboxRing.Body(id: "c-p3q4r5s6t7u2v3w4", kind: "close", ref: "a-z2n3p4q5r6s7t2u3", at: 1, sent: 2, agent: "Claude Code",
+                                   close: InboxRing.Close(reason: "answered", by: "Terminal"))
+        let (open, unknown, closed, answered) = ("a-m2n3p4q5r6s7t2u3", "a-n2n3p4q5r6s7t2u4", "a-p2n3p4q5r6s7t2u5", "a-q2n3p4q5r6s7t2u6")
+        func req(_ id: String) -> String { RingRefs.request(ringKey, id, approval: true) }
+        let task = RingRefs.task(ringKey, "t-a2b3c4d5e6f7g2h3")
+        try r.ledger.recordClosed(RingLedger.Closed(reason: "answered", by: "Terminal", at: 1), inbox: ringKey, ref: closed)
+        nonisolated(unsafe) let other: [AnyHashable: Any] = ["anet.fail": "locked", "anet.s": try banner(done)["anet.s"]!, "anet.c": String(repeating: "A", count: 22)]
+        let box = BannerBox()
+        box.items = [("ring-done", try banner(done)), ("ring-open", try banner(ask(open))), ("ring-unknown", try banner(ask(unknown))),
+                     ("ring-closed", try banner(ask(closed))), ("ring-answered", try banner(ask(answered))), ("ring-close", try banner(close)),
+                     ("ring-unreadable", other), ("other", ["aps": 1]), ("chat.anet.hi.inbox.x", ["anet.ref": "x"])]
+        let removed = RemovedBox(), reposted = RemovedBox()
+        let states: [String: InboxRingItem] = [task: .settled, req(open): .open, req(answered): .settled]
+        r.center.delivered = { box.items }
+        r.center.removeDelivered = { ids in removed.ids += ids; box.items.removeAll { ids.contains($0.id) } }
+        r.center.itemState = { states[$0] ?? .unknown }
+        r.center.repostItem = { _, ref in reposted.ids.append(ref); return states[ref] == .open || states[ref] == .settled && ref == task }
+        // No sync of this Inbox answered (the wake's sync failed, or it was another Inbox's): every banner stays.
+        await r.center.reopenFailures(foreground: false, synced: [])
+        await r.center.reopenFailures(foreground: false, synced: ["ffffffff"])
+        #expect(removed.ids.isEmpty && reposted.ids.isEmpty)
+        // In front: nothing is posted; the result whose task the Vault holds, the close, the request with a close record and the answered
+        // one go. The open request stays, and so does the request the Vault does not hold yet, and the banner that still cannot be read.
+        await r.center.reopenFailures(foreground: true, synced: [ringKey])
+        #expect(Set(removed.ids) == ["ring-done", "ring-close", "ring-closed", "ring-answered"] && reposted.ids.isEmpty)
+        #expect(box.items.map(\.id) == ["ring-open", "ring-unknown", "ring-unreadable", "other", "chat.anet.hi.inbox.x"])
+        // In the background: the open request is posted again as the app's own notice, and only then its banner goes. The unknown one stays.
         removed.ids = []
-        nonisolated(unsafe) let other: [AnyHashable: Any] = ["anet.fail": "locked", "anet.s": sealed, "anet.c": String(repeating: "A", count: 22)]
-        r.center.delivered = { [("ring-2", other)] }
-        await r.center.reopenFailures(foreground: false)
-        #expect(removed.ids.isEmpty)
+        await r.center.reopenFailures(foreground: false, synced: [ringKey])
+        #expect(removed.ids == ["ring-open"] && reposted.ids == [req(open), req(unknown)])
+        #expect(box.items.map(\.id) == ["ring-unknown", "ring-unreadable", "other", "chat.anet.hi.inbox.x"])
+        // A banner of an Inbox that is no longer paired goes.
+        removed.ids = []
+        r.peers = []
+        await r.center.reopenFailures(foreground: false, synced: [ringKey])
+        #expect(removed.ids == ["ring-unknown"])
     }
 }
+
+@MainActor final class BannerBox { var items: [(id: String, userInfo: [AnyHashable: Any])] = [] }
 
 @MainActor final class RemovedBox { var ids: [String] = [] }
 
@@ -380,6 +411,22 @@ final class RingAppRig {
         #expect(InboxNotifier.ringIdentifiers(delivered, refs: [Self.ask.ref], keys: keys) == ["ring-ask"])
         #expect(InboxNotifier.ringIdentifiers(delivered, refs: ["inbt_\(ringKey)_t-1"], keys: keys) == ["ring-task"])
         #expect(InboxNotifier.ringIdentifiers(delivered, refs: ["inbq_\(ringKey)_unknown"], keys: keys).isEmpty)
+    }
+
+    @Test func aCloseRingStandsForTheApprovalAndTheQuestionOfItsRequest() throws {
+        let (keys, k) = try Self.keys()
+        let close = RingInfo(ref: "inba_\(ringKey)_a-1", msg: "c-1", inbox: ringKey, kind: "close").userInfo(collapseKey: k.collapse)
+        let delivered: [(String, [AnyHashable: Any])] = [("ring-close", close)]
+        #expect(InboxNotifier.ringIdentifiers(delivered, refs: ["inbq_\(ringKey)_a-1"], keys: keys) == ["ring-close"])
+        #expect(InboxNotifier.ringIdentifiers(delivered, refs: ["inba_\(ringKey)_a-1"], keys: keys) == ["ring-close"])
+        #expect(InboxNotifier.ringIdentifiers(delivered, refs: ["inbq_\(ringKey)_a-2"], keys: keys).isEmpty)
+        // A tap opens the reference the Vault holds.
+        let t = try #require(InboxWiring.target(identifier: "B5C1", userInfo: close, keys: keys))
+        #expect(InboxWiring.tapRef(t, held: { $0 == "inbq_\(ringKey)_a-1" }) == "inbq_\(ringKey)_a-1")
+        #expect(InboxWiring.tapRef(t, held: { _ in false }) == "inba_\(ringKey)_a-1")
+        // Any other ring opens its own reference.
+        #expect(InboxWiring.tapRef(InboxWiring.Target(ref: Self.ask.ref, ring: Self.ask), held: { _ in true }) == Self.ask.ref)
+        #expect(InboxWiring.tapRef(InboxWiring.Target(ref: "inbq_k_a-2", ring: nil), held: { _ in true }) == "inbq_k_a-2")
     }
 
     @Test func aRingShownInFrontMadeNoSound() throws {

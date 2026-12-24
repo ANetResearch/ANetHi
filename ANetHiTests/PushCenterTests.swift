@@ -300,6 +300,47 @@ func json(_ r: PushRequest?) throws -> [String: Any] {
         #expect(ring.calls.refresh == 0)
     }
 
+    @Test func pushWakeOffRetiresTheSecretsAndTheKeysGoInTime() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        r.settings.pushWake = false
+        r.center.settingsChanged()
+        await r.center.retiring?.value
+        let retired = try ring.secret()
+        #expect(retired.retiring != nil && retired.told == nil)
+        #expect(!ring.sharedKeychain.items.isEmpty)                         // rings sealed before may still arrive
+        // The Inbox is told at its next sync (`hello` without `ring`); the keys go 4 h 5 min later, at the next foreground.
+        await ring.center.reported(inbox: ringInboxAID, report: nil, armed: false)
+        #expect(try ring.secret().told != nil)
+        r.center.becameActive()
+        await r.center.retiring?.value
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        ring.clock.advance(RingCenter.overlap + 1)
+        r.center.wakeFinished(background: true)
+        await r.center.retiring?.value
+        #expect(ring.sharedKeychain.items.isEmpty && ring.appKeychain.items.isEmpty)
+    }
+
+    @Test func theHarnessOffRetiresTheSecretsToo() async throws {
+        let (r, ring) = Self.rig()
+        await r.center.reconcile()
+        r.settings.enabled = false
+        ring.peers = []                                                     // the client is not built: the paired Inboxes are not known
+        r.center.featureOff()
+        await r.center.retiring?.value
+        #expect(try ring.secret().retiring != nil && !ring.sharedKeychain.items.isEmpty)
+        // Never told (no sync while the harness is off): the keys go a day plus 4 h 5 min after the retirement.
+        ring.clock.advance(RingCenter.tellWithin)
+        r.center.appLaunched()
+        await r.center.retiring?.value
+        #expect(!ring.sharedKeychain.items.isEmpty)
+        ring.clock.advance(RingCenter.overlap + 1)
+        r.center.appLaunched()
+        await r.center.retiring?.value
+        #expect(ring.sharedKeychain.items.isEmpty && ring.appKeychain.items.isEmpty)
+    }
+
     @Test func aHashAnotherAIDHoldsGetsANewSecret() async throws {
         let (r, ring) = Self.rig()
         await r.center.reconcile()

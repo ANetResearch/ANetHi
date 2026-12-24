@@ -124,6 +124,24 @@ struct RingRig {
         let rig = try RingRig()
         _ = rig.run(try rig.push(RingRig.ask(type: "choice", form: "question", risk: 0, free: 40)))
         #expect(rig.run(try rig.push(RingRig.close())).userInfo["anet.ref"] == "inbq_1a2b3c4d_a-m2n3p4q5r6s7t2u3")
+        let known = try #require(RingInfo.read(rig.run(try rig.push(RingRig.close())).userInfo))
+        #expect(known.refs.first == "inbq_1a2b3c4d_a-m2n3p4q5r6s7t2u3")
+    }
+
+    @Test func aCloseRingWithoutItsRequestsRingStandsForTheApprovalAndTheQuestion() throws {
+        // An offline phone receives only the close of a question (the ask and the close share one collapse value): the ledger has no
+        // entry for the request, so the close names the approval form and stands for the question of the same id too.
+        let rig = try RingRig()
+        let o = rig.run(try rig.push(RingRig.close()))
+        let info = try #require(RingInfo.read(o.userInfo))
+        #expect(info.ref == "inba_1a2b3c4d_a-m2n3p4q5r6s7t2u3")
+        #expect(info.refs == ["inba_1a2b3c4d_a-m2n3p4q5r6s7t2u3", "inbq_1a2b3c4d_a-m2n3p4q5r6s7t2u3"])
+        #expect(o.removeLocal.contains("chat.anet.hi.inbox.inbq_1a2b3c4d_a-m2n3p4q5r6s7t2u3"))
+        // Any other ring stands for its own reference only.
+        let d = try RingRig()
+        #expect(try #require(RingInfo.read(d.run(try d.push(RingRig.done())).userInfo)).refs.count == 1)
+        #expect(RingRefs.counterpart("inbq_k_a-1") == "inba_k_a-1" && RingRefs.counterpart("inba_k_a-1") == "inbq_k_a-1")
+        #expect(RingRefs.counterpart("inbt_k_t-1") == nil && RingRefs.counterpart("") == nil)
     }
 
     @Test func theComputerIsNamedFromThePhonesOwnRecord() throws {
@@ -336,7 +354,8 @@ struct RingRig {
         #expect(RingRun.reopen(userInfo: locked.userInfo, keys: rig.keys, ledger: rig.ledger) == nil)      // still locked
         rig.kc.failWith = nil
         let r = try #require(RingRun.reopen(userInfo: locked.userInfo, keys: rig.keys, ledger: rig.ledger))
-        #expect(r == RingRun.Reopened(inbox: RingRig.inbox, kind: "ask", id: "a-m2n3p4q5r6s7t2u3", ref: "inba_1a2b3c4d_a-m2n3p4q5r6s7t2u3"))
+        #expect(r == RingRun.Reopened(inbox: RingRig.inbox, kind: "ask", id: "a-m2n3p4q5r6s7t2u3", subject: "a-m2n3p4q5r6s7t2u3",
+                                        ref: "inba_1a2b3c4d_a-m2n3p4q5r6s7t2u3"))
         #expect(rig.ledger.entry(inbox: RingRig.inbox, id: "a-m2n3p4q5r6s7t2u3") == nil)                  // nothing recorded
         // Sealed under another key, or bound to another collapse value: not reopened.
         var other = locked.userInfo; other["anet.c"] = String(repeating: "A", count: 22)

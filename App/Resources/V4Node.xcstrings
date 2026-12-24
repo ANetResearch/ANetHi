@@ -381,13 +381,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Notifications show the task's title and the text of a result or request. Whether they appear on the Lock Screen follows Show Previews in iOS Settings. With previews off, notifications name only the kind of event, and approvals can only be denied from a notification."
+            "value" : "Applies to every notification about a paired computer, including the reminders ANet Hi shows itself: notifications show the task's title and the text of a result or request. Whether they appear on the Lock Screen follows Show Previews in iOS Settings. With previews off, notifications name only the kind of event, and approvals can only be denied from a notification."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "通知会显示任务标题以及结果或请求的文字。通知是否在锁定屏幕上显示，取决于 iOS 设置中的「显示预览」。关闭预览后，通知只说明事件类型，审批在通知中只能拒绝。"
+            "value" : "适用于有关已配对电脑的所有通知，包括 ANet Hi 自身显示的提醒：通知会显示任务标题以及结果或请求的文字。通知是否在锁定屏幕上显示，取决于 iOS 设置中的「显示预览」。关闭预览后，通知只说明事件类型，审批在通知中只能拒绝。"
           }
         }
       }

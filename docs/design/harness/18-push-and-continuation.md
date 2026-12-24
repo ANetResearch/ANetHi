@@ -503,9 +503,12 @@ registered ring hash. The phone's side:
   A relay that refuses the member (0.2, `400 bad_body`) is registered again at once without it; the phone does not offer rings to that
   relay again for 24 hours (`push.ringsRefusedAt`). A hash that another AID holds gives that Inbox a new secret, at most once an hour.
 - Order. The relay first: the phone declares a secret to the Inbox (`hello` with `ring`) only after the relay holds its hash. To stop
-  (the switch, notifications denied, push wake off), the phone first sends `hello` without `ring`, then registers without the hash, and
-  deletes the keys after the ring lifetime and the skew (4 h 5 min), so rings sealed earlier can still be opened. An Inbox that is never
-  reached loses the hash after 24 hours in any case. A removed Inbox loses its keys at once.
+  (the switch, notifications denied), the phone first sends `hello` without `ring`, then registers without the hash, and deletes the
+  keys after the ring lifetime and the skew (4 h 5 min), so rings sealed earlier can still be opened. An Inbox that is never reached
+  loses the hash after 24 hours in any case. Push wake off or the harness off withdraws the whole registration at once
+  (`PushCenter.featureOff`) and retires every secret (`PushCenter.retireRings`); the keys still go 4 h 5 min after the Inbox was told,
+  or 24 h plus 4 h 5 min after the retirement, checked at launch, on every foreground and after every wake while push is not wanted.
+  A removed Inbox loses its keys at once (with the harness on; with it off the paired Inboxes are not known and every secret retires).
 - Rotation. Every 30 days, and after three unreadable rings, a new secret is made; both hashes stay registered, the old keys stay readable
   until the Inbox reports the new tag plus 4 h 5 min.
 - Wanted only when it can be heard: push wake on, the Background switch "Notify me when a task finishes, fails or needs me" on (default),

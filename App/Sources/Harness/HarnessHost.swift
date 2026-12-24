@@ -73,10 +73,12 @@ nonisolated final class HarnessHost: @unchecked Sendable {
                                 notifier: LocalNotifier(texts: Self.notifierTexts), env: Self.systemEnvironment, settings: settings, inbox: inbox,
                                 afterWake: { s in
                                     let background = !HarnessRuntime.isForeground(s.mode)
+                                    let synced = s.inbox?.synced ?? []
                                     Task { @MainActor in
                                         PushCenter.shared.wakeFinished(background: background)
-                                        // Rings whose banner could not be opened (keychain locked, no keys yet) are opened again now.
-                                        await RingCenter.shared.reopenFailures(foreground: !background)
+                                        // Rings whose banner could not be opened (keychain locked, no keys yet) are opened again, after a
+                                        // sync that answered (design 4.3.6).
+                                        if !synced.isEmpty { await RingCenter.shared.reopenFailures(foreground: !background, synced: synced) }
                                     }
                                 })
         built = rt; builtParts = parts; builtInbox = inbox

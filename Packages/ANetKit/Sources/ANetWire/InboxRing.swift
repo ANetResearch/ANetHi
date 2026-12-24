@@ -289,8 +289,10 @@ extension InboxRing {
                          agent: try r.string("agent"), urgency: try r.int("urgency"))
             if let a = try r.object("ask") {
                 let x = JSONFields(a)
-                b.ask = Ask(type: try x.string("type"), form: try x.string("form"), risk: try x.int("risk"), deny: try x.int("deny"), free: try x.int("free"),
-                            expires: try x.int64("expires"), clipped: try x.bool("clipped"))
+                // The two members that decide whether a banner may offer Allow fail closed: an absent or null `clipped` means the banner
+                // may not show everything, an absent or null `risk` means high risk.
+                b.ask = Ask(type: try x.string("type"), form: try x.string("form"), risk: try x.int("risk", absent: 2), deny: try x.int("deny"),
+                            free: try x.int("free"), expires: try x.int64("expires"), clipped: try x.bool("clipped", absent: true))
             }
             if let c = try r.object("close") {
                 let x = JSONFields(c)
@@ -368,7 +370,8 @@ extension InboxRing {
     }
 }
 
-/// Reads members of a JSON object with their types: absent or null is the zero value, any other type refuses.
+/// Reads members of a JSON object with their types: absent or null is the zero value (or the value the caller names), any other type
+/// refuses.
 struct JSONFields {
     let o: [String: Any]
     init(_ o: [String: Any]) { self.o = o }
@@ -387,14 +390,14 @@ struct JSONFields {
         guard let s = v as? String else { throw WireError.invalid("\(k) is a string") }
         return s
     }
-    func int(_ k: String) throws -> Int {
-        guard let n = try number(k) else { return 0 }
+    func int(_ k: String, absent: Int = 0) throws -> Int {
+        guard let n = try number(k) else { return absent }
         guard let i = Int(exactly: n.int64Value) else { throw WireError.invalid(k) }
         return i
     }
     func int64(_ k: String) throws -> Int64 { try number(k)?.int64Value ?? 0 }
-    func bool(_ k: String) throws -> Bool {
-        guard let v = value(k) else { return false }
+    func bool(_ k: String, absent: Bool = false) throws -> Bool {
+        guard let v = value(k) else { return absent }
         guard let n = v as? NSNumber, CFGetTypeID(n) == CFBooleanGetTypeID() else { throw WireError.invalid("\(k) is a boolean") }
         return n.boolValue
     }

@@ -91,11 +91,13 @@ public enum RingRun {
     }
 
     /// What a failure banner (`anet.fail` beside `anet.s` and `anet.c`) was about, once the keys are readable (design 4.3.6): the inbox
-    /// key whose keys open it, the ring's kind, message id and local reference. Nothing is recorded; nil while it still cannot be opened.
+    /// key whose keys open it, the ring's kind, message id, the body's `ref` (the task or request id) and the local reference. Nothing is
+    /// recorded; nil while it still cannot be opened.
     public struct Reopened: Sendable, Equatable {
         public var inbox: String
         public var kind: String
         public var id: String
+        public var subject: String
         public var ref: String
     }
 
@@ -105,7 +107,7 @@ public enum RingRun {
         for k in sets {
             guard let plain = try? InboxRing.open(key: k.seal, collapse: c, sealed: sealed) else { continue }
             guard let b = try? InboxRing.Body.parse(plain), InboxRing.collapse(key: k.collapse, group: b.group) == c else { return nil }
-            return Reopened(inbox: k.inbox, kind: b.kind, id: b.id, ref: ref(b, inbox: k.inbox, ledger: ledger))
+            return Reopened(inbox: k.inbox, kind: b.kind, id: b.id, subject: b.ref, ref: ref(b, inbox: k.inbox, ledger: ledger))
         }
         return nil
     }
@@ -117,7 +119,8 @@ public enum RingRun {
         case InboxRing.kindAsk: return RingRefs.request(key, b.ref, approval: b.ask?.type == "approval")
         case InboxRing.kindAttention: return b.task.isEmpty ? (b.ref.isEmpty ? "" : RingRefs.task(key, b.ref)) : RingRefs.task(key, b.task)
         case InboxRing.kindClose:
-            // The request's own ring says whether it was an approval or a question.
+            // The request's own ring says whether it was an approval or a question. Without it (an offline phone receives only the
+            // close) the approval form stands for both: `RingInfo.refs` names the question too, and the app resolves it.
             return ledger?.entry(inbox: key, id: b.ref)?.ref ?? RingRefs.request(key, b.ref, approval: true)
         default: return ""
         }

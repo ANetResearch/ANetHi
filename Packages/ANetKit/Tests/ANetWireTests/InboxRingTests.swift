@@ -168,6 +168,14 @@ enum RingVec {
         #expect(!ok(ask.replacingOccurrences(of: #""form":"""#, with: #""form":"poem""#)))
         #expect(!ok(ask.replacingOccurrences(of: #""deny":1"#, with: #""deny":8"#)))
         #expect(!ok(ask.replacingOccurrences(of: #""clipped":false"#, with: #""clipped":0"#)))
+        // Absent or null, `clipped` and `risk` fail closed: the banner is taken as incomplete and the request as high risk.
+        func askOf(_ text: String) throws -> InboxRing.Ask { try #require(try InboxRing.Body.parse(Array(text.utf8)).ask) }
+        #expect(try askOf(ask).clipped == false && askOf(ask).risk == 1)
+        #expect(try askOf(ask.replacingOccurrences(of: #","clipped":false"#, with: "")).clipped == true)
+        #expect(try askOf(ask.replacingOccurrences(of: #""clipped":false"#, with: #""clipped":null"#)).clipped == true)
+        #expect(try askOf(ask.replacingOccurrences(of: #""risk":1,"#, with: "")).risk == 2)
+        #expect(try askOf(ask.replacingOccurrences(of: #""risk":1"#, with: #""risk":null"#)).risk == 2)
+        #expect(try askOf(ask.replacingOccurrences(of: #""risk":1"#, with: #""risk":0"#)).risk == 0)
         #expect(!ok(ask.replacingOccurrences(of: #""type":"approval""#, with: #""type":"vote""#)))
         let close = #"{"v":1,"id":"c-1","kind":"close","ref":"a-1","at":5,"sent":6,"title":"","body":"","agent":"","urgency":0,"close":{"reason":"answered","by":"Terminal"}}"#
         #expect(ok(close) && !ok(close.replacingOccurrences(of: "answered", with: "superseded")))
