@@ -20,6 +20,12 @@ final class TabNavigationUITests: XCTestCase {
 
     private func tab(_ name: String) -> XCUIElement { app.buttons["tab." + name] }
     private var back: XCUIElement { app.buttons["nav.back"] }
+    /// A header button of the selected tab. The three tab stacks stay mounted (each tab keeps its own path, ia-spec 3.1), so the headers
+    /// of the other tabs remain in the element tree, invisible and not hittable; the first match may be one of them (Memory's Search
+    /// sits where Home's Settings is).
+    private func headerButton(_ id: String) -> XCUIElement {
+        app.buttons.matching(identifier: id).allElementsBoundByIndex.first(where: { $0.isHittable }) ?? app.buttons[id].firstMatch
+    }
     /// The probe of the pushed screen on top (absent at a tab root).
     private var screen: XCUIElement { app.otherElements["route.screen"] }
 
@@ -51,7 +57,7 @@ final class TabNavigationUITests: XCTestCase {
 
     func testPushedScreenShowsBackAndReturns() {
         launch()
-        app.buttons["nav.settings"].firstMatch.tap()
+        headerButton("nav.settings").tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5), "a pushed screen shows a visible Back")
         XCTAssertEqual(screen.value as? String, "settings")
         back.tap()
@@ -69,7 +75,7 @@ final class TabNavigationUITests: XCTestCase {
     /// Pushes screens that do not take focus: Search raises the keyboard, which hides the tab bar (see the next test).
     func testSelectingTheTabAgainReturnsToItsRoot() {
         launch()
-        app.buttons["nav.settings"].firstMatch.tap()
+        headerButton("nav.settings").tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertEqual(screen.value as? String, "settings")
         XCTAssertTrue(tab("home").isHittable, "the tab bar shows on Settings")
@@ -89,7 +95,7 @@ final class TabNavigationUITests: XCTestCase {
     /// simulator types on a hardware keyboard (no software keyboard shows).
     func testTabBarHidesWhileSearchHasFocus() throws {
         launch()
-        app.buttons["nav.search"].firstMatch.tap()
+        headerButton("nav.search").tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         XCTAssertEqual(screen.value as? String, "search")
         guard app.keyboards.firstMatch.waitForExistence(timeout: 4) else { throw XCTSkip("no software keyboard") }
@@ -101,7 +107,7 @@ final class TabNavigationUITests: XCTestCase {
 
     func testLeftEdgeSwipeReturns() {
         launch()
-        app.buttons["nav.settings"].firstMatch.tap()
+        headerButton("nav.settings").tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         let start = app.coordinate(withNormalizedOffset: CGVector(dx: 0.005, dy: 0.5))
         let end = app.coordinate(withNormalizedOffset: CGVector(dx: 0.85, dy: 0.5))
@@ -111,7 +117,7 @@ final class TabNavigationUITests: XCTestCase {
 
     func testEachTabKeepsItsOwnPath() {
         launch()
-        app.buttons["nav.settings"].firstMatch.tap()
+        headerButton("nav.settings").tap()
         XCTAssertTrue(back.waitForExistence(timeout: 5))
         tab("anet").tap()
         XCTAssertTrue(app.buttons["anet.thisPhone"].waitForExistence(timeout: 5), "ANet opens at its root")
