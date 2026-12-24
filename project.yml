@@ -83,9 +83,10 @@ targets:
         aps-environment: $(APS_ENVIRONMENT)
         # 第一项必须是 App 自己原来的默认组（application-identifier），否则现有节点密钥会读不到；第二项与通知扩展共享（只放扩展要用的副本）。
         keychain-access-groups: [$(AppIdentifierPrefix)chat.anet.hi, $(AppIdentifierPrefix)chat.anet.hi.shared]
-        # Rings of ANet Inbox 0.4.1 (design "Audible push" 4.3.11, Q5): failures and requests are delivered time-sensitive, through a Focus and
-        # outside the Scheduled Summary. Needs the Time Sensitive Notifications capability on chat.anet.hi and both app profiles regenerated.
-        com.apple.developer.usernotifications.time-sensitive: true
+        # Rings of ANet Inbox 0.4.1 (design "Audible push" 4.3.11, Q5) ask for time-sensitive delivery of failures and requests. The entitlement
+        # com.apple.developer.usernotifications.time-sensitive is added once the Time Sensitive Notifications capability is enabled on
+        # chat.anet.hi in the developer portal (the App Store Connect API offers no such capability type) and both app profiles are regenerated;
+        # until then iOS delivers those notifications at the active level, with sound.
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: chat.anet.hi
