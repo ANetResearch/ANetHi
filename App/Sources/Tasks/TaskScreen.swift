@@ -74,6 +74,7 @@ struct TaskScreen: View {
         .onChange(of: row?.state) { _, _ in markOpened() }
         // Returning to the task (a screen above it closed) or to its tab (the tabs stay mounted) is opening it again.
         .onChange(of: session.menu.path) { _, _ in markOpened() }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.screen")
     }
 
@@ -417,6 +418,7 @@ struct FullConversationScreen: View {
                 .frame(maxHeight: .infinity)
         }
         .background(Color.sh.background)
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("task.fullConversation.screen")
     }
 }

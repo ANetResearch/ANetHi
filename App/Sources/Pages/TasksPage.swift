@@ -67,6 +67,7 @@ struct TasksPage: View {
                     content(rows)
                 }
                 .background(Color.sh.background)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("tasks.screen")
             } else {
                 PageScaffold(session: session, title: V4.tasks("tasks.title")) { filterButton(places) } content: { content(rows) }

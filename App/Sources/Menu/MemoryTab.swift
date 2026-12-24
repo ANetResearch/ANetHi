@@ -14,6 +14,7 @@ struct MemoryTab: View {
             TabHeader(session: session, tab: .memory)
             ShToggleGroup(selection: $menu.memorySegment, items: Self.segments, variant: .outline, size: .sm)
                 .padding(.horizontal, HomeMetrics.contentInset).padding(.bottom, 8)
+                .accessibilityElement(children: .contain)
                 .accessibilityIdentifier("memory.segments")
             Group {
                 switch menu.memorySegment {

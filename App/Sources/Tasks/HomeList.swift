@@ -87,6 +87,7 @@ struct HomeList: View {
         .onChange(of: session.stage.waiting) { _, _ in compose.noteAnswer(session.stage, now: session.now) }
         // Projects opened on the computer meanwhile, when the app comes back.
         .onChange(of: phase) { _, p in if p == .active { compose.refreshProjects(session) } }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("home.list")
     }
 

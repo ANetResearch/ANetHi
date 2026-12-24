@@ -60,6 +60,7 @@ struct ApprovalsPage: View {
                 content
             }
             .background(Color.sh.background)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("requests.screen")
         } else {
             PageScaffold(session: session, title: V4.tasks("requests.title")) { content }
