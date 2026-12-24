@@ -307,6 +307,16 @@ func startRelay(t *testing.T, extra ...string) *relay {
 // and start another on the same push.db and ring.db.
 func startRelayIn(t *testing.T, dir string, extra ...string) *relay {
 	t.Helper()
+	return startRelayBin(t, binary, dir, extra...)
+}
+
+// startRelayBin is startRelayIn with another anet-push binary (the ring rig runs relay 0.2 in
+// place of 0.3.0).
+func startRelayBin(t *testing.T, bin, dir string, extra ...string) *relay {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		t.Fatal(err)
+	}
 	fake := startAPNs(t)
 	caPath := filepath.Join(dir, "ca.pem")
 	os.WriteFile(caPath, pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: fake.srv.Certificate().Raw}), 0o600)
@@ -322,7 +332,7 @@ func startRelayIn(t *testing.T, dir string, extra ...string) *relay {
 		"-apns-key-file", keyPath, "-apns-key-id", "E2EKEY1234", "-apns-team-id", "E2ETEAM123",
 		"-apns-sandbox-host", fake.srv.URL, "-apns-production-host", fake.srv.URL, "-apns-ca-file", caPath,
 		"-wake-interval", "2s", "-alert-interval", "2s"}, extra...)
-	cmd := exec.Command(binary, args...)
+	cmd := exec.Command(bin, args...)
 	cmd.Stdout, cmd.Stderr = logs, logs
 	if err := cmd.Start(); err != nil {
 		t.Fatal(err)

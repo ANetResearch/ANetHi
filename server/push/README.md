@@ -55,5 +55,22 @@ ok). The full object (watcher, APNs, `sent`, `dead`, `dropped`, `events`, `versi
 `rings_accepted`, `rings_unknown`, `rings_limited`, `rings_refused`, `rings_failed`) is
 `GET /internal/v1/health` on `--admin-socket`.
 
+Ring end to end (`scripts/e2e-ring.sh`, design push-live 7.4). The rig of `scripts/e2e.sh` with a
+third node: ANet Inbox 0.4.1 (`ANET_INBOX_BIN`) runs on node A, and the test (`e2e/ring_test.go`)
+acts as phone B, which declares `ring`, and phone C, which does not and stands for what ANet Inbox
+0.4.0 sends. Each phone's node serves `message.send/1` from a socket of the test, so every wake call
+is captured with its bytes. The Inbox reaches the relay as `https://push.e2e.test/push/v1/ring`
+through a CONNECT proxy of the test (`HTTPS_PROXY`) and a TLS front with a test CA (`SSL_CERT_FILE`);
+the front forwards to anet-push 0.3.0, to anet-push 0.2 (built from `RELAY_02_REV`, default c2cb1e3),
+or to nothing while the relay is stopped. The scenarios: task finished and failed while away,
+`idle_s` below `away_after_s`, a request while away, a request answered by B, two requests of one
+task and their close rings, a request while present and its later ring, text, progress, the owner
+present, a request held in quiet hours, attention with and without a shown task, `unknown_ring`
+after unregistering, `unsupported` behind relay 0.2, and a relay stopped for 3 minutes. The rig
+binaries are not built by the script (`$ANET_RIG_DIR/bin/anet-hub` and `anet` must exist); a run
+takes about 25 minutes. The ring pushes are written to `$RING_E2E_OUT/ring-e2e.json` for
+`swift test --filter RingE2E`: `secret` (S, base64url), `url`, `tag`, `token_hash`, and `pushes`,
+each with `scenario`, `at`, `path`, `headers`, the exact `payload` and the opened `body`.
+
 `deploy/` holds the systemd units, the nginx location and `install.sh` (nothing is deployed by this repository).
 Needs Go 1.26 and the module cache for ANetCore v0.16.1 and modernc.org/sqlite v1.56.0 (the hub's versions).
