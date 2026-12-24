@@ -35,6 +35,25 @@ enum PageFormat {
         return V4.pages("dur.min", max(1, Int((s / 60).rounded())))
     }
 
+    /// A duration in words for prose ("Expires in 1 day", "30 分钟后过期"): days, hours or minutes, rounded, never abbreviated.
+    static func long(_ seconds: TimeInterval) -> String {
+        let s = max(0, seconds)
+        if s >= 86_400 { return count("dur.long.d", Int((s / 86_400).rounded())) }
+        if s >= 3_600 { return count("dur.long.h", Int((s / 3_600).rounded())) }
+        return count("dur.long.min", max(1, Int((s / 60).rounded())))
+    }
+
+    /// How long something has run, in hours and minutes ("2 hours", "1 hour 5 minutes", "12 minutes").
+    static func elapsed(_ seconds: TimeInterval) -> String {
+        let m = max(0, Int((seconds / 60).rounded()))
+        let h = m / 60, rest = m % 60
+        if h == 0 { return count("dur.long.min", max(1, rest)) }
+        if rest == 0 { return count("dur.long.h", h) }
+        return V4.pages("dur.long.hm", count("dur.long.h", h), count("dur.long.min", rest))
+    }
+
+    private static func count(_ key: String, _ n: Int) -> String { n == 1 ? V4.pages(key + ".one") : V4.pages(key, n) }
+
     static func relative(_ d: Date, now: Date) -> String {
         d.formatted(.relative(presentation: .named, unitsStyle: .wide).locale(.hi))
     }

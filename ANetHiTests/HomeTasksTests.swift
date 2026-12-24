@@ -144,6 +144,59 @@ import HiCore
         #expect(parts.last == "2m")
     }
 
+    /// One count of steps (4.1 T4): the waiting line is not a step; the current step is the first not done, the last when all are done.
+    @Test func stepCountLeavesOutTheWaitingLine() {
+        let steps = [TaskStep(title: "Write the regression test (1/2)", state: .done), TaskStep(title: "Run the whole suite (2/2)", state: .running),
+                     TaskStep(title: "Waiting for you", state: .waiting)]
+        #expect(TaskStepCount.of(steps) == TaskStepCount(current: 2, total: 2))
+        #expect(TaskStepCount.of([TaskStep(title: "a", state: .done), TaskStep(title: "b", state: .done)]) == TaskStepCount(current: 2, total: 2))
+        #expect(TaskStepCount.of([TaskStep(title: "a", state: .pending)]) == TaskStepCount(current: 1, total: 1))
+        #expect(TaskStepCount.of([TaskStep(title: "w", state: .waiting)]) == nil)
+        #expect(TaskStepCount.of([]) == nil)
+    }
+
+    /// Durations in prose are spelled out ("Expires in 1 day"), never "1 d"; elapsed time reads in hours and minutes.
+    @Test func longDurationsAreSpelledOut() {
+        #expect(PageFormat.long(86_400) == V4.pages("dur.long.d.one"))
+        #expect(PageFormat.long(3 * 86_400) == V4.pages("dur.long.d", 3))
+        #expect(PageFormat.long(30 * 60) == V4.pages("dur.long.min", 30))
+        #expect(PageFormat.long(2 * 3_600) == V4.pages("dur.long.h", 2))
+        #expect(PageFormat.elapsed(2 * 3_600) == V4.pages("dur.long.h", 2))
+        #expect(PageFormat.elapsed(65 * 60) == V4.pages("dur.long.hm", V4.pages("dur.long.h.one"), V4.pages("dur.long.min", 5)))
+        #expect(PageFormat.elapsed(10) == V4.pages("dur.long.min.one"))
+        #expect(!V4.pages("approvals.expires", "x").contains(" 后"))
+    }
+
+    /// A computer's screen lists the rows Home lists, those of its own sources only, newest first.
+    @Test func computerScreenListsTheRowsOfItsSources() {
+        func row(_ id: String, _ place: String, _ minutes: Double) -> HiTaskRow {
+            HiTaskRow(id: id, source: .vault, title: id, place: place, placeID: place, project: nil, derived: DerivedTaskState(state: .working),
+                      openRequests: 0, step: nil, notSent: nil, date: t0.addingTimeInterval(minutes * 60), unread: false, pinned: false)
+        }
+        let computer = ComputerRow(id: "aid1", name: "ink-mac", lastSeen: nil, connected: true, detail: nil, hubAID: nil, hubName: "Research",
+                                   inboxAID: "aid1", localID: nil, pairedAt: nil, taskTarget: nil)
+        let rows = ComputerScreen.rows([row("a", "aid1", 1), row("b", "phone", 2), row("c", "Research", 3), row("d", "other", 4)], of: computer)
+        #expect(rows.map(\.id) == ["c", "a"])
+    }
+
+    /// The state icons are one mapping on every list (integrator decision 3: Needs you is `circle-dot`).
+    @Test func stateIconsAreOneMapping() {
+        #expect(TaskDisplayState.needsYou.icon(reduceMotion: false).name == "circle-dot")
+        #expect(TaskDisplayState.working.icon(reduceMotion: false).name == "loader-circle")
+        #expect(TaskDisplayState.working.icon(reduceMotion: true).name == "circle-dashed")
+        #expect(TaskDisplayState.done.icon(reduceMotion: false).name == "circle-check")
+        #expect(TaskDisplayState.failed.icon(reduceMotion: false).name == "circle-x")
+    }
+
+    /// Tool calls are named in the frozen terms: a Task call is a Subtask, an edit a Changed file; other tools keep their name.
+    @Test func toolNamesUseTheFrozenTerms() {
+        #expect(ToolLabel.name("Task") == V4.node("inbox.conv.subagent"))
+        #expect(ToolLabel.name("Agent") == V4.node("inbox.conv.subagent"))
+        #expect(ToolLabel.name("Edit") == V4.node("inbox.tool.name.changed"))
+        #expect(ToolLabel.name("Bash") == V4.node("inbox.tool.name.ran"))
+        #expect(ToolLabel.name("mcp__x__y") == "mcp__x__y")
+    }
+
     @Test func taskRoutesBelongToThisLane() {
         #expect(TaskRouteScreen.handles(Route.task("t1")))
         #expect(TaskRouteScreen.handles(Route.fullConversation("inbs_k_s")))

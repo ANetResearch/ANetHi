@@ -17,6 +17,10 @@ struct V4Root: View {
     @State private var shownDrawer: MenuDrawer?
     @State private var directory = ANetDirectory.shared
     @State private var keyboard = ShKeyboard.shared
+    @State private var chrome = BottomChrome.shared
+    @State private var tabBarHeight: CGFloat = 0
+    /// The approval notice on screen and the task of its request: it leaves once that task comes into view.
+    @State private var approvalToast: (toast: UUID, task: String?)?
     @Environment(\.scenePhase) private var phase
     @Environment(\.accessibilityReduceMotion) private var reduce
 
@@ -42,7 +46,7 @@ struct V4Root: View {
         }
         .background(Color.sh.background)
         .background { drawerHost }
-        .shToaster(model.toaster)
+        .shToaster(model.toaster, bottomInset: toastInset)
         .hiLanguage()
         .shAlertDialog(
             isPresented: Binding(get: { DelegationCoordinator.shared.offer != nil && phase == .active }, set: { if !$0 { DelegationCoordinator.shared.decline() } }),
@@ -60,6 +64,7 @@ struct V4Root: View {
         .onChange(of: menu.drawer) { _, d in if let d { shownDrawer = d } }
         .onChange(of: session.pendingApprovalsSorted.map(\.id), initial: true) { _, ids in toastApprovals(ids) }
         .onChange(of: menu.destination) { _, _ in toastApprovals(session.pendingApprovalsSorted.map(\.id)) }
+        .onChange(of: menu.path) { _, p in dismissApprovalToastInView(p.last) }
         .onReceive(NotificationCenter.default.publisher(for: HiRoutes.openArchiveNotification)) { _ in session.menu.open(.settings, reduceMotion: reduce) }
         .onReceive(NotificationCenter.default.publisher(for: IntentEngine.stateDidChange)) { _ in Task { @MainActor in session.intentEngineChanged() } }
         .task(id: refreshKey) { await refreshCounts() }
@@ -108,7 +113,19 @@ struct V4Root: View {
         ], selection: session.menu.tab) { t in
             session.menu.selectTab(t)
         }
+        .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { tabBarHeight = $0 }
         .transition(.opacity)
+    }
+
+    /// How far a toast is lifted (ia-spec 3.1-3.3 never cover the tab bar or the composer): the tab bar when it shows, plus the
+    /// composer of the screen on top (Home's root, a task).
+    private var toastInset: CGFloat {
+        let bar = showsTabBar ? tabBarHeight : 0
+        switch session.menu.path.last {
+        case nil: return bar + (session.menu.tab == .home ? chrome.home : 0)
+        case .task(let id)?: return bar + chrome.task(id)
+        default: return bar
+        }
     }
 
     /// The Needs you count of the Home tab (ia-spec 3.2.1): the one count of the phone, which Home shows too.
@@ -192,13 +209,47 @@ struct V4Root: View {
 
     // MARK: 审批永不漏（规格 8.2 (4)）：不在首页时，每条新审批一次 `Approval waiting · Review`
 
+    /// One notice per new approval while Home and All requests are not on screen (an approval they showed is not new). An approval
+    /// whose task is on top (the task screen, or its Full conversation) is already in view, at the end of that task (3.3): it gets no
+    /// notice. *Review* opens the request's task with the request in view, or All requests when the phone does not know the task.
     private func toastApprovals(_ ids: [String]) {
         let menu = session.menu
-        guard menu.destination != .home, menu.destination != .approvals else { return }
+        // Home and All requests list every request: what they showed is not announced again when the owner moves on.
+        guard menu.destination != .home, menu.destination != .approvals else { menu.toastedApprovals.formUnion(ids); return }
         let fresh = ids.filter { !menu.toastedApprovals.contains($0) }
         guard !fresh.isEmpty else { return }
         menu.toastedApprovals.formUnion(fresh)
-        model.toaster.show(V4.menu("approval.waiting"), action: (V4.menu("approval.review"), { menu.openNow(.approvals) }))
+        let owners = Dictionary(fresh.map { ($0, taskOf(request: $0)) }, uniquingKeysWith: { a, _ in a })
+        let top = resolvedTop(menu.path.last)
+        guard let id = fresh.first(where: { !MenuState.requestInView(task: owners[$0] ?? nil, top: top) }) else { return }
+        let task = owners[id] ?? nil
+        let toast = ShToast(V4.menu("approval.waiting"), actionTitle: V4.menu("approval.review"), action: { menu.openRequest(id, task: task) })
+        approvalToast = (toast.id, task)
+        model.toaster.show(toast, duration: .seconds(6))
+    }
+
+    /// The notice leaves when the owner opens the request's task meanwhile: the request is then in view (3.3).
+    private func dismissApprovalToastInView(_ top: Route?) {
+        guard let shown = approvalToast else { return }
+        guard model.toaster.current?.id == shown.toast else { approvalToast = nil; return }
+        if MenuState.requestInView(task: shown.task, top: resolvedTop(top)) {
+            model.toaster.dismiss()
+            approvalToast = nil
+        }
+    }
+
+    /// The route on top with a start resolved to the task it became.
+    private func resolvedTop(_ top: Route?) -> Route? {
+        if case .task(let shown)? = top { return .task(PendingStarts.shared.resolved(shown)) }
+        return top
+    }
+
+    /// The task a request belongs to as the phone lists it: what `MenuState.task(ofRequest:)` knows (a run of Hi, an Inbox request),
+    /// else the vault approval's task (never the `hrun_` pseudo task of a run of Hi).
+    private func taskOf(request id: String) -> String? {
+        if let t = MenuState.task(ofRequest: id) { return t }
+        guard !InboxRefs.isInbox(request: id), let a = (try? session.store.vault.approval(id: id)) ?? nil, !a.taskID.hasPrefix("hrun_") else { return nil }
+        return a.taskID
     }
 
     #if DEBUG

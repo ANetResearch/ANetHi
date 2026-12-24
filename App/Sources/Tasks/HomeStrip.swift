@@ -54,6 +54,7 @@ struct HomeStageStrip: View {
         case .greeting(let g) where emptyHome:
             GreetingStage(sentence: g, showsIntentLine: !session.hasSentBefore)
                 .opacity(session.isComposerFocused ? 0 : 1)
+                .padding(.bottom, 12)      // clear of the composer's top edge
                 .transition(.opacity)
         default:
             EmptyView()
@@ -69,24 +70,28 @@ struct HomeStageStrip: View {
         if let t = outcomeTrace ?? stage.trace, !traceHidden {
             let text = V4.render(t.text)
             let glyph: LucideIcon? = stage.keptPulse == t.id ? .check : (t.glyph == .ask ? nil : TraceGlyphIcon.icon(t.glyph))
-            HStack(spacing: 8) {
-                ShButton(variant: .ghost, size: .sm, action: { open(t) }) {
-                    HStack(spacing: 8) {
-                        if let glyph { MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true) }
-                        Text(text).hiType(.callout, script: .of(text)).foregroundStyle(Color.sh.mutedForeground)
-                            .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+            // Not a list row (3.2 lists no other element): a hairline separates it from the list, and it reads in caption type.
+            VStack(alignment: .leading, spacing: 4) {
+                ShSeparator()
+                HStack(spacing: 8) {
+                    ShButton(variant: .ghost, size: .sm, action: { open(t) }) {
+                        HStack(spacing: 8) {
+                            if let glyph { MorphIcon(glyph, size: 16).foregroundStyle(Color.sh.mutedForeground).accessibilityHidden(true) }
+                            Text(text).hiType(.caption, script: .of(text)).foregroundStyle(Color.sh.mutedForeground)
+                                .lineLimit(dts >= .accessibility1 ? 2 : 1).truncationMode(.tail).multilineTextAlignment(.leading)
+                        }
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     }
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                }
-                .accessibilityLabel(V4.home("trace.a11y", text))
-                .accessibilityIdentifier("home.trace")
-                if let u = session.voiceUndo, u.id == t.entryID {      // a voice note kept by a release: Undo for 5 s, in place
-                    ShButton(V4.home("toast.undo"), variant: .outline, size: .sm) { HiHaptics.selection(); session.undoVoice() }
-                        .accessibilityIdentifier("home.trace.undo")
-                        .transition(.opacity)
+                    .padding(.horizontal, -12)
+                    .accessibilityLabel(V4.home("trace.a11y", text))
+                    .accessibilityIdentifier("home.trace")
+                    if let u = session.voiceUndo, u.id == t.entryID {      // a voice note kept by a release: Undo for 5 s, in place
+                        ShButton(V4.home("toast.undo"), variant: .outline, size: .sm) { HiHaptics.selection(); session.undoVoice() }
+                            .accessibilityIdentifier("home.trace.undo")
+                            .transition(.opacity)
+                    }
                 }
             }
-            .padding(.horizontal, -12)
             .motion(Motion.td.easeInOut(Motion.td.quick), value: session.voiceUndo)
             .id(t.id)
             .transition(.blurFade(blur: Motion.td.blur2, dy: Motion.td.d4))

@@ -959,13 +959,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Steps: %lld"
+            "value" : "Tool calls: %lld"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "步骤：%lld"
+            "value" : "工具调用：%lld"
           }
         }
       }
@@ -2364,6 +2364,108 @@
         }
       }
     },
+    "inbox.tool.name.changed" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Changed file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "更改的文件"
+          }
+        }
+      }
+    },
+    "inbox.tool.name.fetch" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Open web page"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "打开网页"
+          }
+        }
+      }
+    },
+    "inbox.tool.name.ran" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Command"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "命令"
+          }
+        }
+      }
+    },
+    "inbox.tool.name.read" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Read file"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "读取文件"
+          }
+        }
+      }
+    },
+    "inbox.tool.name.search" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Search files"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "搜索文件"
+          }
+        }
+      }
+    },
+    "inbox.tool.name.web" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Web search"
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "网页搜索"
+          }
+        }
+      }
+    },
     "inbox.tool.running" : {
       "extractionState" : "manual",
       "localizations" : {
@@ -3050,13 +3152,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Your computer can scan or paste this to add the phone."
+            "value" : "A computer can scan or paste this code to add this phone."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "电脑可以扫描或粘贴它来添加这台手机。"
+            "value" : "电脑扫描或粘贴此代码即可添加这台手机。"
           }
         }
       }
@@ -3152,13 +3254,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets computers reach this phone. Background checks begin after the app is reopened."
+            "value" : "Background checks begin after the app is reopened."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让电脑可以联系这台手机。重新打开 App 后，后台检查才会开始。"
+            "value" : "重新打开 App 后，后台检查才会开始。"
           }
         }
       }
@@ -3169,13 +3271,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Lets computers reach this phone, through hub.agentnetwork.org.cn unless another address is set."
+            "value" : "Connects through hub.agentnetwork.org.cn unless another address is set."
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "让电脑可以联系这台手机，默认经由 hub.agentnetwork.org.cn，也可以改用其他地址。"
+            "value" : "默认经由 hub.agentnetwork.org.cn 连接，也可以改用其他地址。"
           }
         }
       }

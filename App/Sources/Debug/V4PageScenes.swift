@@ -21,6 +21,7 @@ import SwiftUI
 /// | `page-tasks-unpaired` | `-HiFixture tasks-unpaired` |
 /// | `page-approvals` | `-HiFixture approvals-history -HiPaired 1` |
 /// | `page-approvals-empty` | `-HiFixture empty` |
+/// | `page-decisions` | `-HiFixture approvals-history -HiPaired 1` (Decision history pushed on All requests) |
 /// | `page-agents` / `agent-drawer-trust` / `trust-confirm-t2` / `trust-t3-scope` | `-HiFixture agents-3`（Aria T1、Research T2、Ops T3）: the ANet tab and the computer screen of a hub agent |
 /// | `page-settings` / `settings-about-licences` | `-HiFixture storage-1_2gb` |
 /// | `pair-drawer` / `pair-error-shake` | `-HiFixture tasks-unpaired` |
@@ -57,6 +58,8 @@ enum V4PageScenes {
 
         page("page-approvals", .approvals, paired: true)
         page("page-approvals-empty", .approvals, paired: true)
+        // Decision history pushed from All requests (ia-spec 3.4): `-HiFixture approvals-history`.
+        page("page-decisions", .approvals, paired: true) { $0.menu.push(.settingsPage(DecisionHistoryPage.routeID)) }
 
         page("page-agents", .agents, paired: true)
         page("agent-drawer-trust", .agents, paired: true) { await computer($0, "Research") }

@@ -39,7 +39,7 @@ extension TaskRecord {
     var v4Detail: String {
         var parts: [String] = []
         if let a = agent, !a.isEmpty { parts.append(isInbound ? V4.node("task.from", a) : V4.pages("task.for", a)) }
-        if !steps.isEmpty { parts.append(V4.pages("task.progress", doneStepCount, steps.count)) }
+        if let c = TaskStepCount.of(steps) { parts.append(V4.tasks("task.step", c.current, c.total)) }
         if parts.isEmpty { parts.append(V4.pages(v4StateKey)) }
         return parts.joined(separator: " · ")
     }
@@ -109,7 +109,13 @@ struct TasksPage: View {
                     }
                     .frame(maxWidth: .infinity).padding(.top, 32)
                 }
-                if !working.isEmpty { TaskRowSection(session: session, title: V4.tasks("home.working"), rows: working) }
+                if !working.isEmpty {
+                    VStack(alignment: .leading, spacing: 8) {
+                        // The way to send the tasks queued on the phone, where they are listed (6.11 "Not sent: …").
+                        NotSentNotice(session: session, rows: working) { await list.load(session) }
+                        TaskRowSection(session: session, title: V4.tasks("home.working"), rows: working)
+                    }
+                }
                 if !recent.isEmpty { TaskRowSection(session: session, title: V4.tasks("home.recent"), rows: recent) }
                 if !earlier.isEmpty { TaskRowSection(session: session, title: V4.tasks("tasks.earlier"), rows: earlier) }
             }
@@ -277,6 +283,8 @@ struct TaskDrawer: View {
     /// Shown inside the task screen (ia-spec 3.3): no header of its own; `extra` follows the content.
     var embedded = false
     var extra: AnyView? = nil
+    /// The task screen's Steps pill opens and closes the list (4.1 T4: one list of steps, the pill is its control).
+    var stepsOpenBinding: Binding<Bool>? = nil
     @State private var task: TaskRecord?
     @State private var resultText: String?
     @State private var stepsOpen = true
@@ -293,7 +301,7 @@ struct TaskDrawer: View {
                 }
                 ScrollView {
                     VStack(alignment: .leading, spacing: 24) {
-                        if !t.steps.isEmpty { gauge(t) }
+                        elapsedLine(t)
                         if !t.steps.isEmpty { steps(t) }
                         if let r = resultText, !r.isEmpty { result(r) }
                         if let extra { extra }
@@ -330,23 +338,15 @@ struct TaskDrawer: View {
         [t.agent.flatMap { $0.isEmpty ? nil : (t.isInbound ? V4.node("task.from", $0) : V4.pages("task.for", $0)) }, V4.pages(t.v4StateKey)].compactMap { $0 }.joined(separator: " · ")
     }
 
-    // T1：Tick Gauge F11
-    private func gauge(_ t: TaskRecord) -> some View {
-        let done = t.doneStepCount, all = max(1, t.steps.count)
+    /// How long the task has run ("Elapsed 2 hours"). The step count is the Steps pill of the task screen (4.1 T4), not a gauge here.
+    private func elapsedLine(_ t: TaskRecord) -> some View {
         let end = t.isOpen ? session.now : t.updatedAt
-        let secs = max(0, end.timeIntervalSince(t.createdAt))
-        return HiChartCard(title: V4.pages("task.gauge", done, all), subtitle: nil, source: V4.pages("task.elapsed", Self.elapsed(secs))) {
-            HiTickGauge(value: Double(done) / Double(all), ticks: 10)
-        }
-    }
-
-    static func elapsed(_ s: TimeInterval) -> String {
-        let n = Int(s.rounded())
-        return String(format: "%02d:%02d", n / 60, n % 60)
+        let line = V4.pages("task.elapsed", PageFormat.elapsed(max(0, end.timeIntervalSince(t.createdAt))))
+        return Text(line).hiType(.caption, script: .of(line)).foregroundStyle(Color.sh.mutedForeground)
     }
 
     private func steps(_ t: TaskRecord) -> some View {
-        ShCollapsible(isOpen: $stepsOpen) {
+        ShCollapsible(isOpen: stepsOpenBinding ?? $stepsOpen) {
             PageLabel(V4.pages("task.steps"))
         } content: {
             ShItemGroup(spacing: 4) {
@@ -379,6 +379,8 @@ struct TaskDrawer: View {
         }
     }
 
+    /// *Retry* of a failed task. Stopping an open task is *Stop* in the task menu of the task screen (3.3, `task.menu.stop`); the
+    /// drawer shown alone keeps its *Cancel*.
     @ViewBuilder private func footer(_ t: TaskRecord) -> some View {
         if t.state == .failed {
             ShDrawerFooter {
@@ -386,7 +388,7 @@ struct TaskDrawer: View {
                     Task { _ = await session.hub?.retry(taskID: t.id); await load() }
                 }
             }
-        } else if t.isOpen {
+        } else if t.isOpen, !embedded {
             ShDrawerFooter {
                 ShButton(V4.pages("task.cancel"), variant: .ghost) {
                     Task {

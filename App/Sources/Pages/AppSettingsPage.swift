@@ -331,6 +331,14 @@ struct AppSettingsPage: View {
 
     private var privacy: some View {
         SettingsGroup(V4.pages("settings.group.privacy")) {
+            // 3.8: Decision history first, pushed (`DecisionHistoryPage`).
+            ShItem(variant: .default, size: .xs, action: { session.menu.push(.settingsPage(DecisionHistoryPage.routeID)) }) {
+                ShItemContent { ShItemTitle(V4.tasks("requests.history")) }
+                ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+            }
+            .padding(.horizontal, -HomeMetrics.rowInset)
+            .accessibilityIdentifier("settings.decisions")
+            ShSeparator()
             SettingsSwitch(label: V4.pages("set.sensitive"), description: V4.pages("set.sensitive.d"), isOn: flag(.sensitive))
             ShSeparator()
             paintCards.id("settings-cards")

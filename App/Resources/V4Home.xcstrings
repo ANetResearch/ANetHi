@@ -1390,7 +1390,7 @@
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "随便写。Hi 会决定记下、回答，还是去办。"
+            "value" : "输入任何内容，Hi 会记下、回答或完成。"
           }
         }
       }

@@ -42,15 +42,14 @@ final class PageApprovalsModel {
 }
 
 /// All requests (ia-spec 3.4): every open request, oldest first, as the same cards as Home and the task screen (the task's name above
-/// each), then *Decision history* (the resolved ones of 30 days, by day). Reached from *All requests ({n})* on Home (pushed) and from
-/// the menu destination of the old shell. High risk asks to hold for 0.6 s; no timer ever approves or denies by itself.
+/// each), then the row *Decision history*, which pushes Settings > Privacy > Decision history (`DecisionHistoryPage`). Reached from
+/// *All requests ({n})* on Home (pushed) and from the menu destination of the old shell. High risk asks to hold for 0.6 s; no timer
+/// ever approves or denies by itself.
 struct ApprovalsPage: View {
     let session: NoteSession
     /// Pushed from Home in the tab navigation: Back in the header instead of the menu trigger.
     var pushed = false
-    @State private var model = PageApprovalsModel()
     @State private var requests = RequestListModel()
-    @State private var open: Set<String> = []
 
     var body: some View {
         let _ = LanguageModel.shared.current
@@ -89,7 +88,12 @@ struct ApprovalsPage: View {
                         }
                     }
                 }
-                if !model.resolved.isEmpty { resolvedSection }
+                ShItem(variant: .default, size: .xs, action: { session.menu.push(.settingsPage(DecisionHistoryPage.routeID)) }) {
+                    ShItemContent { ShItemTitle(V4.tasks("requests.history")) }
+                    ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
+                }
+                .padding(.horizontal, -HomeMetrics.rowInset)      // the row's text on the content inset, as the headings
+                .accessibilityIdentifier("requests.history")
             }
             .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
         }
@@ -98,8 +102,44 @@ struct ApprovalsPage: View {
     }
 
     private func reload() async {
-        await model.load(session)
         await requests.load(session, items: RequestListModel.items(session))
+    }
+}
+
+/// Decision history (ia-spec 3.4, 3.8): the requests answered or expired in the last 30 days, by day, newest first. A page of Settings >
+/// Privacy, pushed as `Route.settingsPage(DecisionHistoryPage.routeID)`, also from the row under All requests.
+struct DecisionHistoryPage: View {
+    let session: NoteSession
+    @State private var model = PageApprovalsModel()
+    @State private var open: Set<String> = []
+
+    /// The id of its route (`Route.settingsPage`); not a group of the Settings index (`SettingsSection`).
+    static let routeID = "privacy.decisions"
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        PageScaffold(session: session, title: V4.tasks("requests.history")) {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    if model.loaded && model.resolved.isEmpty {
+                        ShEmpty {
+                            ShEmptyHeader {
+                                ShEmptyMedia(.icon(.checkCheck))
+                                ShEmptyTitle(V4.tasks("requests.history.empty"))
+                            }
+                        }
+                        .frame(maxWidth: .infinity).padding(.top, 24)
+                    } else {
+                        resolvedSection
+                    }
+                }
+                .padding(.horizontal, HomeMetrics.contentInset).padding(.top, 8).padding(.bottom, 48)
+            }
+            .scrollIndicators(.hidden)
+        }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("decisions.screen")
+        .task { await model.load(session) }
     }
 
     // MARK: 已处理（按天）
@@ -109,7 +149,6 @@ struct ApprovalsPage: View {
         let byDay = Dictionary(grouping: model.resolved) { cal.startOfDay(for: $0.at) }
         let days = byDay.keys.sorted(by: >)
         return VStack(alignment: .leading, spacing: 4) {
-            PageLabel(V4.tasks("requests.history"))
             ShAccordion(openIDs: $open) {
                 ForEach(days, id: \.self) { day in
                     let rows = byDay[day] ?? []

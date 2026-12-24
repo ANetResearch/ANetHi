@@ -2,15 +2,6 @@ import HiCore
 import HiDesign
 import SwiftUI
 
-/// One task of a computer, as the computer screen lists it: a task of Hi sent to its hub agent, an agent task of its Inbox, or a
-/// session of its Inbox (contract 1.2).
-nonisolated struct ComputerTaskItem: Identifiable, Hashable, Sendable {
-    var id: String
-    var title: String
-    var state: TaskDisplayState
-    var updatedAt: Date
-}
-
 /// The computer screen (ia-spec 3.6), pushed from the ANet tab: its state, *New task on {name}*, its tasks, *Approvals for its agent*
 /// (hub agents only) and *Remove {name}* with one confirmation. Removing forgets every source of the row: the hub peer, the Inbox and
 /// the ANet Local pairing. The computer's tasks stay on the computer. *New task on {name}* shows only when a source of the row takes
@@ -20,7 +11,7 @@ struct ComputerScreen: View {
     let session: NoteSession
     let id: String
     @State private var directory = ANetDirectory.shared
-    @State private var tasks: [ComputerTaskItem] = []
+    @State private var list = TaskListModel()
     @State private var removing = false
     @State private var busy = false
 
@@ -36,9 +27,9 @@ struct ComputerScreen: View {
                 gone
             }
         }
-        .task(id: "\(id)-\(session.entries.count)-\(InboxWiring.center?.revision ?? 0)") {
+        .task(id: "\(id)-\(TaskListModel.refreshKey(session))") {
             if !directory.loaded { await directory.reload(session) }
-            await loadTasks()
+            await list.load(session)
         }
         .shAlertDialog(
             isPresented: $removing,
@@ -86,64 +77,21 @@ struct ComputerScreen: View {
 
     // MARK: Tasks
 
+    /// The computer's tasks as Home and All tasks list them (the same rows, icons and place line): the rows whose place is one of this
+    /// computer's sources (its Inbox, its hub agent), newest first, at most 20.
     @ViewBuilder private var tasksSection: some View {
-        if !tasks.isEmpty {
-            VStack(alignment: .leading, spacing: 12) {
-                PageLabel(V4.shell("anet.computer.tasks"))
-                ShItemGroup(spacing: 8) {
-                    ForEach(tasks) { t in
-                        ShItem(variant: .outline, size: .sm, action: { session.menu.openTask(t.id) }) {
-                            ShItemMedia(.icon(Self.icon(t.state)))
-                            ShItemContent { ShItemTitle(t.title) }
-                            ShItemActions { ShBadge(V4.tasks(t.state.labelKey), variant: Self.badge(t.state)) }
-                        }
-                        .accessibilityElement(children: .combine)
-                    }
-                }
+        if let r = row {
+            let rows = Self.rows(TaskRowsBuilder.rows(session: session, model: list), of: r)
+            if !rows.isEmpty {
+                TaskRowSection(session: session, title: V4.shell("anet.computer.tasks"), rows: rows)
             }
         }
     }
 
-    /// Neutral marks only: red is never a status colour (ia-spec 0, item 10).
-    static func icon(_ s: TaskDisplayState) -> LucideIcon {
-        switch s {
-        case .needsYou: .hourglass
-        case .working: .loaderCircle
-        case .done: .circleCheck
-        case .failed: .circleAlert
-        }
-    }
-
-    static func badge(_ s: TaskDisplayState) -> ShBadgeVariant {
-        switch s {
-        case .needsYou, .working: .secondary
-        case .done, .failed: .outline
-        }
-    }
-
-    private func loadTasks() async {
-        guard let r = row else { tasks = []; return }
-        let vault = session.store.vault
-        let since = session.now.addingTimeInterval(-90 * 86_400)
-        let center = InboxWiring.center
-        let prefix: String? = r.inboxAID.flatMap { aid in center?.peers.first { $0.aid == aid } }.map { InboxRefs.taskPrefix($0.key) }
-        let turns = center?.turnTaskRefs() ?? []
-        let hubName = r.hubName
-        let sessions: [ComputerTaskItem] = (center?.sessions() ?? []).filter { $0.inbox == r.inboxAID }.map { s in
-            let lastTurn: TaskRecord.State? = s.latestTaskRef.flatMap { ref in ((try? vault.task(id: ref)) ?? nil)?.state }
-            let state = deriveTaskState(.inboxSession(s.info, lastTurn: lastTurn)).state
-            return ComputerTaskItem(id: s.id, title: InboxSessionText.title(s), state: state, updatedAt: s.updatedAt)
-        }
-        let records = await Task.detached { () -> [ComputerTaskItem] in
-            let all = (try? vault.tasks(from: since)) ?? []
-            return all.filter { t in
-                if t.isHarnessInternal || turns.contains(t.id) { return false }
-                if InboxRefs.isInbox(task: t.id) { return prefix.map { t.id.hasPrefix($0) } ?? false }
-                return hubName != nil && t.agent == hubName
-            }
-            .map { ComputerTaskItem(id: $0.id, title: $0.title, state: deriveTaskState(.vaultTask($0.state)).state, updatedAt: $0.updatedAt) }
-        }.value
-        tasks = Array((records + sessions).sorted { $0.updatedAt > $1.updatedAt }.prefix(20))
+    /// Pure: the rows that run on a computer row, newest first, at most 20.
+    static func rows(_ all: [HiTaskRow], of r: ComputerRow) -> [HiTaskRow] {
+        let places = Set([r.inboxAID, r.hubName].compactMap { $0 }.filter { !$0.isEmpty })
+        return Array(all.filter { places.contains($0.placeID) }.sorted { $0.date > $1.date }.prefix(20))
     }
 
     // MARK: Remove

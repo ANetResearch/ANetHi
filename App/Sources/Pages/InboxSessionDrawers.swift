@@ -305,11 +305,7 @@ struct InboxSessionDrawer: View {
                     Text(t).hiType(.caption, script: .of(t)).foregroundStyle(Color.sh.mutedForeground).fixedSize(horizontal: false, vertical: true)
                 }
             } else if let p = InboxMapping.nonEmptyText(b.turn.info.prompt) ?? InboxMapping.nonEmptyText(b.turn.info.title) {
-                HiTextStack(.caption, above: .callout) {
-                    Text(V4.node("inbox.me")).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
-                    Text(p).hiType(.callout, script: .of(p)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-                }
-                .accessibilityElement(children: .combine)
+                OwnerMessage(text: p)      // 4.1 T2: the owner's message at the right
             }
             if !b.steps.isEmpty {
                 ShItemGroup(spacing: 2) {
@@ -361,7 +357,18 @@ struct InboxSessionDrawer: View {
         }
     }
 
-    private func line(_ e: InboxLogEntry, agent: String?) -> some View {
+    @ViewBuilder private func line(_ e: InboxLogEntry, agent: String?) -> some View {
+        if e.kind == .owner {
+            // 4.1 T2: the owner's message at the right, with its time (and the device it came from).
+            let at = PageFormat.time(e.at)
+            OwnerMessage(text: e.text, caption: e.detail.map { V4.node("inbox.me.on", $0) + " · " + at } ?? at,
+                         note: e.confirmed == false ? V4.node("inbox.task.unconfirmed") : nil)
+        } else {
+            otherLine(e, agent: agent)
+        }
+    }
+
+    private func otherLine(_ e: InboxLogEntry, agent: String?) -> some View {
         let who: String = switch e.kind {
         case .agent: agent ?? V4.node("inbox.agent")
         case .owner: e.detail.map { V4.node("inbox.me.on", $0) } ?? V4.node("inbox.me")
@@ -553,13 +560,9 @@ struct InboxTranscriptDrawer: View {
         } else if let e = r.entry {
             switch e.role {
             case InboxTranscriptEntry.user:
-                let t = e.text ?? ""
-                HiTextStack(.caption, above: .callout) {
-                    Text(head(V4.node("inbox.me"), e)).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
-                    Text(t).hiType(.callout, script: .of(t)).foregroundStyle(Color.sh.foreground).fixedSize(horizontal: false, vertical: true)
-                    if e.cut == true { Text(V4.node("inbox.conv.cut")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground) }
-                }
-                .accessibilityElement(children: .combine)
+                // 4.1 T2: the owner's message at the right, with its time.
+                OwnerMessage(text: e.text ?? "", caption: e.at.map { PageFormat.time(Date(timeIntervalSince1970: TimeInterval($0))) },
+                             note: e.cut == true ? V4.node("inbox.conv.cut") : nil)
             case InboxTranscriptEntry.agent:
                 HiTextStack(.caption, above: .body) {
                     Text(head(InboxMapping.nonEmptyText(record?.info.agent) ?? "Claude Code", e)).hiType(.caption, strong: true).foregroundStyle(Color.sh.mutedForeground)
@@ -607,7 +610,7 @@ struct InboxTranscriptDrawer: View {
         return ShItem(variant: .outline, size: .xs, action: { toggle(e) }) {
             ShItemMedia(.icon(Self.icon(call.state)))
             ShItemContent {
-                ShItemTitle(call.name)
+                ShItemTitle(ToolLabel.name(call.name))
                 if let l = InboxMapping.nonEmptyText(call.label) { ShItemDescription(l, lines: 1) }
             }
             ShItemActions {

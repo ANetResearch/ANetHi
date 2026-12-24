@@ -72,9 +72,15 @@ final class RequestListModel {
         let center = InboxWiring.center
         var out: [String: RequestInfo] = [:]
         let vaultIDs = items.filter { $0.kind == .approval && !InboxRefs.isInbox(request: $0.id) }.map(\.id)
-        let owners = await Task.detached { () -> [String: String] in
-            var map: [String: String] = [:]
-            for id in vaultIDs { if let a = (try? vault.approval(id: id)) ?? nil { map[id] = a.taskID } }
+        // A vault approval names its task: the card says which task asks and where it runs (2.4.1), read from the vault when the
+        // hub does not hold the task.
+        let owners = await Task.detached { () -> [String: (task: String, title: String?, agent: String?)] in
+            var map: [String: (task: String, title: String?, agent: String?)] = [:]
+            for id in vaultIDs {
+                guard let a = (try? vault.approval(id: id)) ?? nil else { continue }
+                let t = a.taskID.hasPrefix("hrun_") ? nil : ((try? vault.task(id: a.taskID)) ?? nil)
+                map[id] = (a.taskID, t?.title, t?.agent)
+            }
             return map
         }.value
         for p in items {
@@ -97,11 +103,13 @@ final class RequestListModel {
                 let place = turnSession.map(InboxSessionText.computer) ?? center?.peers.first(where: { $0.aid == r.inbox })?.name ?? p.agent
                 out[p.id] = RequestInfo(kind: kind, taskID: taskID, taskTitle: title, place: place)
             } else {
-                let taskID = owners[p.id]
+                let owner = owners[p.id]
+                let taskID = owner?.task
                 let local = taskID?.hasPrefix("hrun_") ?? false
+                let title = local ? nil : (taskID.flatMap { session.hub?.task($0)?.title } ?? InboxMapping.nonEmptyText(owner?.title))
+                let place = local ? V4.tasks("place.thisPhone") : (InboxMapping.nonEmptyText(p.agent) ?? InboxMapping.nonEmptyText(owner?.agent))
                 out[p.id] = RequestInfo(kind: p.kind == .approval ? .approval : .question, taskID: local ? nil : taskID,
-                                        taskTitle: taskID.flatMap { local ? nil : session.hub?.task($0)?.title },
-                                        place: local ? V4.tasks("place.thisPhone") : p.agent, isLocal: local)
+                                        taskTitle: title, place: place, isLocal: local)
             }
         }
         info = out
@@ -144,9 +152,15 @@ struct RequestCard: View {
                 if let done {
                     Text(done).hiType(.caption, strong: true, script: .of(done)).foregroundStyle(Color.sh.foreground).padding(.top, 8)
                 } else {
+                    // One row when all actions fit; else the positive actions on one row and the other answer (Deny, Other answer)
+                    // under them, as the mock-ups draw it; one action per row only when even that does not fit (large text sizes).
                     ViewThatFits(in: .horizontal) {
-                        HStack(spacing: 8) { actions }
-                        VStack(alignment: .leading, spacing: 8) { actions }
+                        HStack(spacing: 8) { primaryActions; secondaryActions }
+                        VStack(alignment: .leading, spacing: 8) {
+                            HStack(spacing: 8) { primaryActions }
+                            HStack(spacing: 8) { secondaryActions }
+                        }
+                        VStack(alignment: .leading, spacing: 8) { primaryActions; secondaryActions }
                     }
                     .padding(.top, 8)
                 }
@@ -174,7 +188,7 @@ struct RequestCard: View {
     private var meta: String {
         var parts: [String] = []
         if !inTask, let p = info?.place, !p.isEmpty { parts.append(p) }
-        if let exp = item.expiresAt { parts.append(V4.pages("approvals.expires", PageFormat.compact(exp.timeIntervalSince(session.now)))) }
+        if let exp = item.expiresAt { parts.append(V4.pages("approvals.expires", PageFormat.long(exp.timeIntervalSince(session.now)))) }
         return parts.joined(separator: " · ")
     }
 
@@ -182,7 +196,8 @@ struct RequestCard: View {
 
     private var isPlan: Bool { info?.kind == .plan }
 
-    @ViewBuilder private var actions: some View {
+    /// The answers that act: *Allow once* and *Allow in this task* (or the hold, or *Accept plan*); a question's options or *Answer…*.
+    @ViewBuilder private var primaryActions: some View {
         if isApproval {
             if risky {
                 HoldToApproveButton(title: V4.tasks("request.hold"), menu: session.menu) { decide(true, scope: .once) }
@@ -198,21 +213,34 @@ struct RequestCard: View {
                         .accessibilityIdentifier("request.allowTask")
                 }
             }
-            ShButton(V4.tasks("request.deny"), variant: .ghost, size: .sm) { decide(false, scope: .once) }
-                .disabled(busy)
-                .accessibilityIdentifier("request.deny")
         } else if item.id.hasPrefix("loc_") {
             ShButton(V4.tasks("requests.answer"), variant: .default, size: .sm) { session.menu.openTask(item.id) }
+        } else if quickOptions.isEmpty {
+            answerButton
         } else {
             ForEach(quickOptions, id: \.index) { o in
                 ShButton(o.label, variant: .outline, size: .sm, loading: busy) { choose(o.index) }
             }
-            // With options shown, the form is for another answer (6.1 *Other answer*); without, it is the way to answer.
-            ShButton(V4.tasks(quickOptions.isEmpty ? "requests.answer" : "request.otherAnswer"), variant: quickOptions.isEmpty ? .default : .ghost, size: .sm) {
-                session.menu.openRequest(item.id, isQuestion: true)
-            }
-            .accessibilityIdentifier("request.answer")
         }
+    }
+
+    /// The other answer: *Deny* of an approval; *Other answer* beside a question's options.
+    @ViewBuilder private var secondaryActions: some View {
+        if isApproval {
+            ShButton(V4.tasks("request.deny"), variant: .ghost, size: .sm) { decide(false, scope: .once) }
+                .disabled(busy)
+                .accessibilityIdentifier("request.deny")
+        } else if !item.id.hasPrefix("loc_"), !quickOptions.isEmpty {
+            answerButton
+        }
+    }
+
+    /// With options shown, the form is for another answer (6.1 *Other answer*); without, it is the way to answer.
+    private var answerButton: some View {
+        ShButton(V4.tasks(quickOptions.isEmpty ? "requests.answer" : "request.otherAnswer"), variant: quickOptions.isEmpty ? .default : .ghost, size: .sm) {
+            session.menu.openRequest(item.id, isQuestion: true)
+        }
+        .accessibilityIdentifier("request.answer")
     }
 
     /// *Allow in this task*: the scope the request allows (an Inbox request's `session` scope, a vault approval's `task` scope).

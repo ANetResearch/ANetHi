@@ -79,7 +79,10 @@ enum TraceMaker {
             let t = p.state
             switch t {
             case .queued: return make(.taskQueued, TraceFormatter.sentence("trace.queued", body: title, budget: .task))
-            case .done: return make(.taskDone, TraceFormatter.sentence("trace.done", body: title, budget: .task))
+            case .done:
+                // A turn the computer started by itself (a background task's notice) is not something the owner sent: no trace.
+                if isSystemTurn(p.taskID) { return nil }
+                return make(.taskDone, TraceFormatter.sentence("trace.done", body: title, budget: .task))
             case .failed: return make(.taskFailed, TraceFormatter.sentence("trace.failed", body: title, budget: .failed))
             case .draft, .sent, .running, .cancelled: return nil
             }
@@ -99,6 +102,14 @@ enum TraceMaker {
         case .setting, .dayNote:
             return nil
         }
+    }
+}
+
+extension TraceMaker {
+    /// A turn of an Inbox session that the computer started itself (`origin: system`, such as a background task's notification).
+    @MainActor static func isSystemTurn(_ ref: String) -> Bool {
+        guard InboxRefs.isInbox(task: ref), let c = InboxWiring.center, let s = c.session(forTask: ref) else { return false }
+        return c.turns(s.id).first { $0.id == ref }?.isSystem ?? false
     }
 }
 

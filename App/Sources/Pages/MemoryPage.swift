@@ -11,6 +11,7 @@ struct MemoryPage: View {
     @State private var model = PageMemoryModel()
     @State private var open: Set<String> = []
     @State private var forgetting: MemoryItem?
+    @Environment(\.hiPageChrome) private var chrome
 
     private var cal: Calendar { session.calendar }
 
@@ -23,7 +24,8 @@ struct MemoryPage: View {
             ScrollViewReader { proxy in
                 ScrollView {
                     VStack(alignment: .leading, spacing: 28) {
-                        searchField
+                        // In the Memory tab the header has Search (3.1, 3.7): one way to search, not two.
+                        if chrome == .pushed { searchField }
                         if model.loaded && model.index.total == 0 {
                             emptyState
                         } else if model.loaded {
@@ -275,7 +277,7 @@ private struct MemoryRow: View {
                 ShItemMedia(.icon(PageFormat.kindIcon(item.kind)))
                 ShItemContent { ShItemTitle(PageFormat.rowTitle(item, duration: duration)) }
                 ShItemActions {
-                    Text(PageFormat.time(item.capturedAt)).hiType(.meta).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
+                    Text(PageFormat.time(item.capturedAt)).hiType(.caption).monospacedDigit().foregroundStyle(Color.sh.mutedForeground)
                 }
             }
             // The long-press menu is also one tap away (ia-spec 3.7: no gesture is the only way to an action).

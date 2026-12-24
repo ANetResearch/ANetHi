@@ -37,7 +37,7 @@ struct PushedHeader<Trailing: View>: View {
             .padding(.leading, HomeMetrics.contentInset - 12).padding(.trailing, 8)
             HiTextStack(.title, above: .caption) {
                 Text(title).hiType(.title, strong: true, script: .of(title)).foregroundStyle(Color.sh.foreground)
-                    .lineLimit(3).fixedSize(horizontal: false, vertical: true)
+                    .lineLimit(2).fixedSize(horizontal: false, vertical: true)      // the conversation stays the main surface
                     .accessibilityAddTraits(.isHeader)
                 if let subtitle, !subtitle.isEmpty {
                     Text(subtitle).hiType(.caption, script: .of(subtitle)).foregroundStyle(Color.sh.mutedForeground)

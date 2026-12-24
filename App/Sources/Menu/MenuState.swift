@@ -226,10 +226,10 @@ final class MenuState {
     /// Opens a request (ia-spec 3.9): a question of an Inbox opens its form; a request whose task the phone knows at once opens that
     /// task on Home, with the request at the end of its conversation; any other approval opens All requests on Home. `isQuestion`:
     /// what the caller knows of the request; `nil` reads it from the id (`inbq_…`).
-    func openRequest(_ id: String, isQuestion: Bool? = nil) {
+    func openRequest(_ id: String, isQuestion: Bool? = nil, task known: String? = nil) {
         if isQuestion ?? InboxRefs.isQuestion(id) {
             drawer = .question(id)
-        } else if let task = Self.task(ofRequest: id) {
+        } else if let task = known ?? Self.task(ofRequest: id) {
             drawer = nil
             openNow(.home)
             push(.task(task))
@@ -248,6 +248,18 @@ final class MenuState {
         if let s = c.session(forTask: ref) { return s.parentRef ?? s.id }
         if let m = c.taskMeta(ref), m.isSubtask, let parent = m.parent { return parent }
         return ref
+    }
+
+    /// Pure: whether a request is in view, because the screen on top is its task (or that task's Full conversation), whose end lists
+    /// the request (ia-spec 3.3). `task`: the request's task as the phone lists it; `top`: the route on top, a start already resolved to
+    /// the task it became.
+    nonisolated static func requestInView(task: String?, top: Route?) -> Bool {
+        guard let task, !task.isEmpty else { return false }
+        switch top {
+        case .task(let id)?: return id == task
+        case .fullConversation(let ref)?: return ref == task
+        default: return false
+        }
     }
 
     /// Opens a computer screen: the id of its row on the ANet tab (`ComputerRow.id`: the agent id, or `<source>:<id>`).

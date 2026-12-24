@@ -33,6 +33,8 @@ struct HiTaskRow: Identifiable, Hashable {
     var queued = false
     /// Subtasks that work or wait (contract 1.3 `children`, with the computer's `subtasks` feature).
     var subtasksWorking = 0
+    /// The steps of the task's plan (`TaskStepCount`): the same count as the task screen's Steps pill.
+    var stepCount: TaskStepCount? = nil
 
     var state: TaskDisplayState { derived.state }
 
@@ -56,13 +58,34 @@ struct HiTaskRow: Identifiable, Hashable {
     }
 
     /// Neutral state icons (2.3.2): Needs you, Working (static with reduced motion), Done, Failed.
+    func icon(reduceMotion: Bool) -> LucideIcon { state.icon(reduceMotion: reduceMotion) }
+}
+
+extension TaskDisplayState {
+    /// The one icon of each state (2.3.2, integrator decision 3), on Home, All tasks and a computer's screen: Needs you `circle-dot`,
+    /// Working `loader` (static `circle-dashed` with reduced motion), Done `circle-check`, Failed `circle-x`. Neutral, never red.
     func icon(reduceMotion: Bool) -> LucideIcon {
-        switch state {
+        switch self {
         case .needsYou: .circleDot
         case .working: reduceMotion ? .circleDashed : .loaderCircle
         case .done: .circleCheck
         case .failed: .circleX
         }
+    }
+}
+
+/// One count of a task's steps (4.1 T4), read by the Steps pill, the row's "Step 3 of 5" and All tasks, so they never disagree. The
+/// steps are the items of the task's plan: the waiting line an Inbox adds while a request is open is not one of them. The current step
+/// is the first that is not done; when all are done it is the last.
+nonisolated struct TaskStepCount: Hashable, Sendable {
+    var current: Int
+    var total: Int
+
+    static func of(_ steps: [TaskStep]) -> TaskStepCount? {
+        let plan = steps.filter { $0.state != .waiting }
+        guard !plan.isEmpty else { return nil }
+        let done = plan.filter { $0.state == .done }.count
+        return TaskStepCount(current: min(plan.count, done + 1), total: plan.count)
     }
 }
 
@@ -137,7 +160,7 @@ enum TaskRowsBuilder {
             add(HiTaskRow(id: t.id, source: source, title: t.title, place: place, placeID: placeID, project: project, derived: derived,
                           openRequests: open, step: stepLine(t), notSent: notSent, date: t.updatedAt,
                           unread: marks.isUnread(t.id, state: derived.state, changedAt: t.updatedAt), pinned: marks.isPinned(t.id),
-                          note: note, queued: t.state == .queued),
+                          note: note, queued: t.state == .queued, stepCount: TaskStepCount.of(t.steps)),
                 turnOf: turnOf, parent: source == .inboxTask ? TaskLink.parent(ofTask: t.id) : nil)
         }
 
@@ -159,7 +182,7 @@ enum TaskRowsBuilder {
                           openRequests: max(open, s.info.waiting?.count ?? 0) + childAsks,
                           step: step, notSent: nil, date: s.updatedAt,
                           unread: marks.isUnread(s.id, state: derived.state, changedAt: s.updatedAt), pinned: marks.isPinned(s.id),
-                          subtasksWorking: subtasks?.working ?? 0),
+                          subtasksWorking: subtasks?.working ?? 0, stepCount: latest.flatMap { TaskStepCount.of($0.steps) }),
                 parent: TaskLink.parent(of: s))
         }
 
@@ -196,10 +219,10 @@ enum TaskRowsBuilder {
         }
     }
 
-    /// "Step 3 of 5" while a vault task has steps.
+    /// "Step 3 of 5" while a vault task has steps (`TaskStepCount`, the count of the Steps pill).
     static func stepLine(_ t: TaskRecord) -> String? {
-        guard !t.steps.isEmpty else { return nil }
-        return V4.tasks("task.step", min(t.steps.count, t.doneStepCount + 1), t.steps.count)
+        guard let c = TaskStepCount.of(t.steps) else { return nil }
+        return V4.tasks("task.step", c.current, c.total)
     }
 
     /// The computers rows run on, for the filter of All tasks (2 or more): id and name, this phone first.
@@ -227,14 +250,15 @@ struct HiTaskRowView: View {
         let line = row.placeLine
         let time = TaskTime.short(row.date, now: now)
         ShItem(variant: .default, size: .xs, action: action) {
-            HStack(spacing: 4) {
-                if row.unread {
-                    Circle().fill(Color.sh.foreground).frame(width: 6, height: 6)      // lint-ui:allow unread dot, strong neutral (ia-spec U6)
+            // The state icon sits on the content inset (the list pulls the row out by `HomeMetrics.rowInset`); the unread dot sits in
+            // the margin before it.
+            Icon(row.icon(reduceMotion: reduce), size: 16)
+                .foregroundStyle(row.state == .needsYou ? Color.sh.foreground : Color.sh.mutedForeground)
+                .overlay(alignment: .leading) {
+                    if row.unread {
+                        Circle().fill(Color.sh.foreground).frame(width: 6, height: 6).offset(x: -10)      // lint-ui:allow unread dot, strong neutral (ia-spec U6)
+                    }
                 }
-                Icon(row.icon(reduceMotion: reduce), size: 16)
-                    .foregroundStyle(row.state == .needsYou ? Color.sh.foreground : Color.sh.mutedForeground)
-            }
-            .frame(minWidth: 26, alignment: .trailing)
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 4) {
                     Text(row.title).hiType(.callout, strong: row.unread, script: .of(row.title)).foregroundStyle(Color.sh.foreground).lineLimit(1)
@@ -242,10 +266,7 @@ struct HiTaskRowView: View {
                     Spacer(minLength: 8)
                     Text(verbatim: time).hiType(.caption).foregroundStyle(Color.sh.mutedForeground).monospacedDigit()
                 }
-                if !line.isEmpty {
-                    Text(line).hiType(.caption, script: .of(line)).foregroundStyle(Color.sh.mutedForeground).lineLimit(2)
-                        .multilineTextAlignment(.leading)
-                }
+                if !line.isEmpty { detailLine }
             }
             .frame(maxWidth: .infinity, alignment: .leading)
             Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground)
@@ -255,6 +276,23 @@ struct HiTaskRowView: View {
         .accessibilityAddTraits(.isButton)
         .accessibilityAction { action() }
         .accessibilityIdentifier("task.row." + row.id)
+    }
+
+    /// "{place} · {project} · {detail}" on one line: the detail (a path, a step) is shortened in its middle, the place and project
+    /// at their end only when the detail alone cannot make room.
+    private var detailLine: some View {
+        let head = [row.place, row.project].compactMap { $0 }.filter { !$0.isEmpty }.joined(separator: " · ")
+        let detail = row.detail.flatMap { $0.isEmpty ? nil : $0 }
+        return HStack(spacing: 0) {
+            if !head.isEmpty {
+                Text(detail == nil ? head : head + " · ").hiType(.caption, script: .of(head)).foregroundStyle(Color.sh.mutedForeground)
+                    .lineLimit(1).layoutPriority(1)
+            }
+            if let detail {
+                Text(detail).hiType(.caption, script: .of(detail)).foregroundStyle(Color.sh.mutedForeground)
+                    .lineLimit(1).truncationMode(.middle)
+            }
+        }
     }
 }
 
@@ -281,6 +319,51 @@ enum TaskTime {
     }
 }
 
+// MARK: - Tasks not sent
+
+/// The notice over the tasks queued on the phone (3.2 item 3), on Home and in All tasks: without a computer, "{n} tasks are not sent.
+/// Pair a computer to send them. [Pair a computer]"; with one, "{n} tasks are not sent yet. [Send all]" (P7: queued tasks go out when
+/// the owner says so, never by themselves). Nothing while Hi is locked (the rows say why) or when no task waits.
+struct NotSentNotice: View {
+    let session: NoteSession
+    /// The rows of the list the notice heads.
+    let rows: [HiTaskRow]
+    /// After *Send all*: the list reloads.
+    var onSent: () async -> Void = {}
+    @State private var sendingAll = false
+
+    var body: some View {
+        let _ = LanguageModel.shared.current
+        let notSent = rows.filter { $0.notSent != nil }.count
+        let queued = rows.filter(\.queued).count
+        if notSent > 0, !session.isPaired {
+            VStack(alignment: .trailing, spacing: 8) {
+                ShAlert(notSent == 1 ? V4.tasks("home.notSent.one") : V4.tasks("home.notSent", notSent), icon: .circleDashed)
+                ShButton(V4.tasks("home.notSent.action"), variant: .outline, size: .sm) { session.menu.present(.pair) }
+            }
+        } else if queued > 0, !HiLock.isOn {
+            VStack(alignment: .trailing, spacing: 8) {
+                ShAlert(queued == 1 ? V4.tasks("home.queued.one") : V4.tasks("home.queued", queued), icon: .circleDashed)
+                ShButton(V4.tasks("home.queued.action"), variant: .outline, size: .sm, loading: sendingAll) { sendAll() }
+                    .accessibilityIdentifier("home.sendAll")
+            }
+        }
+    }
+
+    /// *Send all*: the tasks queued on the phone go to their computers (`CommandHub.sendAllQueued`).
+    private func sendAll() {
+        guard !sendingAll, let hub = session.hub else { return }
+        sendingAll = true
+        HiHaptics.impactLight()
+        Task {
+            await hub.sendAllQueued()
+            session.refreshToday()
+            await onSent()
+            sendingAll = false
+        }
+    }
+}
+
 // MARK: - A section of rows
 
 /// A labelled group of rows (Working, Recent, Earlier).
@@ -297,6 +380,7 @@ struct TaskRowSection: View {
                     HiTaskRowView(row: r, now: session.now) { session.menu.openTask(r.id) }
                 }
             }
+            .padding(.horizontal, -HomeMetrics.rowInset)      // one content inset: the state icons under the heading
         }
     }
 }

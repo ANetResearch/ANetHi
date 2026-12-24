@@ -18,7 +18,8 @@ extension EnvironmentValues {
     @Entry var hiBackTitle: String = ""
 }
 
-/// The header of a tab root: the tab's title, then Search and Settings (Memory: Calendar and Search).
+/// The header of a tab root: the tab's title, then Search and Settings (3.1), in the same places on every tab. Memory adds Calendar
+/// before them (3.7), so Search and Settings do not move when the tab changes.
 struct TabHeader: View {
     let session: NoteSession
     let tab: HiTab
@@ -38,11 +39,9 @@ struct TabHeader: View {
             ShButton(icon: .search, variant: .ghost, size: .iconSm) { session.menu.openSearch() }
                 .accessibilityLabel(V4.shell("nav.search"))
                 .accessibilityIdentifier("nav.search")
-            if tab != .memory {
-                ShButton(icon: .settings, variant: .ghost, size: .iconSm) { session.menu.openNow(.settings) }
-                    .accessibilityLabel(V4.shell("nav.settings"))
-                    .accessibilityIdentifier("nav.settings")
-            }
+            ShButton(icon: .settings, variant: .ghost, size: .iconSm) { session.menu.openNow(.settings) }
+                .accessibilityLabel(V4.shell("nav.settings"))
+                .accessibilityIdentifier("nav.settings")
         }
         .frame(height: HomeMetrics.topBarHeight)
         .padding(.leading, HomeMetrics.contentInset).padding(.trailing, 8)

@@ -35,6 +35,7 @@ struct RouteHost: View {
         case .computer(let id): ComputerScreen(session: session, id: id)
         case .thisPhone: ThisPhoneScreen(session: session)
         case .settings: AppSettingsPage(session: session, pushes: true)
+        case .settingsPage(DecisionHistoryPage.routeID): DecisionHistoryPage(session: session)
         case .settingsPage(let id): AppSettingsPage(session: session, page: SettingsSection(page: id), pushes: true)
         case .search(let q): PushedScreen(session: session) { SearchDrawer(session: session, initialQuery: q) }
         case .licences: PushedScreen(session: session) { LicencesDrawer() }
@@ -61,6 +62,7 @@ enum RouteTitle {
         case .requests: V4.tasks("requests.title")
         case .allTasks: V4.tasks("tasks.title")
         case .settings: V4.menu("settings")
+        case .settingsPage(DecisionHistoryPage.routeID): V4.tasks("requests.history")
         case .settingsPage(let id): SettingsSection(page: id).map { V4.pages($0.titleKey) } ?? V4.menu("settings")
         case .computer(let id): ANetDirectory.shared.computer(id)?.name
         case .thisPhone: V4.shell("anet.thisPhone")

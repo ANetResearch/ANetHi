@@ -9,6 +9,9 @@ nonisolated enum HomeMetrics {
     static let contentInset: CGFloat = 24
     /// 输入区的边距（chrome 16）。
     static let chromeInset: CGFloat = 16
+    /// The horizontal padding of an `ShItem` of size `.xs`. A link row or a task row in a list is pulled out by it, so its text (a row's
+    /// icon) starts on `contentInset`, under the section heading.
+    static let rowInset: CGFloat = 12
     /// 菜单触发器：44 pt 命中区里 20 pt 图标缩进 12 + 路径内边距 2，使图标视觉左缘 = `contentInset`（Home 与每个页面同一个值）。
     static let triggerLeading: CGFloat = contentInset - 14
     static let topBarHeight: CGFloat = 44

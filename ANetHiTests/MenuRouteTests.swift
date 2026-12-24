@@ -7,6 +7,31 @@ import HiCore
 // functions, which push their screens. No SwiftUI: the state is read directly.
 
 @MainActor @Suite struct MenuRouteTests {
+    /// A request whose task is on top (its task screen or Full conversation) is in view: no notice repeats it (ia-spec 3.3).
+    @Test func requestInViewOnlyOnItsTask() {
+        let own: Route = .task("inbs_k_s"), other: Route = .task("task_other"), conversation: Route = .fullConversation("inbs_k_s")
+        let cases: [(task: String?, top: Route?, inView: Bool)] = [
+            ("inbs_k_s", own, true), ("inbs_k_s", conversation, true), ("inbs_k_s", other, false),
+            ("inbs_k_s", .computer("aid"), false), ("inbs_k_s", nil, false), (nil, own, false), ("", own, false),
+        ]
+        for c in cases {
+            let got = MenuState.requestInView(task: c.task, top: c.top)
+            #expect(got == c.inView, "task \(c.task ?? "nil") on \(String(describing: c.top))")
+        }
+    }
+
+    /// *Review* of a notice opens the request's task when the caller knows it (a vault approval), on Home.
+    @Test func openRequestWithAKnownTaskPushesIt() {
+        let m = MenuState()
+        m.tab = .anet
+        m.openRequest("appr_1", isQuestion: false, task: "task_9")
+        #expect(m.tab == .home)
+        #expect(m.homePath.last == .task("task_9"))
+        let n = MenuState()
+        n.openRequest("appr_2", isQuestion: false)
+        #expect(n.homePath.last == .requests)
+    }
+
     @Test func pushBackAndRoot() {
         let m = MenuState()
         #expect(m.tab == HiTab.home)

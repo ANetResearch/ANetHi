@@ -106,6 +106,8 @@ public struct ShToastCard: View {
 
 private struct ToasterHost: ViewModifier {
     let toaster: Toaster
+    /// The height of the bottom chrome the toast must not cover (a tab bar, a composer); the toast sits above it.
+    let bottomInset: CGFloat
     @State private var drag: CGFloat = 0
     func body(content: Content) -> some View {
         content.overlay(alignment: .bottom) {
@@ -124,12 +126,14 @@ private struct ToasterHost: ViewModifier {
                         .onTapGesture { if t.action == nil { toaster.dismiss() } }
                 }
             }
-            .padding(.horizontal, ShSpace.s4).padding(.bottom, ShSpace.s4)
+            .padding(.horizontal, ShSpace.s4).padding(.bottom, ShSpace.s4 + max(0, bottomInset))
             .motion(Motion.td.smoothOut(toaster.current == nil ? Motion.td.fast : Motion.td.medium), value: toaster.current)
         }
     }
 }
 
 public extension View {
-    func shToaster(_ toaster: Toaster) -> some View { modifier(ToasterHost(toaster: toaster)) }
+    /// The toast host. `bottomInset`: the height of the bottom chrome (tab bar, composer) the toast is lifted above, so a notice never
+    /// hides the navigation or the composer.
+    func shToaster(_ toaster: Toaster, bottomInset: CGFloat = 0) -> some View { modifier(ToasterHost(toaster: toaster, bottomInset: bottomInset)) }
 }

@@ -19,7 +19,6 @@ struct HomeList: View {
     /// Records opened from the answer card (a conversation answer); the list itself is not on Home any more.
     @State private var history = HomeHistory()
     @State private var lastDrawer: HomeDrawer?
-    @State private var sendingAll = false
     @Environment(\.dynamicTypeSize) private var dts
     @Environment(\.scenePhase) private var phase
     private var compose: HomeCompose { .shared }
@@ -63,6 +62,7 @@ struct HomeList: View {
                 HomeStageStrip(session: session, driver: driver, emptyHome: rows.isEmpty && pending.isEmpty && compose.lastAnswer == nil)
                     .keyboardDismissArea(session: session)
                 HomeComposer(session: session, driver: driver, keyboardUp: keyboardUp)
+                    .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { BottomChrome.shared.home = $0 }
             }
             .frame(width: g.size.width, height: g.size.height)
             .onChange(of: g.size.width, initial: true) { _, w in StageMeasure.set(width: w - 2 * HomeMetrics.contentInset, size: dts) }
@@ -115,6 +115,7 @@ struct HomeList: View {
                     ShItemContent { ShItemTitle(V4.tasks("home.allRequests", count)) }
                     ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
                 }
+                .padding(.horizontal, -HomeMetrics.rowInset)      // one content inset: the row's text under the headings
                 .accessibilityIdentifier("home.allRequests")
             }
         }
@@ -124,38 +125,11 @@ struct HomeList: View {
 
     @ViewBuilder private func working(_ rows: [HiTaskRow]) -> some View {
         let active = rows.filter { $0.state == .working || $0.state == .needsYou }
-        let notSent = active.filter { $0.notSent != nil }.count
-        let queued = active.filter(\.queued).count
         if !active.isEmpty {
             VStack(alignment: .leading, spacing: 8) {
-                if notSent > 0, !session.isPaired {
-                    VStack(alignment: .trailing, spacing: 8) {
-                        ShAlert(notSent == 1 ? V4.tasks("home.notSent.one") : V4.tasks("home.notSent", notSent), icon: .circleDashed)
-                        ShButton(V4.tasks("home.notSent.action"), variant: .outline, size: .sm) { session.menu.present(.pair) }
-                    }
-                } else if queued > 0, !HiLock.isOn {
-                    // Paired with tasks still queued: they go out when the owner says so (P7), never by themselves.
-                    VStack(alignment: .trailing, spacing: 8) {
-                        ShAlert(queued == 1 ? V4.tasks("home.queued.one") : V4.tasks("home.queued", queued), icon: .circleDashed)
-                        ShButton(V4.tasks("home.queued.action"), variant: .outline, size: .sm, loading: sendingAll) { sendAll() }
-                            .accessibilityIdentifier("home.sendAll")
-                    }
-                }
+                NotSentNotice(session: session, rows: active) { await list.load(session) }
                 TaskRowSection(session: session, title: V4.tasks("home.working"), rows: active)
             }
-        }
-    }
-
-    /// *Send all*: the tasks queued on the phone go to their computers (`CommandHub.sendAllQueued`).
-    private func sendAll() {
-        guard !sendingAll, let hub = session.hub else { return }
-        sendingAll = true
-        HiHaptics.impactLight()
-        Task {
-            await hub.sendAllQueued()
-            session.refreshToday()
-            await list.load(session)
-            sendingAll = false
         }
     }
 
@@ -174,6 +148,7 @@ struct HomeList: View {
                     ShItemContent { ShItemTitle(V4.tasks("home.allTasks")) }
                     ShItemActions { Icon(.chevronRight, size: 16).foregroundStyle(Color.sh.mutedForeground) }
                 }
+                .padding(.horizontal, -HomeMetrics.rowInset)      // one content inset: the row's text under the headings
                 .accessibilityIdentifier("home.allTasks")
             }
         }

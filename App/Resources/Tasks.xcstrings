@@ -398,13 +398,13 @@
         "en" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "ready to send"
+            "value" : "waiting for Send all"
           }
         },
         "zh-Hans" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "可以发出"
+            "value" : "等待全部发出"
           }
         }
       }
@@ -1289,6 +1289,23 @@
           "stringUnit" : {
             "state" : "translated",
             "value" : "决策记录"
+          }
+        }
+      }
+    },
+    "requests.history.empty" : {
+      "extractionState" : "manual",
+      "localizations" : {
+        "en" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "No decisions in the last 30 days."
+          }
+        },
+        "zh-Hans" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "最近 30 天没有决策记录。"
           }
         }
       }

@@ -47,6 +47,13 @@ struct TaskScreen: View {
     @FocusState private var composing: Bool
     @Environment(\.scenePhase) private var phase
 
+    init(session: NoteSession, routeID: String) {
+        self.session = session
+        self.routeID = routeID
+        // A vault task lists its steps in its body, opened (the Steps pill closes and opens that list); other sources list them on demand.
+        _stepsOpen = State(initialValue: TaskRowSource.of(id: PendingStarts.shared.resolved(routeID)) == .vault)
+    }
+
     /// The task shown: the route's id, or the task a start became.
     private var taskID: String { PendingStarts.shared.resolved(routeID) }
     private var isStart: Bool { taskID.hasPrefix("start_") }
@@ -61,11 +68,16 @@ struct TaskScreen: View {
                     TaskMenuButton(session: session, row: row, canStop: canStop(row)) { stop() }
                 }
             }
+            ShSeparator()      // the edge between the fixed header and the scrolled conversation
             conversation
+                .padding(.top, 8)
                 .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-            PillRow(pills: pills, onSteps: { withAnimation(Motion.td.smoothOut(Motion.td.fast)) { stepsOpen.toggle() } },
-                    onChanges: { session.menu.present(.changes(taskID)) })
-            composer(row)
+            VStack(spacing: 0) {
+                PillRow(pills: pills(row), onSteps: { withAnimation(Motion.td.smoothOut(Motion.td.fast)) { stepsOpen.toggle() } },
+                        onChanges: { session.menu.present(.changes(taskID)) })
+                composer(row)
+            }
+            .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { BottomChrome.shared.setTask(routeID, $0) }
         }
         .background(Color.sh.background)
         .task(id: TaskListModel.refreshKey(session)) { await reload() }
@@ -139,7 +151,7 @@ struct TaskScreen: View {
         } else if source == .inboxTask {
             InboxTaskDrawer(session: session, taskID: taskID, embedded: true, extra: extra)
         } else {
-            TaskDrawer(session: session, taskID: taskID, embedded: true, extra: extra)
+            TaskDrawer(session: session, taskID: taskID, embedded: true, extra: extra, stepsOpenBinding: $stepsOpen)
         }
     }
 
@@ -150,7 +162,7 @@ struct TaskScreen: View {
         return VStack(alignment: .leading, spacing: 12) {
             if !isStart { foldGroup }
             if !isStart, ComputerStart.failedStart(taskID) { startActions }
-            if stepsOpen, let steps = stepsOfTask, !steps.isEmpty {
+            if stepsOpen, source != .vault, let steps = stepsOfTask, !steps.isEmpty {
                 ShItemGroup(spacing: 4) {
                     ForEach(Array(steps.enumerated()), id: \.offset) { _, s in
                         ShItem(variant: .default, size: .xs) {
@@ -183,12 +195,7 @@ struct TaskScreen: View {
 
     @ViewBuilder private var pendingStart: some View {
         if let p = PendingStarts.shared.item(taskID) {
-            HStack {
-                Spacer(minLength: 48)
-                Text(p.text).hiType(.callout, script: .of(p.text)).foregroundStyle(Color.sh.foreground)
-                    .padding(12)
-                    .shCard()
-            }
+            OwnerMessage(text: p.text)
             Text(currentRow?.detail ?? V4.tasks("task.sending")).hiType(.caption).foregroundStyle(Color.sh.mutedForeground)
             if p.failed { startActions }
         }
@@ -232,7 +239,7 @@ struct TaskScreen: View {
                 .accessibilityIdentifier("task.fold")
                 if foldOpen {
                     ForEach(Array(calls.enumerated()), id: \.offset) { _, c in
-                        let line = [c.name, c.label ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
+                        let line = [ToolLabel.name(c.name), c.label ?? ""].filter { !$0.isEmpty }.joined(separator: " · ")
                         Text(line).hiType(.caption, script: .of(line)).foregroundStyle(Color.sh.mutedForeground).lineLimit(1)
                             .padding(.leading, 20)
                     }
@@ -243,18 +250,20 @@ struct TaskScreen: View {
 
     // MARK: T4: pills
 
+    /// The steps of the task's plan (the latest turn of a session): without the waiting line, as the conversation lists them.
     private var stepsOfTask: [TaskStep]? {
         let ref = inboxSession?.latestTaskRef ?? taskID
-        guard let t = session.hub?.task(ref), !t.steps.isEmpty else { return nil }
-        return t.steps
+        guard let t = session.hub?.task(ref) else { return nil }
+        let plan = t.steps.filter { $0.state != .waiting }
+        return plan.isEmpty ? nil : plan
     }
 
-    private var pills: TaskPills {
+    /// The pills (4.1 T4). Steps: one count (`TaskStepCount`), from the task's plan, else from the row the lists show.
+    private func pills(_ row: HiTaskRow?) -> TaskPills {
         var p = TaskPills()
         if let s = inboxSession { p.subtasks = TaskLink.subtasks(of: s) }
-        if let steps = stepsOfTask {
-            let done = steps.filter { $0.state == .done }.count
-            p.steps = (current: min(steps.count, done + 1), total: steps.count)
+        if let c = stepsOfTask.flatMap({ TaskStepCount.of($0) }) ?? row?.stepCount {
+            p.steps = (current: c.current, total: c.total)
         }
         if source == .inboxSession || source == .inboxTask { p.changedFiles = ChangedFiles.fold(taskID).changed }
         return p
@@ -414,7 +423,9 @@ struct FullConversationScreen: View {
         let title = InboxWiring.center?.session(ref).map(InboxSessionText.title) ?? V4.tasks("task.fullConversation")
         VStack(spacing: 0) {
             PushedHeader(session: session, title: V4.tasks("task.fullConversation"), subtitle: title)
+            ShSeparator()      // the edge between the fixed header and the scrolled conversation
             InboxTranscriptDrawer(session: session, ref: ref, embedded: true)
+                .padding(.top, 8)
                 .frame(maxHeight: .infinity)
         }
         .background(Color.sh.background)
