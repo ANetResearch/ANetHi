@@ -7,8 +7,10 @@ import XCTest
 final class SetupGuideUITests: XCTestCase {
     private var app: XCUIApplication!
 
-    override func setUp() {
-        continueAfterFailure = false
+    override func setUp() { continueAfterFailure = false }
+
+    /// The launch runs on the main actor, as in the other UI tests: `setUp` overrides a nonisolated method of `XCTestCase`.
+    private func launch() {
         app = XCUIApplication()
         app.launchArguments = ["-HiFixture", "empty", "-HiLang", "en", "-HiSetupGuide"]
         app.launch()
@@ -17,6 +19,7 @@ final class SetupGuideUITests: XCTestCase {
     private func element(_ id: String) -> XCUIElement { app.descendants(matching: .any)[id].firstMatch }
 
     func testTheGuideWalksToStartAndDoesNotReturn() {
+        launch()
         let steps = ["setup.guide.notifications", "setup.guide.pair", "setup.guide.ready"]
         var shown = false
         for _ in 0..<40 {
